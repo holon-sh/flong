@@ -27,8 +27,9 @@ type engine struct {
 	module  wazero.CompiledModule
 }
 
-var compiled = sync.OnceValues(func() (engine, error) {
-	ctx := context.Background()
+var compiled = sync.OnceValues(func() (engine, error) { return compile(context.Background()) })
+
+func compile(ctx context.Context) (engine, error) {
 	host, err := compiler(ctx)
 	if err != nil {
 		return engine{}, err
@@ -38,7 +39,7 @@ var compiled = sync.OnceValues(func() (engine, error) {
 	}
 	module, err := host.CompileModule(experimental.WithCompilationWorkers(ctx, runtime.GOMAXPROCS(0)), program)
 	return engine{host, module}, err
-})
+}
 
 func compiler(ctx context.Context) (host wazero.Runtime, err error) {
 	defer func() {
