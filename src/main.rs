@@ -19,7 +19,7 @@ use std::io::{Read, Write};
 use std::process::ExitCode;
 
 use contract::Refusal;
-use json::{Malformed, write_items, write_members, write_string};
+use json::{write_items, write_members, write_string};
 use wire::Request;
 
 fn answer(request: Request) -> Result<String, Refusal> {
@@ -55,14 +55,7 @@ fn main() -> ExitCode {
         }
         wire::request(&input)
     };
-    let request = match request {
-        Ok(request) => request,
-        Err(Malformed(at)) => {
-            eprintln!("typ: malformed request at byte {at}");
-            return ExitCode::from(2);
-        }
-    };
-    let (output, code) = match answer(request) {
+    let (output, code) = match request.and_then(answer) {
         Ok(answer) => (answer, ExitCode::SUCCESS),
         Err(Refusal(message)) => (message, ExitCode::from(1)),
     };
@@ -104,7 +97,7 @@ mod tests {
             ),
         ] {
             let request = format!(r#"{{"check_tools":[{{"name":"t","inputSchema":{input}}}]}}"#);
-            let checked = answer(wire::request(request.as_bytes()).unwrap());
+            let checked = wire::request(request.as_bytes()).and_then(answer);
             assert_eq!(
                 checked.err().map(|Refusal(message)| message).as_deref(),
                 refusal,

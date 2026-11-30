@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::contract::Refusal;
 use crate::json::{Malformed, Object, Reader, Value};
 
 type Read<T> = Result<T, Malformed>;
@@ -62,6 +63,12 @@ pub struct Generate {
     pub endpoint: String,
 }
 
+impl From<Malformed> for Refusal {
+    fn from(Malformed(at): Malformed) -> Self {
+        Refusal(format!("malformed request at byte {at}"))
+    }
+}
+
 pub enum Request {
     ParseMetadata(Metadata),
     CheckTools(Vec<Tool<()>>),
@@ -70,10 +77,13 @@ pub enum Request {
     Generate(Generate),
 }
 
-pub fn request(bytes: &[u8]) -> Read<Request> {
+pub fn request(bytes: &[u8]) -> Result<Request, Refusal> {
     let mut reader = Reader::new(bytes);
     let mut request = None;
     reader.object(|reader, function| {
+        if request.is_some() {
+            return Err(reader.malformed());
+        }
         request = Some(match function.as_str() {
             "parse_metadata" => Request::ParseMetadata(metadata(reader)?),
             "check_tools" => Request::CheckTools(list(reader, |reader| tool(reader, skipped))?),
@@ -102,7 +112,7 @@ pub fn request(bytes: &[u8]) -> Read<Request> {
         Ok(())
     })?;
     reader.end()?;
-    request.ok_or(Malformed(0))
+    Ok(request.ok_or(Malformed(0))?)
 }
 
 fn list<T>(reader: &mut Reader, item: impl Fn(&mut Reader) -> Read<T>) -> Read<Vec<T>> {
@@ -281,4 +291,29 @@ fn generate(reader: &mut Reader) -> Read<Generate> {
         Ok(())
     })?;
     Ok(request)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_names_exactly_one_known_function() {
+        for (input, at) in [
+            ("", 0),
+            ("{}", 0),
+            ("[]", 0),
+            (r#"{"check": []}"#, 9),
+            (r#"{"check_tools": [], "changes": {}}"#, 30),
+            (r#"{"check_tools": []} {}"#, 20),
+        ] {
+            assert_eq!(
+                request(input.as_bytes())
+                    .err()
+                    .map(|Refusal(message)| message),
+                Some(format!("malformed request at byte {at}")),
+                "{input}"
+            );
+        }
+    }
 }

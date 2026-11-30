@@ -1,7 +1,6 @@
 package typ
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -20,7 +19,6 @@ func TestCallsGetTheirOwnAnswersAndLeaveNoBytesBehind(t *testing.T) {
 					want string
 				}{
 					{CheckTools([]Tool{{Name: name, Input: json.RawMessage(`{"type":`)}}), "json: error calling MarshalJSON for type *jsontext.Value: unexpected end of JSON input"},
-					{run(context.Background(), "unknown", name, nil), "typ: module closed with exit_code(2): typ: malformed request at byte 11"},
 					{CheckTools([]Tool{{Name: name, Input: json.RawMessage(`{"type":"string"}`)}}), name + ": inputSchema must have type object"},
 				} {
 					if got := fmt.Sprint(call.err); got != call.want {
