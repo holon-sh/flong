@@ -89,6 +89,9 @@ func ParseMetadata(data []byte) (*Metadata, error) {
 //
 // [MCP Tool]: https://modelcontextprotocol.io/specification/2026-07-28/schema#tool
 func CheckTools(tools []Tool) error {
+	if len(tools) == 0 {
+		return nil
+	}
 	return run(context.Background(), "check_tools", tools, nil)
 }
 

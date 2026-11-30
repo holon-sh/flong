@@ -59,3 +59,13 @@ func TestNestedSchemasGenerateOnEveryTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckingNoToolsStartsNoProgram(t *testing.T) {
+	if allocations := testing.AllocsPerRun(10, func() {
+		if err := typ.CheckTools(nil); err != nil {
+			t.Fatal(err)
+		}
+	}); allocations != 0 {
+		t.Errorf("checking no tools allocates %v times, want 0", allocations)
+	}
+}
