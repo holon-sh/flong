@@ -7,10 +7,7 @@ import (
 	jsonv2 "encoding/json/v2"
 )
 
-const (
-	Marker    = "holon-generated-apps-v1"
-	MediaType = "application/vnd.holon.mcp-contract.v1+json"
-)
+const Marker = "holon-generated-apps-v1"
 
 const TypeScriptModule = "index.mjs"
 
