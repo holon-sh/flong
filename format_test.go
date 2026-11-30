@@ -75,11 +75,12 @@ func TestFormatDocumentsEveryMemberTheReaderAccepts(t *testing.T) {
 	}
 	table, row := regexp.MustCompile(`^\| (Function|\w+ member) \|`), regexp.MustCompile("^\\| `(\\w+)` \\|")
 	documented := map[string][]string{}
+	heading := ""
 	for _, line := range strings.Split(string(read(t, "FORMAT.md")), "\n") {
 		if found := table.FindStringSubmatch(line); found != nil {
-			object = found[1]
+			heading = found[1]
 		} else if found := row.FindStringSubmatch(line); found != nil {
-			documented[object] = append(documented[object], found[1])
+			documented[heading] = append(documented[heading], found[1])
 		}
 	}
 	for _, names := range reader {
