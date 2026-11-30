@@ -73,6 +73,11 @@ type GenerateRequest struct {
 	GoModule  string               `json:"go_module,omitempty"`
 }
 
+func Load() error {
+	_, err := compiled()
+	return err
+}
+
 func ParseMetadata(data []byte) (*Metadata, error) {
 	var document Metadata
 	if err := jsonv2.Unmarshal(data, &document, jsonv2.RejectUnknownMembers(true), jsontext.AllowInvalidUTF8(true)); err != nil {
