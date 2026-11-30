@@ -1,4 +1,4 @@
-use crate::json::{quoted, write_string};
+use crate::json::{quoted, write_members, write_string};
 use crate::names::{Allocator, Map, ascii_words, type_identifier};
 use crate::quote::{quote, quote_to_ascii};
 use crate::schema::{Literal, LiteralKind};
@@ -129,7 +129,6 @@ struct Emitter<'s, 'd> {
     scope: &'s mut Scope<'d>,
     shapes: Vec<String>,
     emitted: BTreeSet<DeclarationId>,
-    events: bool,
     declaring: bool,
     merging: bool,
     files: bool,
@@ -141,7 +140,6 @@ impl<'s, 'd> Emitter<'s, 'd> {
             scope,
             shapes: Vec::new(),
             emitted: BTreeSet::new(),
-            events: false,
             declaring: false,
             merging: false,
             files: false,
@@ -343,18 +341,12 @@ impl<'s, 'd> Emitter<'s, 'd> {
     }
 }
 
-struct Generated {
-    module: String,
-    own: Option<String>,
-    renamed: Renamed,
-}
-
 fn generate(
     catalogs: &BTreeMap<String, Catalog>,
     events: &BTreeMap<String, Catalog>,
     own: Option<(&String, &Catalog)>,
     scope: &mut Scope,
-) -> Generated {
+) -> (String, Option<String>, Renamed) {
     let mut emitter = Emitter::new(&mut *scope);
     let mut renamed = Renamed::new();
     let mut clients = Vec::new();
@@ -439,7 +431,6 @@ fn generate(
             emitter.declare(&event.output);
             let (arguments, _) = emitter.input(&event.input.value, &format!("{prefix}Arguments"));
             let data = emitter.render(&event.output.value, &format!("{prefix}Data"));
-            emitter.events = true;
             subscriptions.push(format!(
                 "    def subscribe(self, name: _typing.Literal[{}], arguments: {arguments}, /, *, cursor: _builtins.str | None = ..., max_age: _builtins.float | None = ..., delivery: _typing.Literal[\"poll\", \"push\"] | None = ..., on_gap: _typing.Callable[[], _builtins.object] | None = ...) -> _Subscription[{data}]: ...",
                 quoted(name)
@@ -489,12 +480,8 @@ fn generate(
             quoted(binding)
         ));
     }
-    let Emitter {
-        shapes,
-        files,
-        events: subscribes,
-        ..
-    } = emitter;
+    let Emitter { shapes, files, .. } = emitter;
+    let subscribes = events.values().any(|events| !events.is_empty());
     let mut owner = Emitter::new(scope);
     let mut owned = Vec::new();
     let mut own_import = String::new();
@@ -560,11 +547,7 @@ fn generate(
         sections.extend(owned);
         sections.join("\n\n") + "\n"
     });
-    Generated {
-        module,
-        own,
-        renamed,
-    }
+    (module, own, renamed)
 }
 
 pub fn package(
@@ -579,30 +562,16 @@ pub fn package(
         declarations,
         Allocator::reserving(&["Inputs", "Outputs", "InputTypes", "OutputTypes", "ToolCall"]),
     );
-    let generated = generate(catalogs, events, own, &mut scope);
-    let mut renamed = String::from("{");
-    for (i, (binding, methods)) in generated.renamed.iter().enumerate() {
-        if i > 0 {
-            renamed.push(',');
-        }
-        write_string(&mut renamed, binding);
-        renamed.push_str(":{");
-        for (j, (tool, method)) in methods.iter().enumerate() {
-            if j > 0 {
-                renamed.push(',');
-            }
-            write_string(&mut renamed, tool);
-            renamed.push(':');
-            write_string(&mut renamed, method);
-        }
-        renamed.push('}');
-    }
-    renamed.push('}');
+    let (module, own_types, methods) = generate(catalogs, events, own, &mut scope);
+    let mut renamed = String::new();
+    write_members(&mut renamed, &methods, |out, methods| {
+        write_members(out, methods, |out, method| write_string(out, method))
+    });
     let own_alias = own.map_or_else(|| "null".to_string(), |(alias, _)| quoted(alias));
     let literal = quote_to_ascii(&format!("[{caller},{contracts},{renamed},{own_alias}]"));
     let mut module = [
         HEADER.to_string(),
-        generated.module,
+        module,
         format!("_identity, _contracts, _methods, _own = _json.loads({literal})"),
         CLIENTS.to_string(),
         "apps = _clients()".to_string(),
@@ -611,6 +580,6 @@ pub fn package(
     .join("\n\n");
     module.push('\n');
     let mut files = vec![("__init__.py", module)];
-    files.extend(generated.own.map(|own| (OWN_TYPES, own)));
+    files.extend(own_types.map(|own| (OWN_TYPES, own)));
     files
 }

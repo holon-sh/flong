@@ -86,12 +86,6 @@ func (*linearMemory) Free() {}
 
 var doubling = experimental.MemoryAllocatorFunc(func(_, _ uint64) experimental.LinearMemory { return new(linearMemory) })
 
-type toolCall struct {
-	Name   string          `json:"name"`
-	Input  json.RawMessage `json:"inputSchema,omitempty"`
-	Output json.RawMessage `json:"outputSchema,omitempty"`
-}
-
 type resourceCall struct {
 	URI    string          `json:"uri"`
 	Output json.RawMessage `json:"outputSchema,omitempty"`
@@ -104,7 +98,7 @@ type eventCall struct {
 }
 
 type contractCall struct {
-	Tools     []toolCall     `json:"tools"`
+	Tools     []Tool         `json:"tools"`
 	Resources []resourceCall `json:"resources"`
 	Events    []eventCall    `json:"events"`
 }
@@ -132,19 +126,11 @@ type generateCall struct {
 	Endpoint  string                   `json:"endpoint"`
 }
 
-func toolsOf(tools []Tool) []toolCall {
-	calls := make([]toolCall, len(tools))
-	for i, tool := range tools {
-		calls[i] = toolCall(tool)
-	}
-	return calls
-}
-
 func contractOf(contract *Contract) *contractCall {
 	if contract == nil {
 		return nil
 	}
-	call := &contractCall{Tools: toolsOf(contract.Tools), Resources: make([]resourceCall, len(contract.Resources)), Events: make([]eventCall, len(contract.Events))}
+	call := &contractCall{Tools: contract.Tools, Resources: make([]resourceCall, len(contract.Resources)), Events: make([]eventCall, len(contract.Events))}
 	for i, resource := range contract.Resources {
 		call.Resources[i] = resourceCall(resource)
 	}

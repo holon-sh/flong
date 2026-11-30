@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::contract::{Contract, Entry, Refusal, Schema, decode_contract, decode_metadata, refuse};
+use crate::contract::{Contract, Refusal, Schema, decode_contract, decode_metadata, refuse};
 use crate::json::{Value, encode};
 use crate::wire;
 
@@ -62,56 +62,41 @@ pub fn normalize(value: &mut Value) {
     }
 }
 
-struct Part {
-    kind: &'static str,
-    input: &'static str,
-    output: &'static str,
-    entries: fn(&Contract) -> &BTreeMap<String, Entry>,
-}
-
-const PARTS: [Part; 3] = [
-    Part {
-        kind: "tool",
-        input: "input",
-        output: "output",
-        entries: |contract| &contract.tools,
-    },
-    Part {
-        kind: "resource",
-        input: "",
-        output: "contents",
-        entries: |contract| &contract.resources,
-    },
-    Part {
-        kind: "event",
-        input: "arguments",
-        output: "data",
-        entries: |contract| &contract.events,
-    },
-];
-
-fn canonical(contract: &mut Contract) {
-    for entries in [
-        &mut contract.tools,
-        &mut contract.resources,
-        &mut contract.events,
-    ] {
-        for entry in entries.values_mut() {
-            entry
-                .input
-                .iter_mut()
-                .chain(entry.output.iter_mut())
-                .for_each(Schema::normalize);
-        }
+fn normalized(mut contract: Contract) -> Contract {
+    for tool in contract.tools.values_mut() {
+        tool.input.normalize();
+        tool.output.iter_mut().for_each(Schema::normalize);
     }
+    contract.resources.values_mut().for_each(Schema::normalize);
+    for event in contract.events.values_mut() {
+        event.input.normalize();
+        event.payload.normalize();
+    }
+    contract
 }
 
 pub fn same_contract(a: wire::Contract, b: wire::Contract) -> Result<bool, Refusal> {
-    let mut a = decode_contract(a)?;
-    canonical(&mut a);
-    let mut b = decode_contract(b)?;
-    canonical(&mut b);
-    Ok(a == b)
+    let a = normalized(decode_contract(a)?);
+    Ok(a == normalized(decode_contract(b)?))
+}
+
+fn changed<T>(
+    lines: &mut Vec<String>,
+    kind: &str,
+    want: &BTreeMap<String, T>,
+    have: &BTreeMap<String, T>,
+    difference: fn(&T, &T) -> Option<&'static str>,
+) {
+    for (name, wanted) in want {
+        match have.get(name) {
+            None => lines.push(format!("{kind} {name} removed")),
+            Some(got) => {
+                if let Some(part) = difference(wanted, got) {
+                    lines.push(format!("{kind} {name} {part} changed"));
+                }
+            }
+        }
+    }
 }
 
 pub fn changes(
@@ -119,14 +104,14 @@ pub fn changes(
     published: Option<wire::Metadata>,
 ) -> Result<Vec<String>, Refusal> {
     let identity = expected.identity.clone();
-    let Some(mut want) = decode_metadata(expected)? else {
+    let Some(want) = decode_metadata(expected)? else {
         refuse!("expected document has no schema");
     };
-    let Some(published) = published else {
-        return Ok(vec!["no published contract".into()]);
-    };
-    let published_identity = published.identity.clone();
-    let Some(mut have) = decode_metadata(published)? else {
+    let published_identity = published.as_ref().map(|document| document.identity.clone());
+    let (Some(have), Some(published_identity)) = (
+        published.map(decode_metadata).transpose()?.flatten(),
+        published_identity,
+    ) else {
         return Ok(vec!["no published contract".into()]);
     };
     let mut lines = Vec::new();
@@ -136,22 +121,39 @@ pub fn changes(
             identity.name, identity.version, published_identity.name, published_identity.version
         ));
     }
-    canonical(&mut want);
-    canonical(&mut have);
-    for part in &PARTS {
-        let actual = (part.entries)(&have);
-        for (name, entry) in (part.entries)(&want) {
-            match actual.get(name) {
-                None => lines.push(format!("{} {name} removed", part.kind)),
-                Some(got) if got.input != entry.input => {
-                    lines.push(format!("{} {name} {} changed", part.kind, part.input))
-                }
-                Some(got) if got.output != entry.output => {
-                    lines.push(format!("{} {name} {} changed", part.kind, part.output))
-                }
-                Some(_) => {}
+    let (want, have) = (normalized(want), normalized(have));
+    changed(
+        &mut lines,
+        "tool",
+        &want.tools,
+        &have.tools,
+        |want, have| {
+            if want.input != have.input {
+                Some("input")
+            } else {
+                (want.output != have.output).then_some("output")
             }
-        }
-    }
+        },
+    );
+    changed(
+        &mut lines,
+        "resource",
+        &want.resources,
+        &have.resources,
+        |want, have| (want != have).then_some("contents"),
+    );
+    changed(
+        &mut lines,
+        "event",
+        &want.events,
+        &have.events,
+        |want, have| {
+            if want.input != have.input {
+                Some("arguments")
+            } else {
+                (want.payload != have.payload).then_some("data")
+            }
+        },
+    );
     Ok(lines)
 }

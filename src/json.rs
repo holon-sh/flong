@@ -103,8 +103,7 @@ impl<'a> Reader<'a> {
             return Ok(());
         }
         loop {
-            let key = self.string()?;
-            self.expect(b':')?;
+            let key = self.key()?;
             member(self, key)?;
             if self.eat(b'}') {
                 return Ok(());
@@ -396,6 +395,38 @@ pub fn quoted(text: &str) -> String {
     out
 }
 
+pub fn write_items<T>(
+    out: &mut String,
+    items: impl IntoIterator<Item = T>,
+    mut write: impl FnMut(&mut String, T),
+) {
+    out.push('[');
+    for (i, item) in items.into_iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        write(out, item);
+    }
+    out.push(']');
+}
+
+pub fn write_members<'k, T>(
+    out: &mut String,
+    members: impl IntoIterator<Item = (&'k String, T)>,
+    mut write: impl FnMut(&mut String, T),
+) {
+    out.push('{');
+    for (i, (key, member)) in members.into_iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        write_string(out, key);
+        out.push(':');
+        write(out, member);
+    }
+    out.push('}');
+}
+
 pub fn write_value(out: &mut String, value: &Value) {
     match value {
         Value::Null => out.push_str("null"),
@@ -403,31 +434,9 @@ pub fn write_value(out: &mut String, value: &Value) {
         Value::Bool(false) => out.push_str("false"),
         Value::Number(text) => out.push_str(text),
         Value::String(text) => write_string(out, text),
-        Value::Array(items) => {
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                write_value(out, item);
-            }
-            out.push(']');
-        }
-        Value::Object(object) => write_object(out, object),
+        Value::Array(items) => write_items(out, items, write_value),
+        Value::Object(object) => write_members(out, object, write_value),
     }
-}
-
-pub fn write_object(out: &mut String, object: &Object) {
-    out.push('{');
-    for (i, (key, item)) in object.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        write_string(out, key);
-        out.push(':');
-        write_value(out, item);
-    }
-    out.push('}');
 }
 
 pub fn encode(value: &Value) -> String {

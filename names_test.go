@@ -11,9 +11,6 @@ import (
 	"github.com/holon-sh/typ"
 )
 
-// notebookTools replies {status, body} from every tool, with a Problem body from 400 up. Three tools
-// take the same untitled {params, headers} input, two of them with a SaveRequest body as well, and
-// create alone takes a CreateRequest.
 func notebookTools() []typ.Tool {
 	problem := `"Problem":{"type":"object","required":["title"],"properties":{"title":{"type":"string"},"detail":{"type":"string"}}}`
 	params := `"NotebookParams":{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}`
@@ -40,7 +37,6 @@ func notebookTools() []typ.Tool {
 	}
 }
 
-// declaredTypes maps each top-level type a generated client declares to its declaration.
 func declaredTypes(t *testing.T, target string, tools []typ.Tool) map[string]string {
 	t.Helper()
 	files, err := typ.Generate(t.Context(), typ.GenerateRequest{
@@ -64,9 +60,6 @@ func declaredTypes(t *testing.T, target string, tools []typ.Tool) map[string]str
 	return declared
 }
 
-// A shared type is named after what it holds, so a server that adds a tool sorting before the
-// others, and using their types, leaves every name its clients wrote unchanged. A named definition
-// is exported whether or not it is shared.
 func TestSharedTypeNamesDoNotDependOnOtherTools(t *testing.T) {
 	tools := notebookTools()
 	earlier := tools[2]

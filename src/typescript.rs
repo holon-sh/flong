@@ -25,12 +25,6 @@ pub enum Runtime<'r> {
     },
 }
 
-pub struct Catalogs<'c> {
-    pub tools: &'c BTreeMap<String, Catalog>,
-    pub resources: &'c BTreeMap<String, Catalog>,
-    pub events: &'c BTreeMap<String, Catalog>,
-}
-
 fn write_type(out: &mut String, value: &Type, scope: &Scope) {
     match value {
         Type::Declared(id) => out.push_str(scope.name(*id)),
@@ -185,14 +179,16 @@ fn interfaces<'c>(
 
 pub fn package(
     runtime: Runtime,
-    catalogs: Catalogs,
+    tools: &BTreeMap<String, Catalog>,
+    resources: &BTreeMap<String, Catalog>,
+    events: &BTreeMap<String, Catalog>,
     caller: &str,
     contracts: &str,
     declarations: &Declarations,
 ) -> Vec<(&'static str, String)> {
     let mut scope = Scope::new(declarations, Allocator::default());
     let mut tools = interfaces(
-        catalogs.tools,
+        tools,
         &mut scope,
         ["Inputs", "Outputs", "InputTypes", "OutputTypes"],
     );
@@ -202,12 +198,9 @@ pub fn package(
     {
         tools += &interfaces([(*alias, *own)], &mut scope, ["OwnInputs", "", "", ""]);
     }
-    let resources = interfaces(catalogs.resources, &mut scope, ["", "Resources", "", ""]);
-    let events = interfaces(
-        catalogs.events,
-        &mut scope,
-        ["EventArguments", "EventData", "", ""],
-    ) + EVENT_TYPES;
+    let resources = interfaces(resources, &mut scope, ["", "Resources", "", ""]);
+    let events =
+        interfaces(events, &mut scope, ["EventArguments", "EventData", "", ""]) + EVENT_TYPES;
     let path = quoted(match runtime {
         Runtime::Node { .. } => "holon-sh/runtime",
         Runtime::Browser { .. } => "holon-ui/runtime",

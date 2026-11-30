@@ -17,7 +17,7 @@ func TestModulesPassTheirIdentityAndContractsToTheRuntime(t *testing.T) {
 	identity := typ.Identity{Name: "a'b\"\\\n\r\t\x00\x1f\x7fé😀  ", Version: "1"}
 	requires := map[string]typ.Identity{"orders": {Name: "example.com/orders", Version: "1.0.0"}}
 	request := typ.GenerateRequest{Identity: identity, Requires: requires, App: "shop"}
-	if err := json.Unmarshal([]byte(`{"orders": `+orderContract+`}`), &request.Contracts); err != nil {
+	if err := json.Unmarshal([]byte(`{"orders": `+string(read(t, "testdata/orders.json"))+`}`), &request.Contracts); err != nil {
 		t.Fatal(err)
 	}
 	files := map[string][]byte{}
@@ -32,7 +32,6 @@ func TestModulesPassTheirIdentityAndContractsToTheRuntime(t *testing.T) {
 		}
 		files[module.name+".mjs"] = generated[typ.TypeScriptModule]
 	}
-	// A stand-in runtime returns what each of its functions was called with.
 	runtime := []byte("export class ToolCallError extends Error {}\nexport const createApps = (...args) => args, bindApps = createApps, connect = createApps;\nexport const ownClient = name => `own ${name}`;\n")
 	files["main.mjs"] = []byte(`import { apps, createApps, ToolCallError } from "./server.mjs";
 import { apps as owner } from "./owner.mjs";
@@ -46,12 +45,7 @@ console.log(JSON.stringify({ apps, owner, bound: createApps({ orders: { endpoint
 	}
 	root := t.TempDir()
 	writeFiles(t, root, files)
-	command := exec.CommandContext(t.Context(), node, "main.mjs")
-	command.Dir = root
-	output, err := command.CombinedOutput()
-	if err != nil {
-		t.Fatalf("generated modules failed to import: %v\n%s", err, output)
-	}
+	output := run(t, root, nil, node, "main.mjs")
 	var got struct {
 		Apps, Bound, Opened []any
 		Owner               map[string]any
@@ -79,7 +73,6 @@ console.log(JSON.stringify({ apps, owner, bound: createApps({ orders: { endpoint
 	}
 }
 
-// asJSON is value as JavaScript's JSON.stringify sends it back.
 func asJSON(t *testing.T, value any) any {
 	t.Helper()
 	data, err := json.Marshal(value)

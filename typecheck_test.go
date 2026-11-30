@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/holon-sh/typ"
@@ -24,15 +25,12 @@ func installed(t *testing.T, path string) string {
 
 func generated(t *testing.T, target, own string, ownTools *typ.Contract) map[string][]byte {
 	t.Helper()
-	nested, err := os.ReadFile("testdata/nested-types.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	orders := string(read(t, "testdata/orders.json"))
 	request := typ.GenerateRequest{
 		Target: target, Identity: typ.Identity{Name: "checkout", Version: "1.0.0"}, App: "checkout", GoModule: "github.com/holon-sh/sdk-go",
 		Requires: map[string]typ.Identity{"orders": {Name: "orders", Version: "1.0.0"}}, Own: own, OwnTools: ownTools,
 	}
-	contracts := `{"orders": ` + orderContract + `, "with-hyphen": ` + orderContract + `, "mysql": ` + string(nested) + `, "empty": {"tools": []}, "schemas": ` + kitchenSink + `}`
+	contracts := `{"orders": ` + orders + `, "with-hyphen": ` + orders + `, "mysql": ` + string(read(t, "testdata/nested-types.json")) + `, "empty": {"tools": []}, "schemas": ` + string(read(t, "testdata/kitchen-sink.json")) + `}`
 	if err := json.Unmarshal([]byte(contracts), &request.Contracts); err != nil {
 		t.Fatal(err)
 	}
@@ -40,21 +38,32 @@ func generated(t *testing.T, target, own string, ownTools *typ.Contract) map[str
 	if err != nil {
 		t.Fatal(err)
 	}
+	for path, text := range files {
+		comment := "//"
+		if strings.HasSuffix(path, ".py") {
+			comment = "#"
+		}
+		if header := comment + " " + typ.Marker + " app=checkout\n"; !strings.HasPrefix(string(text), header) {
+			t.Errorf("%s does not start with %q", path, header)
+		}
+	}
 	return files
 }
 
-func run(t *testing.T, dir string, environment []string, name string, args ...string) {
+func run(t *testing.T, dir string, environment []string, name string, args ...string) []byte {
 	t.Helper()
 	command := exec.CommandContext(t.Context(), name, args...)
 	command.Dir, command.Env = dir, append(os.Environ(), environment...)
-	if output, err := command.CombinedOutput(); err != nil {
+	output, err := command.CombinedOutput()
+	if err != nil {
 		t.Fatalf("%s %v: %v\n%s", name, args, err, output)
 	}
+	return output
 }
 
 func TestGeneratedClientsTypeCheck(t *testing.T) {
 	var own typ.Contract
-	if err := json.Unmarshal([]byte(orderContract), &own); err != nil {
+	if err := json.Unmarshal(read(t, "testdata/orders.json"), &own); err != nil {
 		t.Fatal(err)
 	}
 	t.Run("typescript", func(t *testing.T) {

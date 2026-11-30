@@ -17,7 +17,7 @@ import (
 
 func fixture(t testing.TB, name string) string {
 	t.Helper()
-	data, err := os.ReadFile("testdata/" + name)
+	data, err := os.ReadFile(name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func notebookTools() string {
 }
 
 func TestGenerationMatchesCLI(t *testing.T) {
-	kitchenSink, orders, nested := fixture(t, "kitchen-sink.json"), fixture(t, "orders.json"), fixture(t, "nested-types.json")
+	kitchenSink, orders, nested := fixture(t, "../testdata/kitchen-sink.json"), fixture(t, "../testdata/orders.json"), fixture(t, "../testdata/nested-types.json")
 	identity := `"identity": {"name": "checkout", "version": "1.0.0"}, "app": "checkout", "go_module": "example.com/runtime", "requires": {"orders": {"name": "orders", "version": "1.0.0"}}`
 	dependencies := `"contracts": {"orders": ` + orders + `, "with-hyphen": ` + orders + `, "mysql": ` + nested + `, "empty": {"tools": []}, "schemas": ` + kitchenSink + `}`
 	invalid := `{"target": "node", "identity": {"name": "a", "version": "1"}, "app": "a", "go_module": "example.com/runtime", `
@@ -187,7 +187,7 @@ func TestEveryCodePointIsQuotedAsCLIQuotesIt(t *testing.T) {
 }
 
 func TestContractRulesMatchCLI(t *testing.T) {
-	kitchenSink, orders := fixture(t, "kitchen-sink.json"), fixture(t, "orders.json")
+	kitchenSink, orders := fixture(t, "../testdata/kitchen-sink.json"), fixture(t, "../testdata/orders.json")
 	digest := "sha256:" + strings.Repeat("0a", 32)
 	for name, document := range map[string]string{
 		"kitchen sink":     `{"identity": {"name": "a", "version": "1"}, "schema": ` + kitchenSink + `, "requires": {"orders": "` + digest + `"}}`,
@@ -221,8 +221,7 @@ func sameDocument(t *testing.T, data []byte) {
 	if difference := sameError(wantErr, gotErr); difference != "" {
 		t.Errorf("ParseMetadata: %s", difference)
 	}
-	wantJSON, _ := json.Marshal(want)
-	gotJSON, _ := json.Marshal(got)
+	wantJSON, gotJSON := mustJSON(t, want), mustJSON(t, got)
 	if string(wantJSON) != string(gotJSON) {
 		t.Errorf("ParseMetadata decoded %s, want %s", gotJSON, wantJSON)
 	}
@@ -283,7 +282,7 @@ func TestDeepNestingMatchesCLI(t *testing.T) {
 			}
 			wantChanges, wantErr := mcptype.Changes(&want, &want)
 			gotChanges, gotErr := typ.Changes(&got, &got)
-			if difference := sameError(wantErr, gotErr); difference != "" || len(wantChanges) != len(gotChanges) {
+			if difference := sameError(wantErr, gotErr); difference != "" || strings.Join(wantChanges, "\n") != strings.Join(gotChanges, "\n") {
 				t.Errorf("Changes: %s %q, want %q", difference, gotChanges, wantChanges)
 			}
 			wantSame, wantErr := mcptype.SameContract(want.Schema, want.Schema)

@@ -3,7 +3,7 @@ use std::fmt::Write;
 use std::ops::Index;
 
 use crate::contract::{Entry, Refusal};
-use crate::golang::tag_names;
+use crate::golang::go_struct;
 use crate::json::write_string;
 use crate::names::{Allocator, Map, type_identifier};
 use crate::schema::{self, Cyclic, CyclicId, Kind, Literal, Parsed, ParsedShape, parse_shape};
@@ -112,27 +112,33 @@ impl Declares {
             (Declares::TypedDict, Kind::Object { rest, .. }) => {
                 matches!(rest, schema::Rest::Closed)
             }
-            (Declares::Struct, Kind::Object { fields, rest }) => {
-                !fields.is_empty()
-                    && !matches!(rest, schema::Rest::Open { .. })
-                    && tag_names(fields.iter().map(|field| field.name.as_str()))
-            }
+            (Declares::Struct, Kind::Object { fields, rest }) => go_struct(
+                fields.iter().map(|field| field.name.as_str()),
+                matches!(rest, schema::Rest::Open { .. }),
+            ),
             (Declares::TypedDict | Declares::Struct, _) => false,
         }
     }
 }
 
+pub fn entries<E: Entry>(entries: &BTreeMap<String, E>) -> Vec<(&String, &dyn Entry)> {
+    entries
+        .iter()
+        .map(|(name, entry)| (name, entry as &dyn Entry))
+        .collect()
+}
+
 pub fn parse_catalog(
-    entries: &BTreeMap<String, Entry>,
+    entries: &[(&String, &dyn Entry)],
     files: bool,
     declares: Declares,
     declarations: &mut Declarations,
 ) -> Result<Catalog, Refusal> {
     let mut cyclic = Vec::new();
     let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
-    for entry in entries.values() {
-        inputs.push(parse_shape(entry.input.as_ref(), files, &mut cyclic)?);
-        outputs.push(parse_shape(entry.output.as_ref(), false, &mut cyclic)?);
+    for (_, entry) in entries {
+        inputs.push(parse_shape(entry.input(), files, &mut cyclic)?);
+        outputs.push(parse_shape(entry.output(), false, &mut cyclic)?);
     }
     let inputs = share(inputs, declares, &cyclic, declarations);
     let outputs = share(outputs, declares, &cyclic, declarations);
@@ -140,12 +146,13 @@ pub fn parse_catalog(
         .iter()
         .zip(inputs.into_iter().zip(outputs))
         .map(|((name, entry), (input, output))| {
+            let structured = entry.output().is_some();
             (
-                name.clone(),
+                name.to_string(),
                 Tool {
                     input,
                     output,
-                    structured: entry.output.is_some(),
+                    structured,
                 },
             )
         })
@@ -154,8 +161,7 @@ pub fn parse_catalog(
 
 struct SharedType {
     declaration: DeclarationId,
-    definition: String,
-    cyclic: bool,
+    always: bool,
     source: Parsed,
     shape: usize,
     uses: usize,
@@ -167,10 +173,7 @@ struct SharedType {
 
 impl SharedType {
     fn declared(&self) -> bool {
-        self.cyclic
-            || !self.definition.is_empty()
-            || self.values > 1
-            || self.uses > 1 && self.several
+        self.always || self.values > 1 || self.uses > 1 && self.several
     }
 }
 
@@ -316,8 +319,7 @@ impl Sharing<'_> {
             });
             self.shared.push(SharedType {
                 declaration: DeclarationId(self.declarations.0.len() - 1),
-                definition: definition.to_string(),
-                cyclic,
+                always: cyclic || !definition.is_empty(),
                 source: source.clone(),
                 shape: self.current,
                 uses: 0,

@@ -10,24 +10,20 @@ use crate::share::{Catalog, Declarations, Field, Rest, Scope, Type};
 
 const RAW_MESSAGE: &str = "json.RawMessage";
 
-pub fn tag_names<'n>(mut names: impl Iterator<Item = &'n str>) -> bool {
-    names.all(|name| {
-        name != "-"
-            && !name.is_empty()
-            && name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b" !#$%&()*+./:;<=>?@[]^_{|}~-".contains(&b))
-    })
-}
-
 fn composite(value: &Type) -> bool {
     matches!(value, Type::Array(_) | Type::Object { .. })
 }
 
-fn go_struct(fields: &[Field], rest: &Rest) -> bool {
-    !fields.is_empty()
-        && !matches!(rest, Rest::Open { .. })
-        && tag_names(fields.iter().map(|field| field.name.as_str()))
+pub fn go_struct<'n>(mut names: impl ExactSizeIterator<Item = &'n str>, open: bool) -> bool {
+    names.len() > 0
+        && !open
+        && names.all(|name| {
+            name != "-"
+                && !name.is_empty()
+                && name.bytes().all(|b| {
+                    b.is_ascii_alphanumeric() || b" !#$%&()*+./:;<=>?@[]^_{|}~-".contains(&b)
+                })
+        })
 }
 
 fn unwrap(mut value: &Type) -> &Type {
@@ -89,7 +85,12 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
             out.push_str("[]");
             write_type(out, item, scope);
         }
-        Type::Object { fields, rest } if go_struct(fields, rest) => {
+        Type::Object { fields, rest }
+            if go_struct(
+                fields.iter().map(|field| field.name.as_str()),
+                matches!(rest, Rest::Open { .. }),
+            ) =>
+        {
             write_struct(out, fields, scope)
         }
         Type::Object { fields, rest } => {
@@ -150,12 +151,8 @@ fn write_declaration(out: &mut String, name: &str, value: &Type, defined: bool, 
     out.push_str("\n\n");
 }
 
-fn schema_literal(schema: &Option<Schema>) -> String {
-    quote(
-        &schema
-            .as_ref()
-            .map_or_else(|| "null".to_string(), |schema| encode(schema.value())),
-    )
+fn schema_literal(schema: &Schema) -> String {
+    quote(&encode(schema.value()))
 }
 
 pub fn package(
@@ -166,7 +163,6 @@ pub fn package(
 ) -> Vec<(&'static str, String)> {
     let mut scope = Scope::new(declarations, Allocator::default());
     let (mut types, mut source) = (String::new(), String::new());
-    let mut has_tools = false;
     for (binding, tools) in catalogs {
         let client = scope.names.unique(&type_identifier(binding));
         let mut method_names = Allocator::reserving(&["CallTool", "Prepare"]);
@@ -179,7 +175,6 @@ pub fn package(
         );
         if !tools.is_empty() {
             source.push('\n');
-            has_tools = true;
         }
         for (name, tool) in tools {
             let schema = &contracts[binding].tools[name];
@@ -201,11 +196,10 @@ pub fn package(
                 }
                 write_declaration(&mut types, symbol, &shape.value, false, &scope);
             }
-            let output = if schema.output.is_some() {
-                schema_literal(&schema.output)
-            } else {
-                "\"\"".to_string()
-            };
+            let output = schema
+                .output
+                .as_ref()
+                .map_or_else(|| "\"\"".to_string(), schema_literal);
             let _ = write!(
                 source,
                 "\t{}: {{\n\t\tInput:  {},\n\t\tOutput: {output},\n\t}},\n",
@@ -231,7 +225,7 @@ pub fn package(
         );
     }
     let mut imports = Vec::new();
-    if has_tools {
+    if catalogs.values().any(|tools| !tools.is_empty()) {
         imports.push("\t\"context\"\n".to_string());
     }
     if !catalogs.is_empty() {

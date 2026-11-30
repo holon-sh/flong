@@ -18,45 +18,31 @@ use std::io::{Read, Write};
 use std::process::ExitCode;
 
 use contract::Refusal;
-use json::{Malformed, write_string};
+use json::{Malformed, write_items, write_members, write_string};
 use wire::Request;
 
 fn answer(request: Request) -> Result<String, Refusal> {
-    Ok(match request {
-        Request::ParseMetadata(document) => {
-            contract::decode_metadata(document)?;
-            String::new()
-        }
+    let mut out = String::new();
+    match request {
+        Request::ParseMetadata(document) => drop(contract::decode_metadata(document)?),
         Request::CheckTools(tools) => {
-            tools.iter().try_for_each(contract::check_tool)?;
-            String::new()
-        }
-        Request::SameContract(a, b) => compare::same_contract(a, b)?.to_string(),
-        Request::Changes(expected, published) => {
-            let mut out = String::from("[");
-            for (i, line) in compare::changes(expected, published)?.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                write_string(&mut out, line);
+            for tool in tools {
+                contract::check_tool(tool)?;
             }
-            out.push(']');
-            out
         }
+        Request::SameContract(a, b) => out.push_str(&compare::same_contract(a, b)?.to_string()),
+        Request::Changes(expected, published) => write_items(
+            &mut out,
+            &compare::changes(expected, published)?,
+            |out, line| write_string(out, line),
+        ),
         Request::Generate(request) => {
-            let mut out = String::from("{");
-            for (i, (path, text)) in generate::generate(request)?.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                write_string(&mut out, path);
-                out.push(':');
-                write_string(&mut out, text);
-            }
-            out.push('}');
-            out
+            write_members(&mut out, &generate::generate(request)?, |out, text| {
+                write_string(out, text)
+            })
         }
-    })
+    }
+    Ok(out)
 }
 
 fn main() -> ExitCode {

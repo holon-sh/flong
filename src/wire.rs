@@ -10,24 +10,17 @@ pub struct Identity {
     pub version: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Shape {
-    Object { typed: bool },
+#[derive(Debug)]
+pub enum Shape<T> {
+    Object { typed: bool, value: T },
     Other,
 }
 
-#[derive(Debug, Default)]
-pub struct Listed {
+#[derive(Debug)]
+pub struct Tool<T> {
     pub name: String,
-    pub input: Option<Shape>,
-    pub output: Option<Shape>,
-}
-
-#[derive(Debug, Default)]
-pub struct Tool {
-    pub listed: Listed,
-    pub input: Option<Value>,
-    pub output: Option<Value>,
+    pub input: Option<Shape<T>>,
+    pub output: Option<Shape<T>>,
 }
 
 #[derive(Debug, Default)]
@@ -45,7 +38,7 @@ pub struct Event {
 
 #[derive(Debug, Default)]
 pub struct Contract {
-    pub tools: Vec<Tool>,
+    pub tools: Vec<Tool<Object>>,
     pub resources: Vec<Resource>,
     pub events: Vec<Event>,
 }
@@ -72,7 +65,7 @@ pub struct Generate {
 
 pub enum Request {
     ParseMetadata(Metadata),
-    CheckTools(Vec<Listed>),
+    CheckTools(Vec<Tool<()>>),
     SameContract(Contract, Contract),
     Changes(Metadata, Option<Metadata>),
     Generate(Generate),
@@ -84,7 +77,7 @@ pub fn request(bytes: &[u8]) -> Read<Request> {
     reader.object(|reader, function| {
         request = Some(match function.as_str() {
             "parse_metadata" => Request::ParseMetadata(metadata(reader)?),
-            "check_tools" => Request::CheckTools(list(reader, listed)?),
+            "check_tools" => Request::CheckTools(list(reader, |reader| tool(reader, skipped))?),
             "same_contract" => {
                 let mut sides = list(reader, contract)?.into_iter();
                 match (sides.next(), sides.next(), sides.next()) {
@@ -160,60 +153,61 @@ fn identity(reader: &mut Reader) -> Read<Identity> {
     Ok(identity)
 }
 
-fn schema(reader: &mut Reader, keep: bool) -> Read<(Shape, Option<Value>)> {
+fn object_type(value: &Value) -> bool {
+    matches!(value, Value::String(kind) if kind == "object")
+}
+
+fn kept(reader: &mut Reader) -> Read<Shape<Object>> {
     if !reader.at_object() {
-        let value = if keep {
-            Some(reader.value()?)
-        } else {
-            reader.skip().map(|()| None)?
-        };
-        return Ok((Shape::Other, value));
+        reader.skip()?;
+        return Ok(Shape::Other);
     }
-    let mut object = Object::new();
+    let mut value = Object::new();
+    let mut typed = false;
+    reader.object(|reader, key| {
+        let member = reader.value()?;
+        if key.eq_ignore_ascii_case("type") {
+            typed = object_type(&member);
+        }
+        value.insert(key, member);
+        Ok(())
+    })?;
+    Ok(Shape::Object { typed, value })
+}
+
+fn skipped(reader: &mut Reader) -> Read<Shape<()>> {
+    if !reader.at_object() {
+        reader.skip()?;
+        return Ok(Shape::Other);
+    }
     let mut typed = false;
     reader.object(|reader, key| {
         if key.eq_ignore_ascii_case("type") {
-            let value = reader.value()?;
-            typed = matches!(&value, Value::String(kind) if kind == "object");
-            if keep {
-                object.insert(key, value);
-            }
-        } else if keep {
-            object.insert(key, reader.value()?);
+            typed = object_type(&reader.value()?);
         } else {
             reader.skip()?;
         }
         Ok(())
     })?;
-    Ok((Shape::Object { typed }, keep.then(|| Value::Object(object))))
+    Ok(Shape::Object { typed, value: () })
 }
 
-fn tool_with(reader: &mut Reader, keep: bool) -> Read<Tool> {
-    let mut tool = Tool::default();
+fn tool<T>(reader: &mut Reader, schema: fn(&mut Reader) -> Read<Shape<T>>) -> Read<Tool<T>> {
+    let (mut name, mut input, mut output) = (String::new(), None, None);
     reader.object(|reader, key| {
         match key.as_str() {
-            "name" => tool.listed.name = reader.string()?,
-            "inputSchema" => {
-                (tool.listed.input, tool.input) =
-                    schema(reader, keep).map(|(shape, value)| (Some(shape), value))?
-            }
-            "outputSchema" => {
-                (tool.listed.output, tool.output) =
-                    schema(reader, keep).map(|(shape, value)| (Some(shape), value))?
-            }
+            "name" => name = reader.string()?,
+            "inputSchema" => input = Some(schema(reader)?),
+            "outputSchema" => output = Some(schema(reader)?),
             _ => return Err(reader.malformed()),
         }
         Ok(())
     })?;
-    Ok(tool)
-}
-
-fn tool(reader: &mut Reader) -> Read<Tool> {
-    tool_with(reader, true)
-}
-
-fn listed(reader: &mut Reader) -> Read<Listed> {
-    tool_with(reader, false).map(|tool| tool.listed)
+    Ok(Tool {
+        name,
+        input,
+        output,
+    })
 }
 
 fn resource(reader: &mut Reader) -> Read<Resource> {
@@ -247,7 +241,7 @@ fn contract(reader: &mut Reader) -> Read<Contract> {
     let mut contract = Contract::default();
     reader.object(|reader, key| {
         match key.as_str() {
-            "tools" => contract.tools = list(reader, tool)?,
+            "tools" => contract.tools = list(reader, |reader| tool(reader, kept))?,
             "resources" => contract.resources = list(reader, resource)?,
             "events" => contract.events = list(reader, event)?,
             _ => return Err(reader.malformed()),

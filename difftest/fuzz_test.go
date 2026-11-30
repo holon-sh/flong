@@ -341,7 +341,7 @@ func FuzzGeneration(f *testing.F) {
 	for seed := range uint64(300) {
 		f.Add(seed)
 	}
-	orders := fixture(f, "orders.json")
+	orders := fixture(f, "../testdata/orders.json")
 	f.Fuzz(func(t *testing.T, seed uint64) {
 		fuzz := &fuzzer{r: rand.New(rand.NewPCG(seed, 1))}
 		sameGeneration(t, []byte(fuzz.request(orders)))

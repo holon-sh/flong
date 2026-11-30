@@ -3,10 +3,10 @@ use std::collections::BTreeMap;
 use crate::contract::{
     Contract, Entry, Refusal, check_identity, decode_contract, refuse, write_contract,
 };
-use crate::json::write_string;
+use crate::json::{write_members, write_string};
 use crate::quote::quote;
-use crate::share::{Catalog, Declarations, Declares, parse_catalog};
-use crate::typescript::{Catalogs, Runtime};
+use crate::share::{Catalog, Declarations, Declares, entries, parse_catalog};
+use crate::typescript::Runtime;
 use crate::{golang, python, typescript, wire};
 
 const MARKER: &str = "holon-generated-apps-v1";
@@ -21,7 +21,7 @@ enum Target {
 
 fn compile(
     contracts: &BTreeMap<String, Contract>,
-    entries: fn(&Contract) -> &BTreeMap<String, Entry>,
+    part: fn(&Contract) -> Vec<(&String, &dyn Entry)>,
     files: bool,
     declares: Declares,
     declarations: &mut Declarations,
@@ -31,7 +31,7 @@ fn compile(
         .map(|(alias, contract)| {
             Ok((
                 alias.clone(),
-                parse_catalog(entries(contract), files, declares, declarations)?,
+                parse_catalog(&part(contract), files, declares, declarations)?,
             ))
         })
         .collect()
@@ -40,34 +40,16 @@ fn compile(
 fn caller(request: &wire::Generate) -> String {
     let mut out = String::from("{\"name\":");
     write_string(&mut out, &request.identity.name);
-    out.push_str(",\"requires\":{");
-    for (i, (alias, identity)) in request.requires.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        write_string(&mut out, alias);
-        out.push_str(":{\"name\":");
-        write_string(&mut out, &identity.name);
+    out.push_str(",\"requires\":");
+    write_members(&mut out, &request.requires, |out, identity| {
+        out.push_str("{\"name\":");
+        write_string(out, &identity.name);
         out.push_str(",\"version\":");
-        write_string(&mut out, &identity.version);
+        write_string(out, &identity.version);
         out.push('}');
-    }
-    out.push_str("},\"version\":");
+    });
+    out.push_str(",\"version\":");
     write_string(&mut out, &request.identity.version);
-    out.push('}');
-    out
-}
-
-fn contracts_json(contracts: &BTreeMap<String, Contract>) -> String {
-    let mut out = String::from("{");
-    for (i, (alias, contract)) in contracts.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        write_string(&mut out, alias);
-        out.push(':');
-        write_contract(&mut out, contract);
-    }
     out.push('}');
     out
 }
@@ -118,7 +100,7 @@ pub fn generate(mut request: wire::Generate) -> Result<BTreeMap<String, String>,
     let mut declarations = Declarations::default();
     let own = match request.own_tools.take() {
         Some(source) => Some(parse_catalog(
-            &decode_contract(source)?.tools,
+            &entries(&decode_contract(source)?.tools),
             true,
             declares,
             &mut declarations,
@@ -127,25 +109,27 @@ pub fn generate(mut request: wire::Generate) -> Result<BTreeMap<String, String>,
     };
     let tools = compile(
         &contracts,
-        |contract| &contract.tools,
+        |contract| entries(&contract.tools),
         target != Target::Go,
         declares,
         &mut declarations,
     )?;
     let own = own.as_ref().map(|catalog| (&request.own, catalog));
-    let (caller, bound) = (caller(&request), contracts_json(&contracts));
+    let mut contracts_json = String::new();
+    write_members(&mut contracts_json, &contracts, write_contract);
+    let caller = caller(&request);
     let generated = match target {
         Target::Node | Target::Browser => {
             let resources = compile(
                 &contracts,
-                |contract| &contract.resources,
+                |contract| entries(&contract.resources),
                 false,
                 declares,
                 &mut declarations,
             )?;
             let events = compile(
                 &contracts,
-                |contract| &contract.events,
+                |contract| entries(&contract.events),
                 false,
                 declares,
                 &mut declarations,
@@ -160,25 +144,30 @@ pub fn generate(mut request: wire::Generate) -> Result<BTreeMap<String, String>,
             };
             typescript::package(
                 runtime,
-                Catalogs {
-                    tools: &tools,
-                    resources: &resources,
-                    events: &events,
-                },
+                &tools,
+                &resources,
+                &events,
                 &caller,
-                &bound,
+                &contracts_json,
                 &declarations,
             )
         }
         Target::Python => {
             let events = compile(
                 &contracts,
-                |contract| &contract.events,
+                |contract| entries(&contract.events),
                 false,
                 declares,
                 &mut declarations,
             )?;
-            python::package(&tools, &events, own, &caller, &bound, &declarations)
+            python::package(
+                &tools,
+                &events,
+                own,
+                &caller,
+                &contracts_json,
+                &declarations,
+            )
         }
         Target::Go => golang::package(&request.go_module, &tools, &contracts, &declarations),
     };

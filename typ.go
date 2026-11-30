@@ -14,8 +14,6 @@ const (
 	MediaType = "application/vnd.holon.mcp-contract.v1+json"
 )
 
-// TypeScriptModule is the generated clients' module, beside its declarations in index.d.mts. Its .mjs
-// keeps it an ES module in a CommonJS project.
 const TypeScriptModule = "index.mjs"
 
 const TypeScriptDeclarations = "index.d.mts"
@@ -33,9 +31,6 @@ type Resource struct {
 	Output json.RawMessage `json:"outputSchema"`
 }
 
-// Event is an event type a server lists with events/list, from MCP Events, the draft extension of
-// the Triggers & Events Working Group: the schemas of a subscription's arguments and of an
-// occurrence's data.
 type Event struct {
 	Name    string          `json:"name"`
 	Input   json.RawMessage `json:"inputSchema"`
@@ -48,8 +43,6 @@ type Contract struct {
 	Events    []Event    `json:"events,omitempty"`
 }
 
-// MarshalJSON writes "tools" as an array even when there are none, as the v1
-// contract document requires.
 func (c Contract) MarshalJSON() ([]byte, error) {
 	type wire Contract
 	if c.Tools == nil {
@@ -63,16 +56,12 @@ type Identity struct {
 	Version string `json:"version"`
 }
 
-// Metadata is the contract document stored as an OCI blob. Requires pins each
-// dependency to its exact document bytes in the consumer's repository.
 type Metadata struct {
 	Identity Identity          `json:"identity"`
 	Schema   *Contract         `json:"schema,omitempty"`
 	Requires map[string]string `json:"requires,omitempty"`
 }
 
-// GenerateRequest asks for one target's typed client package: node, browser, python or go.
-// Empty optional strings use their defaults; GoModule is required for Go.
 type GenerateRequest struct {
 	Target    string               `json:"target"`
 	Identity  Identity             `json:"identity"`
@@ -84,7 +73,6 @@ type GenerateRequest struct {
 	GoModule  string               `json:"go_module,omitempty"`
 }
 
-// ParseMetadata decodes a contract document, or reports why data is not one.
 func ParseMetadata(data []byte) (*Metadata, error) {
 	var document Metadata
 	if err := jsonv2.Unmarshal(data, &document, jsonv2.RejectUnknownMembers(true), jsontext.AllowInvalidUTF8(true)); err != nil {
@@ -101,19 +89,15 @@ func ParseMetadata(data []byte) (*Metadata, error) {
 //
 // [MCP Tool]: https://modelcontextprotocol.io/specification/2026-07-28/schema#tool
 func CheckTools(tools []Tool) error {
-	return run(context.Background(), "check_tools", toolsOf(tools), nil)
+	return run(context.Background(), "check_tools", tools, nil)
 }
 
-// SameContract reports whether two contracts are equal once annotations are removed and unordered
-// keywords sorted.
 func SameContract(a, b *Contract) (bool, error) {
 	var same bool
 	err := run(context.Background(), "same_contract", []*contractCall{contractOf(a), contractOf(b)}, &same)
 	return same, err
 }
 
-// Changes describes each way published breaks expected if it is deployed: identity first, then tools by name,
-// then resources by URI. Empty means compatible.
 func Changes(expected, published *Metadata) ([]string, error) {
 	var changes []string
 	if err := run(context.Background(), "changes", changesCall{metadataOf(expected), metadataOf(published)}, &changes); err != nil {
@@ -122,7 +106,6 @@ func Changes(expected, published *Metadata) ([]string, error) {
 	return changes, nil
 }
 
-// Generate returns the generated sources by relative path.
 func Generate(ctx context.Context, options GenerateRequest) (map[string][]byte, error) {
 	contracts := make(map[string]*contractCall, len(options.Contracts))
 	for alias, contract := range options.Contracts {
