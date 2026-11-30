@@ -16,7 +16,7 @@ func (c generationCase) run(t *testing.T) (map[string][]byte, error) {
 	if err := json.Unmarshal([]byte(c.input), &request); err != nil {
 		t.Fatal(err)
 	}
-	return typ.Generate(t.Context(), request)
+	return typ.Generate(request)
 }
 
 func TestGenerateRejectsInvalidRequests(t *testing.T) {

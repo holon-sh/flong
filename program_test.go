@@ -45,7 +45,7 @@ func TestNestedSchemasGenerateOnEveryTarget(t *testing.T) {
 		for _, target := range []string{"node", "browser", "python", "go"} {
 			t.Run(fmt.Sprintf("%s %d", target, depth), func(t *testing.T) {
 				request := typ.GenerateRequest{Target: target, Identity: typ.Identity{Name: "a", Version: "1"}, App: "a", Contracts: map[string]*typ.Contract{"deep": &contract}}
-				files, err := typ.Generate(t.Context(), request)
+				files, err := typ.Generate(request)
 				if test.err != "" {
 					if err == nil || err.Error() != test.err {
 						t.Fatalf("error %v, want %q", err, test.err)

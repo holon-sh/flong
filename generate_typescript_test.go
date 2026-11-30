@@ -28,7 +28,7 @@ func TestModulesPassTheirIdentityAndContractsToTheRuntime(t *testing.T) {
 		tools             *typ.Contract
 	}{{"plain", "browser", "", nil}, {"page", "browser", "orders", nil}, {"server", "node", "", nil}, {"owner", "node", "shop", &typ.Contract{}}} {
 		request.Target, request.Own, request.OwnTools = module.target, module.own, module.tools
-		generated, err := typ.Generate(t.Context(), request)
+		generated, err := typ.Generate(request)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -36,7 +36,7 @@ func generated(t *testing.T, target, own string, ownTools *typ.Contract) map[str
 	if err := json.Unmarshal([]byte(contracts), &request.Contracts); err != nil {
 		t.Fatal(err)
 	}
-	files, err := typ.Generate(t.Context(), request)
+	files, err := typ.Generate(request)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -39,7 +39,7 @@ func notebookTools() []typ.Tool {
 
 func declaredTypes(t *testing.T, tools []typ.Tool) map[string]string {
 	t.Helper()
-	files, err := typ.Generate(t.Context(), typ.GenerateRequest{
+	files, err := typ.Generate(typ.GenerateRequest{
 		Target: "node", Identity: typ.Identity{Name: "caller", Version: "1"}, App: "caller",
 		Contracts: map[string]*typ.Contract{"notebooks": {Tools: tools}},
 	})

@@ -1,7 +1,6 @@
 package typ
 
 import (
-	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
@@ -78,7 +77,7 @@ func ParseMetadata(data []byte) (*Metadata, error) {
 	if err := jsonv2.Unmarshal(data, &document, jsonv2.RejectUnknownMembers(true), jsontext.AllowInvalidUTF8(true)); err != nil {
 		return nil, err
 	}
-	if err := run(context.Background(), "parse_metadata", metadataOf(&document), nil); err != nil {
+	if err := run("parse_metadata", metadataOf(&document), nil); err != nil {
 		return nil, err
 	}
 	return &document, nil
@@ -92,30 +91,30 @@ func CheckTools(tools []Tool) error {
 	if len(tools) == 0 {
 		return nil
 	}
-	return run(context.Background(), "check_tools", tools, nil)
+	return run("check_tools", tools, nil)
 }
 
 func SameContract(a, b *Contract) (bool, error) {
 	var same bool
-	err := run(context.Background(), "same_contract", []*contractCall{contractOf(a), contractOf(b)}, &same)
+	err := run("same_contract", []*contractCall{contractOf(a), contractOf(b)}, &same)
 	return same, err
 }
 
 func Changes(expected, published *Metadata) ([]string, error) {
 	var changes []string
-	if err := run(context.Background(), "changes", changesCall{metadataOf(expected), metadataOf(published)}, &changes); err != nil {
+	if err := run("changes", changesCall{metadataOf(expected), metadataOf(published)}, &changes); err != nil {
 		return nil, err
 	}
 	return changes, nil
 }
 
-func Generate(ctx context.Context, options GenerateRequest) (map[string][]byte, error) {
+func Generate(options GenerateRequest) (map[string][]byte, error) {
 	request := generateCall{options, make(map[string]*contractCall, len(options.Contracts)), contractOf(options.OwnTools)}
 	for alias, contract := range options.Contracts {
 		request.Contracts[alias] = contractOf(contract)
 	}
 	var generated map[string]string
-	if err := run(ctx, "generate", request, &generated); err != nil {
+	if err := run("generate", request, &generated); err != nil {
 		return nil, err
 	}
 	files := make(map[string][]byte, len(generated))

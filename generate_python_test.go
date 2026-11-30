@@ -21,7 +21,7 @@ func TestPythonModulePassesItsIdentityAndOwnAppToTheRuntime(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"tools": [{"name": "status", "inputSchema": {"type": "object"}}]}`), &request.OwnTools); err != nil {
 		t.Fatal(err)
 	}
-	files, err := typ.Generate(t.Context(), request)
+	files, err := typ.Generate(request)
 	if err != nil {
 		t.Fatal(err)
 	}

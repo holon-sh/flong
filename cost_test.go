@@ -61,7 +61,7 @@ func document(contract *Contract) *Metadata {
 
 func generate(target string) func(*Contract) error {
 	return func(contract *Contract) error {
-		_, err := Generate(context.Background(), GenerateRequest{Target: target, Identity: Identity{Name: "a", Version: "1"}, App: "a", Contracts: map[string]*Contract{"x": contract}})
+		_, err := Generate(GenerateRequest{Target: target, Identity: Identity{Name: "a", Version: "1"}, App: "a", Contracts: map[string]*Contract{"x": contract}})
 		return err
 	}
 }

@@ -50,10 +50,7 @@ func compiler(ctx context.Context) (host wazero.Runtime, err error) {
 	return wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler().WithMemoryLimitPages(memoryPages)), nil
 }
 
-func run(ctx context.Context, function string, argument, answer any) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+func run(function string, argument, answer any) error {
 	engine, err := compiled()
 	if err != nil {
 		return err
@@ -65,12 +62,10 @@ func run(ctx context.Context, function string, argument, answer any) error {
 		return err
 	}
 	w.request.WriteByte('}')
-	instance, err := engine.runtime.InstantiateModule(experimental.WithMemoryAllocator(ctx, w), engine.module, w.config)
+	ctx := experimental.WithMemoryAllocator(context.Background(), w)
+	instance, err := engine.runtime.InstantiateModule(ctx, engine.module, w.config)
 	if instance != nil {
 		_ = instance.Close(ctx)
-	}
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return ctxErr
 	}
 	var exit *sys.ExitError
 	switch {
