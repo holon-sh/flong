@@ -27,7 +27,7 @@ func generated(t *testing.T, target, own string, ownTools *typ.Contract) map[str
 	t.Helper()
 	orders := string(read(t, "testdata/orders.json"))
 	request := typ.GenerateRequest{
-		Target: target, Identity: typ.Identity{Name: "checkout", Version: "1.0.0"}, App: "checkout", GoModule: "github.com/holon-sh/sdk-go",
+		Target: target, Identity: typ.Identity{Name: "checkout", Version: "1.0.0"}, App: "checkout",
 		Requires: map[string]typ.Identity{"orders": {Name: "orders", Version: "1.0.0"}}, Own: own, OwnTools: ownTools,
 	}
 	contracts := `{"orders": ` + orders + `, "with-hyphen": ` + orders + `, "mysql": ` + string(read(t, "testdata/nested-types.json")) + `, "empty": {"tools": []}, "schemas": ` + string(read(t, "testdata/kitchen-sink.json")) + `}`

@@ -84,9 +84,6 @@ pub fn generate(mut request: wire::Generate) -> Result<BTreeMap<String, String>,
     {
         refuse!("app must be nonempty and contain no line breaks or control characters");
     }
-    if target == Target::Go && request.go_module.is_empty() {
-        refuse!("go_module is required for the go target");
-    }
     if request.contracts.contains_key("") {
         refuse!("binding names must be nonempty");
     }
@@ -122,7 +119,7 @@ pub fn generate(mut request: wire::Generate) -> Result<BTreeMap<String, String>,
     )?;
     let own = own.as_ref().map(|catalog| (&request.own, catalog));
     let generated = match target {
-        Target::Go => golang::package(&request.go_module, &tools, &contracts, &declarations),
+        Target::Go => golang::package(&tools, &contracts, &declarations),
         Target::Node | Target::Browser => {
             let resources = compile(
                 &contracts,

@@ -156,7 +156,6 @@ fn schema_literal(schema: &Schema) -> String {
 }
 
 pub fn package(
-    module: &str,
     catalogs: &BTreeMap<String, Catalog>,
     contracts: &BTreeMap<String, Contract>,
     declarations: &Declarations,
@@ -229,7 +228,7 @@ pub fn package(
         imports.push("\t\"context\"\n".to_string());
     }
     if !catalogs.is_empty() {
-        imports.push(format!("\tholon {}\n", quote(module)));
+        imports.push("\tholon \"github.com/holon-sh/sdk-go\"\n".to_string());
         source = format!("\ntype _dependency = holon.Dependency\n{source}");
     }
     let header = if imports.is_empty() {

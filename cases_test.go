@@ -21,7 +21,6 @@ func (c generationCase) run(t *testing.T) (map[string][]byte, error) {
 
 func TestGenerateRejectsInvalidRequests(t *testing.T) {
 	for _, test := range []struct{ name, patch string }{
-		{"go-module-missing", `"target": "go", "go_module": ""`},
 		{"app-newline", `"app": "marker\nimport os"`},
 		{"app-line-separator", `"app": "marker\u2028import os"`},
 		{"app-blank", `"app": " \u3000 "`},
@@ -48,7 +47,7 @@ func TestGenerateRejectsInvalidRequests(t *testing.T) {
 		{"schema-too-deep-through-ref", `"contracts": {"x": {"tools": [{"name": "t", "inputSchema": {"type": "object", "properties": {"direct": {"$ref": "#/$defs/D"}, "nested": ` + strings.Repeat(`{"type": "array", "items": `, 70) + `{"$ref": "#/$defs/D"}` + strings.Repeat(`}`, 70) + `}, "$defs": {"D": ` + strings.Repeat(`{"type": "array", "items": `, 70) + `{}` + strings.Repeat(`}`, 70) + `}}}]}}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := (generationCase{input: `{"target": "node", "identity": {"name": "a", "version": "1"}, "app": "a", "go_module": "example.com/runtime", ` + test.patch + `}`}).run(t); err == nil {
+			if _, err := (generationCase{input: `{"target": "node", "identity": {"name": "a", "version": "1"}, "app": "a", ` + test.patch + `}`}).run(t); err == nil {
 				t.Fatal("accepted an invalid generation request")
 			}
 		})

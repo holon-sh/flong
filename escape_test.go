@@ -39,7 +39,7 @@ func TestEveryCodePointIsEscapedAsGoEscapesIt(t *testing.T) {
 			return literal[1 : len(literal)-1]
 		}},
 	} {
-		files, err := typ.Generate(t.Context(), typ.GenerateRequest{Target: test.target, Identity: typ.Identity{Name: "a", Version: "1"}, App: "a", GoModule: "example.com/runtime", Contracts: contracts})
+		files, err := typ.Generate(t.Context(), typ.GenerateRequest{Target: test.target, Identity: typ.Identity{Name: "a", Version: "1"}, App: "a", Contracts: contracts})
 		if err != nil {
 			t.Fatal(err)
 		}

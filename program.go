@@ -177,7 +177,6 @@ type generateCall struct {
 	Own       string                   `json:"own"`
 	OwnTools  *contractCall            `json:"own_tools"`
 	App       string                   `json:"app"`
-	GoModule  string                   `json:"go_module"`
 	Endpoint  string                   `json:"endpoint"`
 }
 

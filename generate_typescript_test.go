@@ -16,7 +16,7 @@ func TestModulesPassTheirIdentityAndContractsToTheRuntime(t *testing.T) {
 	}
 	identity := typ.Identity{Name: "a'b\"\\\n\r\t\x00\x1f\x7fé😀  ", Version: "1"}
 	requires := map[string]typ.Identity{"orders": {Name: "example.com/orders", Version: "1.0.0"}}
-	request := typ.GenerateRequest{Identity: identity, Requires: requires, App: "shop"}
+	request := typ.GenerateRequest{Identity: identity, Requires: requires, App: "shop", Endpoint: "/mcp/shop"}
 	if err := json.Unmarshal([]byte(`{"orders": `+string(read(t, "testdata/orders.json"))+`}`), &request.Contracts); err != nil {
 		t.Fatal(err)
 	}

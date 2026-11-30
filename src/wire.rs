@@ -59,7 +59,6 @@ pub struct Generate {
     pub own: String,
     pub own_tools: Option<Contract>,
     pub app: String,
-    pub go_module: String,
     pub endpoint: String,
 }
 
@@ -276,7 +275,6 @@ fn generate(reader: &mut Reader) -> Read<Generate> {
             "own" => request.own = reader.string()?,
             "own_tools" => request.own_tools = nullable(reader, contract)?,
             "app" => request.app = reader.string()?,
-            "go_module" => request.go_module = reader.string()?,
             "endpoint" => request.endpoint = reader.string()?,
             _ => return Err(reader.malformed()),
         }
