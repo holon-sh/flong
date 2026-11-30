@@ -28,13 +28,25 @@ type engine struct {
 
 var compiled = sync.OnceValues(func() (engine, error) {
 	ctx := context.Background()
-	host := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler().WithMemoryLimitPages(memoryPages))
+	host, err := compiler(ctx)
+	if err != nil {
+		return engine{}, err
+	}
 	if _, err := wasi_snapshot_preview1.Instantiate(ctx, host); err != nil {
 		return engine{}, err
 	}
 	module, err := host.CompileModule(experimental.WithCompilationWorkers(ctx, runtime.GOMAXPROCS(0)), program)
 	return engine{host, module}, err
 })
+
+func compiler(ctx context.Context) (host wazero.Runtime, err error) {
+	defer func() {
+		if fault := recover(); fault != nil {
+			err = fmt.Errorf("typ: wazero's compiler cannot start on this host, which must allow executable memory: %v", fault)
+		}
+	}()
+	return wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler().WithMemoryLimitPages(memoryPages)), nil
+}
 
 func run(ctx context.Context, function string, argument, answer any) error {
 	if err := ctx.Err(); err != nil {
