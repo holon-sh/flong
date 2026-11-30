@@ -42,7 +42,7 @@ func TestNestedSchemasGenerateOnEveryTarget(t *testing.T) {
 		if err := json.Unmarshal([]byte(`{"tools":[{"name":"nested","inputSchema":`+schema+`,"outputSchema":`+schema+`}]}`), &contract); err != nil {
 			t.Fatal(err)
 		}
-		for _, target := range []string{"node", "browser", "python", "go"} {
+		for _, target := range []typ.Target{typ.TargetNode, typ.TargetBrowser, typ.TargetPython, typ.TargetGo} {
 			t.Run(fmt.Sprintf("%s %d", target, depth), func(t *testing.T) {
 				request := typ.GenerateRequest{Target: target, Identity: typ.Identity{Name: "a", Version: "1"}, App: "a", Contracts: map[string]*typ.Contract{"deep": &contract}}
 				files, err := typ.Generate(request)

@@ -68,7 +68,7 @@ class Apps:
 
 func TestPythonMethodsCallToolsNamedOtherwise(t *testing.T) {
 	python := installed(t, ".venv/bin/python")
-	files := generated(t, "python", "", nil)
+	files := generated(t, typ.TargetPython, "", nil)
 	files = map[string][]byte{"holon/apps/__init__.py": files["__init__.py"], "holon/client.py": []byte(pythonRuntime), "holon/ext/files.py": []byte("class File: ...\n"), "mcp/types.py": []byte("class InputResponses: ...\n"), "holon/ext/events.py": []byte("from typing import Generic, TypeVar\nD = TypeVar(\"D\")\nclass Subscription(Generic[D]): ...\n")}
 	files["typed.py"] = []byte(`from holon.apps import Inputs, Outputs, apps
 async def use(request: Inputs.schemas.runtime_run) -> Outputs.schemas.runtime_run:

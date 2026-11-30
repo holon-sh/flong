@@ -29,8 +29,9 @@ func TestEveryCodePointIsEscapedAsGoEscapesIt(t *testing.T) {
 		contracts[string(chunk)] = &typ.Contract{}
 	}
 	for _, test := range []struct {
-		target, file string
-		escape       func(string) string
+		target typ.Target
+		file   string
+		escape func(string) string
 	}{
 		{"go", "clients.go", strconv.Quote},
 		{"node", typ.TypeScriptDeclarations, jsonString},

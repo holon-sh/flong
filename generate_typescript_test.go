@@ -24,9 +24,10 @@ func TestModulesPassTheirIdentityAndContractsToTheRuntime(t *testing.T) {
 	}
 	files := map[string][]byte{}
 	for _, module := range []struct {
-		name, target, own string
-		tools             *typ.Contract
-	}{{"plain", "browser", "", nil}, {"page", "browser", "orders", nil}, {"server", "node", "", nil}, {"owner", "node", "shop", &typ.Contract{}}} {
+		name, own string
+		target    typ.Target
+		tools     *typ.Contract
+	}{{"plain", "", typ.TargetBrowser, nil}, {"page", "orders", typ.TargetBrowser, nil}, {"server", "", typ.TargetNode, nil}, {"owner", "shop", typ.TargetNode, &typ.Contract{}}} {
 		request.Target, request.Own, request.OwnTools = module.target, module.own, module.tools
 		generated, err := typ.Generate(request)
 		if err != nil {

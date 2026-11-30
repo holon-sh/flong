@@ -14,6 +14,15 @@ const TypeScriptDeclarations = "index.d.mts"
 
 const PythonOwnTypes = "_own.py"
 
+type Target string
+
+const (
+	TargetNode    Target = "node"
+	TargetBrowser Target = "browser"
+	TargetPython  Target = "python"
+	TargetGo      Target = "go"
+)
+
 type Tool struct {
 	Name   string          `json:"name"`
 	Input  json.RawMessage `json:"inputSchema"`
@@ -57,7 +66,7 @@ type Metadata struct {
 }
 
 type GenerateRequest struct {
-	Target    string               `json:"target"`
+	Target    Target               `json:"target"`
 	Identity  Identity             `json:"identity"`
 	Requires  map[string]Identity  `json:"requires,omitempty"`
 	Contracts map[string]*Contract `json:"contracts,omitempty"`

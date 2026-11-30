@@ -25,7 +25,7 @@ func installed(t *testing.T, path string) string {
 	return absolute
 }
 
-func generated(t *testing.T, target, own string, ownTools *typ.Contract) map[string][]byte {
+func generated(t *testing.T, target typ.Target, own string, ownTools *typ.Contract) map[string][]byte {
 	t.Helper()
 	orders := string(read(t, "testdata/orders.json"))
 	request := typ.GenerateRequest{
@@ -71,7 +71,7 @@ func TestGeneratedClientsTypeCheck(t *testing.T) {
 	t.Run("typescript", func(t *testing.T) {
 		modules := installed(t, "node_modules")
 		app := t.TempDir()
-		node, browser := generated(t, "node", "self", &own), generated(t, "browser", "orders", nil)
+		node, browser := generated(t, typ.TargetNode, "self", &own), generated(t, typ.TargetBrowser, "orders", nil)
 		writeFiles(t, app, map[string][]byte{
 			"package.json":                   []byte(`{"type":"module"}`),
 			"tsconfig.json":                  []byte(`{"compilerOptions":{"strict":true,"noEmit":true,"skipLibCheck":false,"allowJs":true,"target":"ES2023","module":"NodeNext","moduleResolution":"NodeNext"}}`),
@@ -93,7 +93,7 @@ export const missing: Inputs["orders"]["get_order"] = { count: 1 };
 	t.Run("python", func(t *testing.T) {
 		python := installed(t, ".venv/bin/python")
 		app := t.TempDir()
-		files := generated(t, "python", "self", &own)
+		files := generated(t, typ.TargetPython, "self", &own)
 		writeFiles(t, app, map[string][]byte{
 			"holon/apps/__init__.py": files["__init__.py"],
 			"holon/apps/_own.py":     files[typ.PythonOwnTypes],
@@ -107,7 +107,7 @@ missing: Inputs.orders.get_order = {"count": 1}  # type: ignore[typeddict-item]
 	t.Run("go", func(t *testing.T) {
 		app := t.TempDir()
 		environment := []string{"GOWORK=off", "GOFLAGS=-mod=readonly", "GOPROXY=off"}
-		files := generated(t, "go", "", nil)
+		files := generated(t, typ.TargetGo, "", nil)
 		writeFiles(t, app, map[string][]byte{
 			"go.mod":           read(t, "tooling/go.mod"),
 			"go.sum":           read(t, "tooling/go.sum"),

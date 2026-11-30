@@ -59,7 +59,7 @@ func document(contract *Contract) *Metadata {
 	return &Metadata{Identity: Identity{Name: "a", Version: "1"}, Schema: contract}
 }
 
-func generate(target string) func(*Contract) error {
+func generate(target Target) func(*Contract) error {
 	return func(contract *Contract) error {
 		_, err := Generate(GenerateRequest{Target: target, Identity: Identity{Name: "a", Version: "1"}, App: "a", Contracts: map[string]*Contract{"x": contract}})
 		return err
@@ -70,10 +70,10 @@ var kinds = []struct {
 	name string
 	call func(*Contract) error
 }{
-	{"node", generate("node")},
-	{"browser", generate("browser")},
-	{"python", generate("python")},
-	{"go", generate("go")},
+	{"node", generate(TargetNode)},
+	{"browser", generate(TargetBrowser)},
+	{"python", generate(TargetPython)},
+	{"go", generate(TargetGo)},
 	{"check", func(contract *Contract) error { return CheckTools(contract.Tools) }},
 	{"parse", func(contract *Contract) error {
 		data, err := json.Marshal(document(contract))
