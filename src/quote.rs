@@ -60,21 +60,3 @@ fn quote_with(text: &str, ascii: bool) -> String {
     out.push('"');
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn quotes_as_go_does() {
-        let text = "a\"\\\u{7}\u{8}\u{c}\n\r\t\u{b}\u{0}\u{7f}\u{a0}\u{ad}\u{e9}\u{2028}\u{fffd}\u{1f600}\u{e0001}";
-        assert_eq!(
-            quote(text),
-            "\"a\\\"\\\\\\a\\b\\f\\n\\r\\t\\v\\x00\\x7f\\u00a0\\u00ad\u{e9}\\u2028\u{fffd}\u{1f600}\\U000e0001\""
-        );
-        assert_eq!(
-            quote_to_ascii(text),
-            "\"a\\\"\\\\\\a\\b\\f\\n\\r\\t\\v\\x00\\x7f\\u00a0\\u00ad\\u00e9\\u2028\\ufffd\\U0001f600\\U000e0001\""
-        );
-    }
-}

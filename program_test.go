@@ -57,6 +57,9 @@ func TestNestedSchemasGenerateOnEveryTarget(t *testing.T) {
 		if same, err := typ.SameContract(&contract, &contract); !same || err != nil {
 			t.Errorf("a contract nested %d deep is not the same as itself: %v", depth, err)
 		}
+		if err := typ.CheckTools(contract.Tools); err != nil {
+			t.Errorf("a tool nested %d deep fails the check: %v", depth, err)
+		}
 	}
 }
 

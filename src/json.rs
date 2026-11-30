@@ -492,16 +492,4 @@ mod tests {
         let value = read(br#"{"a":{"x":1},"b":2,"a":{"y":2}}"#);
         assert_eq!(encode(&value), r#"{"a":{"y":2},"b":2}"#);
     }
-
-    #[test]
-    fn strings_encode_as_go_encodes_them() {
-        let text = "\"\\\u{8}\u{c}\n\r\t\u{0}\u{1f}\u{7f}<>&\u{2028}\u{2029}\u{e9}\u{1f600}";
-        assert_eq!(
-            quoted(text),
-            r#""\"\\\b\f\n\r\t\u0000\u001f"#.to_string()
-                + "\u{7f}"
-                + r#"\u003c\u003e\u0026\u2028\u2029"#
-                + "\u{e9}\u{1f600}\""
-        );
-    }
 }

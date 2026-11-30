@@ -77,6 +77,11 @@ func TestGeneratedClientsTypeCheck(t *testing.T) {
 			"generated/holon-sh/index.d.mts": node[typ.TypeScriptDeclarations],
 			"generated/holon-ui/index.mjs":   browser[typ.TypeScriptModule],
 			"generated/holon-ui/index.d.mts": browser[typ.TypeScriptDeclarations],
+			"uses.ts": []byte(`import type { Inputs } from "./generated/holon-sh/index.mjs";
+export const minimal: Inputs["orders"]["get_order"] = { orderId: "1" };
+// @ts-expect-error
+export const missing: Inputs["orders"]["get_order"] = { count: 1 };
+`),
 		})
 		if err := os.Symlink(modules, filepath.Join(app, "node_modules")); err != nil {
 			t.Fatal(err)
@@ -87,14 +92,30 @@ func TestGeneratedClientsTypeCheck(t *testing.T) {
 		python := installed(t, ".venv/bin/python")
 		app := t.TempDir()
 		files := generated(t, "python", "self", &own)
-		writeFiles(t, app, map[string][]byte{"holon/apps/__init__.py": files["__init__.py"], "holon/apps/_own.py": files[typ.PythonOwnTypes]})
-		run(t, app, nil, python, "-m", "mypy", "--strict", "--no-incremental", "--cache-dir", os.DevNull, "--explicit-package-bases", "holon/apps")
+		writeFiles(t, app, map[string][]byte{
+			"holon/apps/__init__.py": files["__init__.py"],
+			"holon/apps/_own.py":     files[typ.PythonOwnTypes],
+			"uses.py": []byte(`from holon.apps import Inputs
+minimal: Inputs.orders.get_order = {"orderId": "1"}
+missing: Inputs.orders.get_order = {"count": 1}  # type: ignore[typeddict-item]
+`),
+		})
+		run(t, app, nil, python, "-m", "mypy", "--strict", "--no-incremental", "--cache-dir", os.DevNull, "--explicit-package-bases", "holon/apps", "uses.py")
 	})
 	t.Run("go", func(t *testing.T) {
 		app := t.TempDir()
 		environment := []string{"GOWORK=off", "GOFLAGS=-mod=readonly", "GOPROXY=off"}
 		files := generated(t, "go", "", nil)
-		writeFiles(t, app, map[string][]byte{"go.mod": read(t, "tooling/go.mod"), "go.sum": read(t, "tooling/go.sum"), "holon/types.go": files["types.go"], "holon/clients.go": files["clients.go"]})
+		writeFiles(t, app, map[string][]byte{
+			"go.mod":           read(t, "tooling/go.mod"),
+			"go.sum":           read(t, "tooling/go.sum"),
+			"holon/types.go":   files["types.go"],
+			"holon/clients.go": files["clients.go"],
+			"holon/uses.go": []byte(`package holon
+
+var _ = OrdersGetOrderInput{OrderId: "1", Count: nil}
+`),
+		})
 		download := exec.CommandContext(t.Context(), "go", "mod", "download", "github.com/holon-sh/sdk-go")
 		download.Dir, download.Env = app, append(os.Environ(), environment...)
 		if download.Run() != nil {
