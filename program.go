@@ -50,7 +50,7 @@ func run(ctx context.Context, function string, argument, answer any) error {
 	}
 	var stdout, stderr bytes.Buffer
 	config := wazero.NewModuleConfig().WithName("").WithStdin(bytes.NewReader(request)).WithStdout(&stdout).WithStderr(&stderr)
-	instance, err := engine.runtime.InstantiateModule(ctx, engine.module, config)
+	instance, err := engine.runtime.InstantiateModule(experimental.WithMemoryAllocator(ctx, doubling), engine.module, config)
 	if instance != nil {
 		_ = instance.Close(ctx)
 	}
@@ -69,6 +69,22 @@ func run(ctx context.Context, function string, argument, answer any) error {
 		return fmt.Errorf("typ: %w: %s", err, bytes.TrimSpace(stderr.Bytes()))
 	}
 }
+
+type linearMemory []byte
+
+func (m *linearMemory) Reallocate(size uint64) []byte {
+	if size > uint64(cap(*m)) {
+		grown := make([]byte, size, max(size, 2*uint64(cap(*m))))
+		copy(grown, *m)
+		*m = grown
+	}
+	*m = (*m)[:size]
+	return *m
+}
+
+func (*linearMemory) Free() {}
+
+var doubling = experimental.MemoryAllocatorFunc(func(_, _ uint64) experimental.LinearMemory { return new(linearMemory) })
 
 type toolCall struct {
 	Name   string          `json:"name"`

@@ -2,9 +2,10 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use crate::contract::{Contract, Schema};
-use crate::json::{Value, encode, quoted};
+use crate::json::{encode, quoted};
 use crate::names::{Allocator, type_identifier};
 use crate::quote::quote;
+use crate::schema::LiteralKind;
 use crate::share::{Catalog, Declarations, Field, Rest, Scope, Type};
 
 const RAW_MESSAGE: &str = "json.RawMessage";
@@ -48,11 +49,16 @@ fn type_name<'s>(value: &Type, scope: &'s Scope) -> &'s str {
                 scope.name(*id)
             }
         }
-        Type::String | Type::Literal(Value::String(_)) => "string",
-        Type::Integer | Type::Number | Type::Literal(Value::Number(_)) => "json.Number",
-        Type::Boolean | Type::Literal(Value::Bool(_)) => "bool",
-        Type::Literal(Value::Null | Value::Array(_) | Value::Object(_))
-        | Type::Unknown
+        Type::String => "string",
+        Type::Integer | Type::Number => "json.Number",
+        Type::Boolean => "bool",
+        Type::Literal(literal) => match literal.kind {
+            LiteralKind::String => "string",
+            LiteralKind::Number => "json.Number",
+            LiteralKind::Bool(_) => "bool",
+            LiteralKind::Null | LiteralKind::Composite => RAW_MESSAGE,
+        },
+        Type::Unknown
         | Type::Never
         | Type::Null
         | Type::File

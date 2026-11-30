@@ -267,6 +267,9 @@ func TestDeepNestingMatchesCLI(t *testing.T) {
 		"constant":             `{"const":` + nest("[", "1", "]", 9980) + `}`,
 		"negations":            nest(`{"not":`, `{"type":"string","description":"x"}`, `}`, 9970),
 		"enumeration":          `{"enum":[` + nest("[", "1", "]", 9970) + `,2]}`,
+		"constant object":      `{"const":` + nest(`{"a":`, "1", "}", 9980) + `}`,
+		"enumerated objects":   `{"enum":[` + nest(`{"a":`, "1", "}", 9970) + `,{"b":2}]}`,
+		"properties":           nest(`{"properties":{"a":`, `{}`, `}}`, 4990),
 	} {
 		t.Run(name, func(t *testing.T) {
 			contract := `{"tools":[{"name":"t","inputSchema":{"type":"object","properties":{"p":` + schema + `}},"outputSchema":` + schema + `}],"resources":[{"uri":"r://x","outputSchema":` + schema + `}]}`

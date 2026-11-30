@@ -4,9 +4,9 @@ use std::ops::Index;
 
 use crate::contract::{Entry, Refusal};
 use crate::golang::tag_names;
-use crate::json::{Value, write_string, write_value};
+use crate::json::write_string;
 use crate::names::{Allocator, Map, type_identifier};
-use crate::schema::{self, Cyclic, CyclicId, Kind, Parsed, ParsedShape, parse_shape};
+use crate::schema::{self, Cyclic, CyclicId, Kind, Literal, Parsed, ParsedShape, parse_shape};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Type {
@@ -17,7 +17,7 @@ pub enum Type {
     Number,
     Boolean,
     Null,
-    Literal(Value),
+    Literal(Literal),
     Array(Box<Type>),
     Tuple {
         prefix: Vec<Type>,
@@ -457,7 +457,7 @@ fn spell(out: &mut String, value: &Parsed, cyclic: &[Cyclic], seen: &mut Map<Cyc
             write_string(out, &cyclic[id.0].definition);
             spell(out, &cyclic[id.0].value, cyclic, seen);
         }
-        Kind::Literal(literal) => write_value(out, literal),
+        Kind::Literal(literal) => out.push_str(&literal.json),
         Kind::Array(item) => spell(out, item, cyclic, seen),
         Kind::Tuple { prefix, min, rest } => {
             let _ = write!(out, "{min}");

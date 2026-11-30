@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use crate::json::{Value, quoted, write_value};
+use crate::json::quoted;
 use crate::names::Allocator;
+use crate::schema::{Literal, LiteralKind};
 use crate::share::{Catalog, Declarations, Field, Rest, Scope, Type};
 
 pub const MODULE: &str = "index.mjs";
@@ -40,8 +41,11 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
         Type::Boolean => out.push_str("boolean"),
         Type::File => out.push_str("Blob"),
         Type::Null => out.push_str("null"),
-        Type::Literal(Value::Array(_) | Value::Object(_)) => out.push_str("unknown"),
-        Type::Literal(literal) => write_value(out, literal),
+        Type::Literal(Literal {
+            kind: LiteralKind::Composite,
+            ..
+        }) => out.push_str("unknown"),
+        Type::Literal(literal) => out.push_str(&literal.json),
         Type::Array(item) => {
             out.push_str("Array<");
             write_type(out, item, scope);

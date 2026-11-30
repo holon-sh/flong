@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::contract::{Refusal, Schema, refuse};
-use crate::json::{Object, Value};
+use crate::json::{Object, Value, encode};
 use crate::names::Map;
 
 const DEPTH_LIMIT: usize = 128;
@@ -25,7 +25,7 @@ pub enum Kind {
     Number,
     Boolean,
     Null,
-    Literal(Value),
+    Literal(Literal),
     Array(Parsed),
     Tuple {
         prefix: Vec<Parsed>,
@@ -40,6 +40,37 @@ pub enum Kind {
     Intersection(Vec<Parsed>),
     Declared(CyclicId),
     File,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LiteralKind {
+    Null,
+    Bool(bool),
+    Number,
+    String,
+    Composite,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Literal {
+    pub kind: LiteralKind,
+    pub json: String,
+}
+
+impl Literal {
+    fn of(value: &Value) -> Literal {
+        let kind = match value {
+            Value::Null => LiteralKind::Null,
+            Value::Bool(value) => LiteralKind::Bool(*value),
+            Value::Number(_) => LiteralKind::Number,
+            Value::String(_) => LiteralKind::String,
+            Value::Array(_) | Value::Object(_) => LiteralKind::Composite,
+        };
+        Literal {
+            kind,
+            json: encode(value),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -228,32 +259,43 @@ fn definition_name(reference: &str) -> Option<String> {
         .filter(|name| !name.is_empty())
 }
 
-fn combinator(object: &Object) -> Option<(bool, &Vec<Value>)> {
+fn combinator(object: &Object) -> Option<(bool, &[Value])> {
     [("anyOf", true), ("oneOf", true), ("allOf", false)]
         .into_iter()
         .find_map(|(key, union)| match object.get(key) {
-            Some(Value::Array(items)) => Some((union, items)),
+            Some(Value::Array(items)) => Some((union, items.as_slice())),
             _ => None,
         })
 }
 
-fn transparent_references<'a>(schema: &'a Value, visit: &mut impl FnMut(&'a str)) -> bool {
-    let Value::Object(object) = schema else {
-        return false;
-    };
-    if let Some(Value::String(next)) = object.get("$ref") {
-        visit(next);
-        return true;
-    }
-    match combinator(object) {
-        Some((_, items)) if items.len() == 1 => transparent_references(&items[0], visit),
-        Some((_, items)) => {
-            for item in items {
-                transparent_references(item, visit);
-            }
-            false
+fn transparent_references(schema: &Value) -> Vec<&str> {
+    let mut names = Vec::new();
+    let mut pending = vec![schema];
+    while let Some(schema) = pending.pop() {
+        let Value::Object(object) = schema else {
+            continue;
+        };
+        if let Some(Value::String(next)) = object.get("$ref") {
+            names.push(next.as_str());
+        } else if let Some((_, items)) = combinator(object) {
+            pending.extend(items.iter().rev());
         }
-        None => false,
+    }
+    names
+}
+
+fn alias(mut schema: &Value) -> bool {
+    loop {
+        let Value::Object(object) = schema else {
+            return false;
+        };
+        if let Some(Value::String(_)) = object.get("$ref") {
+            return true;
+        }
+        match combinator(object) {
+            Some((_, [only])) => schema = only,
+            _ => return false,
+        }
     }
 }
 
@@ -397,10 +439,9 @@ impl<'a> Parser<'a, '_> {
         self.open.push(reference);
         let index = self.open.len();
         self.references[reference].stack_index = index;
-        let mut names = Vec::new();
-        let alias = match &self.references[reference].target {
-            Ok(target) => transparent_references(target, &mut |name| names.push(name)),
-            Err(_) => false,
+        let (names, alias) = match self.references[reference].target {
+            Ok(target) => (transparent_references(target), alias(target)),
+            Err(_) => (Vec::new(), false),
         };
         Frame {
             index,
@@ -507,13 +548,13 @@ impl<'a> Parser<'a, '_> {
             }));
         }
         if let Some(value) = object.get("const") {
-            return Ok(Parsed::of(Kind::Literal(value.clone())));
+            return Ok(Parsed::of(Kind::Literal(Literal::of(value))));
         }
         if let Some(Value::Array(values)) = object.get("enum") {
             return Ok(Parsed::of(Kind::Union(
                 values
                     .iter()
-                    .map(|value| Parsed::of(Kind::Literal(value.clone())))
+                    .map(|value| Parsed::of(Kind::Literal(Literal::of(value))))
                     .collect(),
             )));
         }

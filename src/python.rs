@@ -1,6 +1,7 @@
-use crate::json::{Value, quoted, write_string};
+use crate::json::{quoted, write_string};
 use crate::names::{Allocator, Map, ascii_words, type_identifier};
 use crate::quote::{quote, quote_to_ascii};
+use crate::schema::{Literal, LiteralKind};
 use crate::share::{Catalog, DeclarationId, Declarations, Field, Rest, Scope, Shape, Type};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -196,18 +197,18 @@ impl<'s, 'd> Emitter<'s, 'd> {
                 self.files = true;
                 "_File".into()
             }
-            Type::Null | Type::Literal(Value::Null) => "None".into(),
-            Type::Literal(Value::String(literal)) => {
-                format!("_typing.Literal[{}]", quoted(literal))
-            }
-            Type::Literal(Value::Bool(true)) => "_typing.Literal[True]".into(),
-            Type::Literal(Value::Bool(false)) => "_typing.Literal[False]".into(),
-            Type::Literal(Value::Number(number))
-                if number != "-0" && !number.contains(['.', 'e', 'E']) =>
-            {
-                format!("_typing.Literal[{number}]")
-            }
-            Type::Literal(Value::Number(_)) => "_builtins.float".into(),
+            Type::Null => "None".into(),
+            Type::Literal(Literal { kind, json }) => match kind {
+                LiteralKind::Null => "None".into(),
+                LiteralKind::String => format!("_typing.Literal[{json}]"),
+                LiteralKind::Bool(true) => "_typing.Literal[True]".into(),
+                LiteralKind::Bool(false) => "_typing.Literal[False]".into(),
+                LiteralKind::Number if json != "-0" && !json.contains(['.', 'e', 'E']) => {
+                    format!("_typing.Literal[{json}]")
+                }
+                LiteralKind::Number => "_builtins.float".into(),
+                LiteralKind::Composite => "_builtins.object".into(),
+            },
             Type::Array(item) => format!(
                 "_builtins.list[{}]",
                 self.render(item, &format!("{name}Item"))
@@ -264,9 +265,7 @@ impl<'s, 'd> Emitter<'s, 'd> {
                 ));
                 name
             }
-            Type::Unknown | Type::Literal(Value::Array(_) | Value::Object(_)) => {
-                "_builtins.object".into()
-            }
+            Type::Unknown => "_builtins.object".into(),
         }
     }
 

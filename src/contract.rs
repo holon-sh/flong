@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::json::{Value, write_string, write_value};
 use crate::quote::quote;
-use crate::wire;
+use crate::wire::{self, Shape};
 
 #[derive(Debug)]
 pub struct Refusal(pub String);
@@ -14,7 +14,7 @@ macro_rules! refuse {
 }
 pub(crate) use refuse;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct Schema(Value);
 
 impl Schema {
@@ -31,13 +31,13 @@ impl Schema {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct Entry {
     pub input: Option<Schema>,
     pub output: Option<Schema>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Contract {
     pub tools: BTreeMap<String, Entry>,
     pub resources: BTreeMap<String, Entry>,
@@ -55,22 +55,18 @@ fn valid_mcp_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 1024 && !name.contains(['\0', '\r', '\n'])
 }
 
-pub fn check_tool(tool: &wire::Tool) -> Result<(), Refusal> {
+pub fn check_tool(tool: &wire::Listed) -> Result<(), Refusal> {
     let name = &tool.name;
     if !valid_mcp_name(name) {
         refuse!("tool name {} is not a valid MCP name", quote(name));
     }
-    if !matches!(tool.input, Some(Value::Object(_))) {
+    if !matches!(tool.input, Some(Shape::Object { .. })) {
         refuse!("{name}: inputSchema must be an object");
     }
-    if tool
-        .output
-        .as_ref()
-        .is_some_and(|output| !matches!(output, Value::Object(_)))
-    {
+    if tool.output == Some(Shape::Other) {
         refuse!("{name}: outputSchema must be an object");
     }
-    if !matches!(&tool.input_type, Some(Value::String(kind)) if kind == "object") {
+    if tool.input != Some(Shape::Object { typed: true }) {
         refuse!("{name}: inputSchema must have type object");
     }
     Ok(())
@@ -88,15 +84,15 @@ fn schema(member: &str, value: Option<Value>) -> Result<Schema, Refusal> {
 pub fn decode_contract(source: wire::Contract) -> Result<Contract, Refusal> {
     let mut contract = Contract::default();
     for tool in source.tools {
-        check_tool(&tool)?;
-        if contract.tools.contains_key(&tool.name) {
-            refuse!("tool {} is listed twice", tool.name);
+        check_tool(&tool.listed)?;
+        if contract.tools.contains_key(&tool.listed.name) {
+            refuse!("tool {} is listed twice", tool.listed.name);
         }
         let entry = Entry {
             input: tool.input.and_then(Schema::new),
             output: tool.output.and_then(Schema::new),
         };
-        contract.tools.insert(tool.name, entry);
+        contract.tools.insert(tool.listed.name, entry);
     }
     for resource in source.resources {
         let output = schema("outputSchema", resource.output)?;

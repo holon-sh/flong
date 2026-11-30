@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::json::{Malformed, Reader, Value};
+use crate::json::{Malformed, Object, Reader, Value};
 
 type Read<T> = Result<T, Malformed>;
 
@@ -10,11 +10,23 @@ pub struct Identity {
     pub version: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shape {
+    Object { typed: bool },
+    Other,
+}
+
+#[derive(Debug, Default)]
+pub struct Listed {
+    pub name: String,
+    pub input: Option<Shape>,
+    pub output: Option<Shape>,
+}
+
 #[derive(Debug, Default)]
 pub struct Tool {
-    pub name: String,
+    pub listed: Listed,
     pub input: Option<Value>,
-    pub input_type: Option<Value>,
     pub output: Option<Value>,
 }
 
@@ -60,7 +72,7 @@ pub struct Generate {
 
 pub enum Request {
     ParseMetadata(Metadata),
-    CheckTools(Vec<Tool>),
+    CheckTools(Vec<Listed>),
     SameContract(Contract, Contract),
     Changes(Metadata, Option<Metadata>),
     Generate(Generate),
@@ -72,7 +84,7 @@ pub fn request(bytes: &[u8]) -> Read<Request> {
     reader.object(|reader, function| {
         request = Some(match function.as_str() {
             "parse_metadata" => Request::ParseMetadata(metadata(reader)?),
-            "check_tools" => Request::CheckTools(list(reader, tool)?),
+            "check_tools" => Request::CheckTools(list(reader, listed)?),
             "same_contract" => {
                 let mut sides = list(reader, contract)?.into_iter();
                 match (sides.next(), sides.next(), sides.next()) {
@@ -148,22 +160,60 @@ fn identity(reader: &mut Reader) -> Read<Identity> {
     Ok(identity)
 }
 
-fn tool(reader: &mut Reader) -> Read<Tool> {
+fn schema(reader: &mut Reader, keep: bool) -> Read<(Shape, Option<Value>)> {
+    if !reader.at_object() {
+        let value = if keep {
+            Some(reader.value()?)
+        } else {
+            reader.skip().map(|()| None)?
+        };
+        return Ok((Shape::Other, value));
+    }
+    let mut object = Object::new();
+    let mut typed = false;
+    reader.object(|reader, key| {
+        if key.eq_ignore_ascii_case("type") {
+            let value = reader.value()?;
+            typed = matches!(&value, Value::String(kind) if kind == "object");
+            if keep {
+                object.insert(key, value);
+            }
+        } else if keep {
+            object.insert(key, reader.value()?);
+        } else {
+            reader.skip()?;
+        }
+        Ok(())
+    })?;
+    Ok((Shape::Object { typed }, keep.then(|| Value::Object(object))))
+}
+
+fn tool_with(reader: &mut Reader, keep: bool) -> Read<Tool> {
     let mut tool = Tool::default();
     reader.object(|reader, key| {
         match key.as_str() {
-            "name" => tool.name = reader.string()?,
+            "name" => tool.listed.name = reader.string()?,
             "inputSchema" => {
-                let (input, kind) = reader.value_and_member("type")?;
-                tool.input = Some(input);
-                tool.input_type = kind;
+                (tool.listed.input, tool.input) =
+                    schema(reader, keep).map(|(shape, value)| (Some(shape), value))?
             }
-            "outputSchema" => tool.output = Some(reader.value()?),
+            "outputSchema" => {
+                (tool.listed.output, tool.output) =
+                    schema(reader, keep).map(|(shape, value)| (Some(shape), value))?
+            }
             _ => return Err(reader.malformed()),
         }
         Ok(())
     })?;
     Ok(tool)
+}
+
+fn tool(reader: &mut Reader) -> Read<Tool> {
+    tool_with(reader, true)
+}
+
+fn listed(reader: &mut Reader) -> Read<Listed> {
+    tool_with(reader, false).map(|tool| tool.listed)
 }
 
 fn resource(reader: &mut Reader) -> Read<Resource> {

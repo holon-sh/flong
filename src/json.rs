@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub enum Value {
     Null,
     Bool(bool),
@@ -12,6 +12,23 @@ pub enum Value {
 }
 
 pub type Object = BTreeMap<String, Value>;
+
+impl Drop for Value {
+    fn drop(&mut self) {
+        let mut pending = match self {
+            Value::Array(items) => std::mem::take(items),
+            Value::Object(object) => std::mem::take(object).into_values().collect(),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => return,
+        };
+        while let Some(mut value) = pending.pop() {
+            match &mut value {
+                Value::Array(items) => pending.append(items),
+                Value::Object(object) => pending.extend(std::mem::take(object).into_values()),
+                Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+            }
+        }
+    }
+}
 
 #[derive(Debug)]
 pub struct Malformed(pub usize);
@@ -173,21 +190,51 @@ impl<'a> Reader<'a> {
         }
     }
 
-    pub fn value_and_member(&mut self, name: &str) -> Result<(Value, Option<Value>), Malformed> {
-        if self.peek() != Some(b'{') {
-            return Ok((self.value()?, None));
-        }
-        let mut object = Object::new();
-        let mut found = None;
-        self.object(|reader, key| {
-            let value = reader.value()?;
-            if key.eq_ignore_ascii_case(name) {
-                found = Some(value.clone());
+    pub fn at_object(&mut self) -> bool {
+        self.peek() == Some(b'{')
+    }
+
+    pub fn skip(&mut self) -> Result<(), Malformed> {
+        let mut depth = 0usize;
+        loop {
+            match self.peek() {
+                Some(b'{' | b'[') => {
+                    self.at += 1;
+                    depth += 1;
+                    continue;
+                }
+                Some(b'}' | b']') if depth > 0 => {
+                    self.at += 1;
+                    depth -= 1;
+                }
+                Some(b',' | b':') if depth > 0 => {
+                    self.at += 1;
+                    continue;
+                }
+                Some(b'"') => self.skip_string()?,
+                Some(b'-' | b'0'..=b'9') => drop(self.number()?),
+                _ if self.literal(b"true") || self.literal(b"false") || self.null() => {}
+                _ => return Err(self.malformed()),
             }
-            object.insert(key, value);
-            Ok(())
-        })?;
-        Ok((Value::Object(object), found))
+            if depth == 0 {
+                return Ok(());
+            }
+        }
+    }
+
+    fn skip_string(&mut self) -> Result<(), Malformed> {
+        self.at += 1;
+        loop {
+            match self.bytes.get(self.at) {
+                Some(b'"') => {
+                    self.at += 1;
+                    return Ok(());
+                }
+                Some(b'\\') => self.at += 2,
+                Some(_) => self.at += 1,
+                None => return Err(self.malformed()),
+            }
+        }
     }
 
     fn number(&mut self) -> Result<Value, Malformed> {
@@ -447,25 +494,5 @@ mod tests {
                 + r#"\u003c\u003e\u0026\u2028\u2029"#
                 + "\u{e9}\u{1f600}\""
         );
-    }
-
-    #[test]
-    fn the_last_member_folding_to_the_name_is_found() {
-        for (input, want) in [
-            (
-                &br#"{"Type":"object","type":"string"}"#[..],
-                Some(Value::String("string".into())),
-            ),
-            (
-                br#"{"type":"string","TYPE":"object"}"#,
-                Some(Value::String("object".into())),
-            ),
-            (br#"{"type":"object","tYpE":null}"#, Some(Value::Null)),
-            (br#"{"types":"object"}"#, None),
-            (br#"[]"#, None),
-        ] {
-            let (_, found) = Reader::new(input).value_and_member("type").unwrap();
-            assert_eq!(found, want, "{}", String::from_utf8_lossy(input));
-        }
     }
 }
