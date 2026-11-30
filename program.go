@@ -64,7 +64,6 @@ func run(ctx context.Context, function string, argument, answer any) error {
 		return err
 	}
 	w.request.WriteByte('}')
-	w.stdin.Reset(w.request.Bytes())
 	instance, err := engine.runtime.InstantiateModule(experimental.WithMemoryAllocator(ctx, w), engine.module, w.config)
 	if instance != nil {
 		_ = instance.Close(ctx)
@@ -87,7 +86,6 @@ func run(ctx context.Context, function string, argument, answer any) error {
 
 type workspace struct {
 	request bytes.Buffer
-	stdin   bytes.Reader
 	stdout  bytes.Buffer
 	stderr  bytes.Buffer
 	memory  linearMemory
@@ -96,17 +94,6 @@ type workspace struct {
 
 func (w *workspace) Allocate(_, _ uint64) experimental.LinearMemory {
 	return &w.memory
-}
-
-func (w *workspace) clear() {
-	for _, buffer := range []*bytes.Buffer{&w.request, &w.stdout, &w.stderr} {
-		buffer.Reset()
-		held := buffer.AvailableBuffer()
-		clear(held[:cap(held)])
-	}
-	w.stdin.Reset(nil)
-	clear(w.memory)
-	w.memory = w.memory[:0]
 }
 
 type workspaces struct {
@@ -125,12 +112,15 @@ func (s *workspaces) take() *workspace {
 		return w
 	}
 	w := new(workspace)
-	w.config = wazero.NewModuleConfig().WithName("").WithStdin(&w.stdin).WithStdout(&w.stdout).WithStderr(&w.stderr).WithRandSource(bytes.NewReader(nil))
+	w.config = wazero.NewModuleConfig().WithName("").WithStdin(&w.request).WithStdout(&w.stdout).WithStderr(&w.stderr).WithRandSource(bytes.NewReader(nil))
 	return w
 }
 
 func (s *workspaces) put(w *workspace) {
-	w.clear()
+	w.request.Reset()
+	w.stdout.Reset()
+	w.stderr.Reset()
+	clear(w.memory)
 	s.Lock()
 	defer s.Unlock()
 	s.free = append(s.free, w)
