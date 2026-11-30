@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/holon-sh/typ"
@@ -39,15 +38,6 @@ func generated(t *testing.T, target typ.Target, own string, ownTools *typ.Contra
 	files, err := typ.Generate(request)
 	if err != nil {
 		t.Fatal(err)
-	}
-	for path, text := range files {
-		comment := "//"
-		if strings.HasSuffix(path, ".py") {
-			comment = "#"
-		}
-		if header := comment + " " + typ.Marker + " app=checkout\n"; !strings.HasPrefix(string(text), header) {
-			t.Errorf("%s does not start with %q", path, header)
-		}
 	}
 	return files
 }

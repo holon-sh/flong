@@ -3,6 +3,7 @@ package typ_test
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -71,6 +72,34 @@ func TestCheckingNoToolsStartsNoProgram(t *testing.T) {
 		}
 	}); allocations != 0 {
 		t.Errorf("checking no tools allocates %v times, want 0", allocations)
+	}
+}
+
+func TestGeneratedFilesAreTheNamedFilesAndStartWithTheMarker(t *testing.T) {
+	own := &typ.Contract{Tools: []typ.Tool{{Name: "run", Input: json.RawMessage(`{"type":"object"}`)}}}
+	for _, test := range []struct {
+		target  typ.Target
+		own     *typ.Contract
+		files   []string
+		comment string
+	}{
+		{typ.TargetNode, own, []string{typ.TypeScriptDeclarations, typ.TypeScriptModule}, "//"},
+		{typ.TargetBrowser, nil, []string{typ.TypeScriptDeclarations, typ.TypeScriptModule}, "//"},
+		{typ.TargetPython, own, []string{"__init__.py", typ.PythonOwnTypes}, "#"},
+		{typ.TargetGo, nil, []string{"clients.go", "types.go"}, "//"},
+	} {
+		files, err := typ.Generate(typ.GenerateRequest{Target: test.target, Identity: typ.Identity{Name: "a", Version: "1"}, App: "a", Own: "self", OwnTools: test.own})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if names := slices.Sorted(maps.Keys(files)); !slices.Equal(names, test.files) {
+			t.Errorf("%s generated %q, want %q", test.target, names, test.files)
+		}
+		for name, text := range files {
+			if header := test.comment + " " + typ.Marker + " app=a\n"; !strings.HasPrefix(string(text), header) {
+				t.Errorf("%s %s does not start with %q", test.target, name, header)
+			}
+		}
 	}
 }
 
