@@ -1,0 +1,24 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - name: typ.wasm is built from src
+        run: |
+          scripts/build
+          git diff --exit-code typ.wasm
+      - name: Attach typ.wasm and its SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum typ.wasm > typ.wasm.sha256
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --notes ""
+          gh release upload "$GITHUB_REF_NAME" typ.wasm typ.wasm.sha256 --clobber
