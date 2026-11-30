@@ -1,0 +1,13 @@
+{"parse_metadata": {
+  "identity": {"name": "orders", "version": "1.0.0"},
+  "schema": {
+    "tools": [{
+      "name": "get_order",
+      "inputSchema": {"type": "object", "properties": {"orderId": {"type": "string"}}, "required": ["orderId"]},
+      "outputSchema": {"type": "object", "properties": {"total": {"type": "number"}}, "required": ["total"]}
+    }],
+    "resources": [{"uri": "orders://summary", "outputSchema": {"type": "object", "properties": {"total": {"type": "number"}}}}],
+    "events": [{"name": "order.shipped", "inputSchema": {"type": "object"}, "payloadSchema": {"type": "object", "properties": {"orderId": {"type": "string"}}}}]
+  },
+  "requires": {"payments": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}
+}}

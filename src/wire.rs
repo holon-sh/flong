@@ -95,16 +95,8 @@ pub fn request(bytes: &[u8]) -> Result<Request, Refusal> {
                 }
             }
             "changes" => {
-                let (mut expected, mut published) = (None, None);
-                reader.object(|reader, key| {
-                    match key.as_str() {
-                        "expected" => expected = Some(metadata(reader)?),
-                        "published" => published = nullable(reader, metadata)?,
-                        _ => return Err(reader.malformed()),
-                    }
-                    Ok(())
-                })?;
-                Request::Changes(expected.ok_or(reader.malformed())?, published)
+                let (expected, published) = changes(reader)?;
+                Request::Changes(expected, published)
             }
             "generate" => Request::Generate(generate(reader)?),
             _ => return Err(reader.malformed()),
@@ -112,7 +104,20 @@ pub fn request(bytes: &[u8]) -> Result<Request, Refusal> {
         Ok(())
     })?;
     reader.end()?;
-    Ok(request.ok_or(Malformed(0))?)
+    Ok(request.ok_or(reader.malformed())?)
+}
+
+fn changes(reader: &mut Reader) -> Read<(Metadata, Option<Metadata>)> {
+    let (mut expected, mut published) = (None, None);
+    reader.object(|reader, key| {
+        match key.as_str() {
+            "expected" => expected = Some(metadata(reader)?),
+            "published" => published = nullable(reader, metadata)?,
+            _ => return Err(reader.malformed()),
+        }
+        Ok(())
+    })?;
+    Ok((expected.ok_or(reader.malformed())?, published))
 }
 
 fn list<T>(reader: &mut Reader, item: impl Fn(&mut Reader) -> Read<T>) -> Read<Vec<T>> {
@@ -301,7 +306,7 @@ mod tests {
     fn a_request_names_exactly_one_known_function() {
         for (input, at) in [
             ("", 0),
-            ("{}", 0),
+            ("{}", 2),
             ("[]", 0),
             (r#"{"check": []}"#, 9),
             (r#"{"check_tools": [], "changes": {}}"#, 30),

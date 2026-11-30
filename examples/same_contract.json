@@ -1,0 +1,4 @@
+{"same_contract": [
+  {"tools": [{"name": "get_order", "inputSchema": {"type": "object", "properties": {"orderId": {"type": "string", "description": "The order"}}, "required": ["orderId"], "description": "Reads an order."}}]},
+  {"tools": [{"name": "get_order", "inputSchema": {"type": "object", "properties": {"orderId": {"type": "string"}}, "required": ["orderId"]}}]}
+]}

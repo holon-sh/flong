@@ -1,0 +1,10 @@
+{"changes": {
+  "expected": {
+    "identity": {"name": "orders", "version": "1.0.0"},
+    "schema": {"tools": [{"name": "get_order", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "properties": {"total": {"type": "number"}}}}]}
+  },
+  "published": {
+    "identity": {"name": "orders", "version": "1.0.1"},
+    "schema": {"tools": [{"name": "get_order", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "properties": {"total": {"type": "string"}}}}]}
+  }
+}}

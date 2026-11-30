@@ -1,6 +1,7 @@
 package typ
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -16,7 +17,7 @@ import (
 	"github.com/tetratelabs/wazero/experimental"
 )
 
-var update = flag.Bool("update", false, "rewrite testdata/costs.txt with the measured costs")
+var update = flag.Bool("update", false, "rewrite testdata/costs.txt and the examples' answers with what the module returns")
 
 //go:embed testdata/kitchen-sink.json
 var kitchenSink []byte
@@ -209,18 +210,18 @@ func TestCosts(t *testing.T) {
 			lines = append(lines, fmt.Sprintf("%s %s %d %d %d", shape.name, kind.name, shape.sizes[1], costs[2].calls, costs[2].memory))
 		}
 	}
-	got := strings.Join(lines, "\n") + "\n"
+	golden(t, "testdata/costs.txt", []byte(strings.Join(lines, "\n")+"\n"))
+}
+
+func golden(t *testing.T, path string, got []byte) {
+	t.Helper()
 	if *update {
-		if err := os.WriteFile("testdata/costs.txt", []byte(got), 0o644); err != nil {
+		if err := os.WriteFile(path, got, 0o644); err != nil {
 			t.Fatal(err)
 		}
 		return
 	}
-	want, err := os.ReadFile("testdata/costs.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != string(want) {
-		t.Errorf("costs differ from testdata/costs.txt; rerun with -update and explain the change:\n%s", got)
+	if want, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
+		t.Errorf("%s differs; rerun with -update and explain the change: %v\n%s", path, err, got)
 	}
 }
