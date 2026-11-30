@@ -159,9 +159,8 @@ type contractCall struct {
 }
 
 type metadataCall struct {
-	Identity Identity          `json:"identity"`
-	Schema   *contractCall     `json:"schema"`
-	Requires map[string]string `json:"requires"`
+	*Metadata
+	Schema *contractCall `json:"schema"`
 }
 
 type changesCall struct {
@@ -170,14 +169,9 @@ type changesCall struct {
 }
 
 type generateCall struct {
-	Target    string                   `json:"target"`
-	Identity  Identity                 `json:"identity"`
-	Requires  map[string]Identity      `json:"requires"`
+	GenerateRequest
 	Contracts map[string]*contractCall `json:"contracts"`
-	Own       string                   `json:"own"`
 	OwnTools  *contractCall            `json:"own_tools"`
-	App       string                   `json:"app"`
-	Endpoint  string                   `json:"endpoint"`
 }
 
 func contractOf(contract *Contract) *contractCall {
@@ -198,5 +192,5 @@ func metadataOf(document *Metadata) *metadataCall {
 	if document == nil {
 		return nil
 	}
-	return &metadataCall{document.Identity, contractOf(document.Schema), document.Requires}
+	return &metadataCall{document, contractOf(document.Schema)}
 }

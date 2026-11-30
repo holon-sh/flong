@@ -110,11 +110,10 @@ func Changes(expected, published *Metadata) ([]string, error) {
 }
 
 func Generate(ctx context.Context, options GenerateRequest) (map[string][]byte, error) {
-	contracts := make(map[string]*contractCall, len(options.Contracts))
+	request := generateCall{options, make(map[string]*contractCall, len(options.Contracts)), contractOf(options.OwnTools)}
 	for alias, contract := range options.Contracts {
-		contracts[alias] = contractOf(contract)
+		request.Contracts[alias] = contractOf(contract)
 	}
-	request := generateCall{options.Target, options.Identity, options.Requires, contracts, options.Own, contractOf(options.OwnTools), options.App, options.Endpoint}
 	var generated map[string]string
 	if err := run(ctx, "generate", request, &generated); err != nil {
 		return nil, err
