@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"runtime"
@@ -52,17 +53,19 @@ func run(ctx context.Context, function string, argument, answer any) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	request, err := json.Marshal(map[string]any{function: argument})
-	if err != nil {
-		return err
-	}
 	engine, err := compiled()
 	if err != nil {
 		return err
 	}
-	var stdout, stderr bytes.Buffer
-	config := wazero.NewModuleConfig().WithName("").WithStdin(bytes.NewReader(request)).WithStdout(&stdout).WithStderr(&stderr)
-	instance, err := engine.runtime.InstantiateModule(experimental.WithMemoryAllocator(ctx, doubling), engine.module, config)
+	w := idle.take()
+	defer idle.put(w)
+	w.request.WriteString(`{"` + function + `":`)
+	if err := jsonv2.MarshalWrite(&w.request, argument, json.DefaultOptionsV1()); err != nil {
+		return err
+	}
+	w.request.WriteByte('}')
+	w.stdin.Reset(w.request.Bytes())
+	instance, err := engine.runtime.InstantiateModule(experimental.WithMemoryAllocator(ctx, w), engine.module, w.config)
 	if instance != nil {
 		_ = instance.Close(ctx)
 	}
@@ -74,12 +77,63 @@ func run(ctx context.Context, function string, argument, answer any) error {
 	case err == nil && answer == nil:
 		return nil
 	case err == nil:
-		return json.Unmarshal(stdout.Bytes(), answer)
+		return json.Unmarshal(w.stdout.Bytes(), answer)
 	case errors.As(err, &exit) && exit.ExitCode() == 1:
-		return errors.New(stdout.String())
+		return errors.New(w.stdout.String())
 	default:
-		return fmt.Errorf("typ: %w: %s", err, bytes.TrimSpace(stderr.Bytes()))
+		return fmt.Errorf("typ: %w: %s", err, bytes.TrimSpace(w.stderr.Bytes()))
 	}
+}
+
+type workspace struct {
+	request bytes.Buffer
+	stdin   bytes.Reader
+	stdout  bytes.Buffer
+	stderr  bytes.Buffer
+	memory  linearMemory
+	config  wazero.ModuleConfig
+}
+
+func (w *workspace) Allocate(_, _ uint64) experimental.LinearMemory {
+	return &w.memory
+}
+
+func (w *workspace) clear() {
+	for _, buffer := range []*bytes.Buffer{&w.request, &w.stdout, &w.stderr} {
+		buffer.Reset()
+		held := buffer.AvailableBuffer()
+		clear(held[:cap(held)])
+	}
+	w.stdin.Reset(nil)
+	clear(w.memory)
+	w.memory = w.memory[:0]
+}
+
+type workspaces struct {
+	sync.Mutex
+	free []*workspace
+}
+
+var idle workspaces
+
+func (s *workspaces) take() *workspace {
+	s.Lock()
+	defer s.Unlock()
+	if n := len(s.free); n > 0 {
+		w := s.free[n-1]
+		s.free = s.free[:n-1]
+		return w
+	}
+	w := new(workspace)
+	w.config = wazero.NewModuleConfig().WithName("").WithStdin(&w.stdin).WithStdout(&w.stdout).WithStderr(&w.stderr).WithRandSource(bytes.NewReader(nil))
+	return w
+}
+
+func (s *workspaces) put(w *workspace) {
+	w.clear()
+	s.Lock()
+	defer s.Unlock()
+	s.free = append(s.free, w)
 }
 
 type linearMemory []byte
@@ -95,8 +149,6 @@ func (m *linearMemory) Reallocate(size uint64) []byte {
 }
 
 func (*linearMemory) Free() {}
-
-var doubling = experimental.MemoryAllocatorFunc(func(_, _ uint64) experimental.LinearMemory { return new(linearMemory) })
 
 type resourceCall struct {
 	URI    string          `json:"uri"`
