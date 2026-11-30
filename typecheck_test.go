@@ -1,3 +1,5 @@
+//go:build toolchains
+
 package typ_test
 
 import (
@@ -18,7 +20,7 @@ func installed(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(absolute); err != nil {
-		t.Skipf("tooling/%s is not installed", path)
+		t.Fatalf("tooling/%s is not installed", path)
 	}
 	return absolute
 }
@@ -118,18 +120,9 @@ var _ = OrdersGetOrderInput{OrderId: "1", Count: nil}
 		})
 		download := exec.CommandContext(t.Context(), "go", "mod", "download", "github.com/holon-sh/sdk-go")
 		download.Dir, download.Env = app, append(os.Environ(), environment...)
-		if download.Run() != nil {
-			t.Skip("github.com/holon-sh/sdk-go is not in the module cache")
+		if output, err := download.CombinedOutput(); err != nil {
+			t.Fatalf("github.com/holon-sh/sdk-go is not in the module cache: %v\n%s", err, output)
 		}
 		run(t, app, environment, "go", "build", "./holon")
 	})
-}
-
-func read(t *testing.T, path string) []byte {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
 }

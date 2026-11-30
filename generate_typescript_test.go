@@ -1,3 +1,5 @@
+//go:build toolchains
+
 package typ_test
 
 import (
@@ -12,7 +14,7 @@ import (
 func TestModulesPassTheirIdentityAndContractsToTheRuntime(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
-		t.Skip("node is not installed")
+		t.Fatal(err)
 	}
 	identity := typ.Identity{Name: "a'b\"\\\n\r\t\x00\x1f\x7fé😀  ", Version: "1"}
 	requires := map[string]typ.Identity{"orders": {Name: "example.com/orders", Version: "1.0.0"}}

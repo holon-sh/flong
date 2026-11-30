@@ -1,3 +1,5 @@
+//go:build toolchains
+
 package typ_test
 
 import (
@@ -12,7 +14,7 @@ import (
 func TestPythonModulePassesItsIdentityAndOwnAppToTheRuntime(t *testing.T) {
 	python, err := exec.LookPath("python3")
 	if err != nil {
-		t.Skip("python3 is not installed")
+		t.Fatal(err)
 	}
 	identity := typ.Identity{Name: "a'b\"\\\n\r\t\x00\x1f\x7fé😀 ", Version: "1"}
 	request := typ.GenerateRequest{Target: "python", Identity: identity, App: "caller", Own: "daily-digest"}

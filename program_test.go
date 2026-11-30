@@ -3,6 +3,7 @@ package typ_test
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -71,4 +72,13 @@ func TestCheckingNoToolsStartsNoProgram(t *testing.T) {
 	}); allocations != 0 {
 		t.Errorf("checking no tools allocates %v times, want 0", allocations)
 	}
+}
+
+func read(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

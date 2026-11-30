@@ -1,3 +1,5 @@
+//go:build toolchains
+
 package typ_test
 
 import (
