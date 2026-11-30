@@ -113,7 +113,7 @@ impl Declares {
             }
             (Declares::Struct, Kind::Object { fields, rest }) => go_struct(
                 fields.iter().map(|field| field.name.as_str()),
-                matches!(rest, schema::Rest::Open { .. }),
+                matches!(rest, schema::Rest::Open(_)),
             ),
             (Declares::TypedDict | Declares::Struct, _) => false,
         }
@@ -291,7 +291,7 @@ impl Sharing<'_> {
     }
 
     fn count_rest(&mut self, rest: &schema::Rest) {
-        if let schema::Rest::Open { value, .. } = rest {
+        if let schema::Rest::Open(value) = rest {
             self.count(value, false);
         }
     }
@@ -360,9 +360,9 @@ impl Sharing<'_> {
         match rest {
             schema::Rest::Implicit => Rest::Implicit,
             schema::Rest::Closed => Rest::Closed,
-            schema::Rest::Open { value, recursive } => Rest::Open {
+            schema::Rest::Open(value) => Rest::Open {
                 value: Box::new(self.rewrite(value)),
-                recursive: *recursive,
+                recursive: value.recursive(),
             },
         }
     }

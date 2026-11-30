@@ -221,7 +221,11 @@ func golden(t *testing.T, path string, got []byte) {
 		}
 		return
 	}
-	if want, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
-		t.Errorf("%s differs; rerun with -update and explain the change: %v\n%s", path, err, got)
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("%s differs; rerun with -update and explain the change:\n%s", path, got)
 	}
 }

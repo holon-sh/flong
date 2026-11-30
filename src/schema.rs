@@ -92,7 +92,7 @@ impl Literal {
 pub enum Rest {
     Implicit,
     Closed,
-    Open { value: Parsed, recursive: bool },
+    Open(Parsed),
 }
 
 #[derive(Debug)]
@@ -140,6 +140,10 @@ impl Parsed {
         let mut key = self.definition.clone().into_bytes();
         key.extend_from_slice(digest(&self.node.key.borrow()));
         key
+    }
+
+    pub fn recursive(&self) -> bool {
+        self.node.key.borrow().recursive
     }
 
     fn unkeyed(&self) -> bool {
@@ -203,7 +207,7 @@ fn key_of(kind: &Kind) -> Key {
         member(&mut encoding, &field.value);
     }
     encoding.push(rest.map_or(0, Rest::code));
-    if let Some(Rest::Open { value, .. }) = rest {
+    if let Some(Rest::Open(value)) = rest {
         member(&mut encoding, value);
     }
     Key {
@@ -269,7 +273,7 @@ impl Rest {
         match self {
             Rest::Implicit => 0,
             Rest::Closed => 1,
-            Rest::Open { .. } => 2,
+            Rest::Open(_) => 2,
         }
     }
 }
@@ -848,11 +852,7 @@ impl<'a> Parser<'a, '_> {
         match value {
             None => Ok(Rest::Implicit),
             Some(Value::Bool(false)) => Ok(Rest::Closed),
-            Some(value) => {
-                let value = self.parse(value, depth + 1)?;
-                let recursive = value.node.key.borrow().recursive;
-                Ok(Rest::Open { value, recursive })
-            }
+            Some(value) => Ok(Rest::Open(self.parse(value, depth + 1)?)),
         }
     }
 }
