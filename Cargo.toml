@@ -1,0 +1,13 @@
+[package]
+name = "typ"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

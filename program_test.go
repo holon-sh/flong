@@ -1,0 +1,52 @@
+package typ_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/holon-sh/typ"
+	"github.com/tetratelabs/wazero"
+)
+
+func TestProgramImportsOnlyStreamsEnvironmentAndExit(t *testing.T) {
+	host := wazero.NewRuntime(t.Context())
+	defer host.Close(t.Context())
+	module, err := host.CompileModule(t.Context(), read(t, "typ.wasm"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var imports []string
+	for _, function := range module.ImportedFunctions() {
+		module, name, _ := function.Import()
+		imports = append(imports, module+"."+name)
+	}
+	slices.Sort(imports)
+	want := []string{"wasi_snapshot_preview1.environ_get", "wasi_snapshot_preview1.environ_sizes_get", "wasi_snapshot_preview1.fd_read", "wasi_snapshot_preview1.fd_write", "wasi_snapshot_preview1.proc_exit"}
+	if !slices.Equal(imports, want) {
+		t.Errorf("the program imports %q, want %q", imports, want)
+	}
+}
+
+func TestNestedSchemasGenerateOnEveryTarget(t *testing.T) {
+	for _, depth := range []int{128, 129, 4990} {
+		schema := strings.Repeat(`{"type":"object","properties":{"n":`, depth) + `{"type":"string"}` + strings.Repeat(`}}`, depth)
+		var contract typ.Contract
+		if err := json.Unmarshal([]byte(`{"tools":[{"name":"nested","inputSchema":`+schema+`,"outputSchema":`+schema+`}]}`), &contract); err != nil {
+			t.Fatal(err)
+		}
+		for _, target := range []string{"node", "browser", "python", "go"} {
+			t.Run(fmt.Sprintf("%s %d", target, depth), func(t *testing.T) {
+				request := typ.GenerateRequest{Target: target, Identity: typ.Identity{Name: "a", Version: "1"}, App: "a", GoModule: "example.com/runtime", Contracts: map[string]*typ.Contract{"deep": &contract}}
+				if files, err := typ.Generate(t.Context(), request); err != nil || len(files) == 0 {
+					t.Fatalf("generated %d files: %v", len(files), err)
+				}
+			})
+		}
+		if same, err := typ.SameContract(&contract, &contract); !same || err != nil {
+			t.Errorf("a contract nested %d deep is not the same as itself: %v", depth, err)
+		}
+	}
+}

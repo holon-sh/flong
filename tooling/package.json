@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "holon-sh": "0.0.1-dev.51",
+    "holon-ui": "0.0.1-dev.27",
+    "typescript": "5.9.3"
+  }
+}

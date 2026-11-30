@@ -1,0 +1,49 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  program:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - name: The crate has no dependencies and forbids unsafe code
+        run: |
+          test "$(cargo tree --locked --edges all --prefix none | wc -l)" -eq 1
+          grep -qx '#!\[forbid(unsafe_code)\]' src/main.rs
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - name: typ.wasm is built from src
+        run: |
+          scripts/build
+          git diff --exit-code typ.wasm
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - name: Install the SDKs and checkers
+        run: |
+          npm ci --prefix tooling
+          uv sync --locked --project tooling
+          (cd tooling && go mod download)
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Same bytes as cli's generator
+        working-directory: difftest
+        run: go test ./...
