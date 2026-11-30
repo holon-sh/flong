@@ -46,12 +46,15 @@ fn answer(request: Request) -> Result<String, Refusal> {
 }
 
 fn main() -> ExitCode {
-    let mut input = Vec::new();
-    if let Err(error) = std::io::stdin().read_to_end(&mut input) {
-        eprintln!("typ: reading the request: {error}");
-        return ExitCode::from(2);
-    }
-    let request = match wire::request(&input) {
+    let request = {
+        let mut input = Vec::new();
+        if let Err(error) = std::io::stdin().read_to_end(&mut input) {
+            eprintln!("typ: reading the request: {error}");
+            return ExitCode::from(2);
+        }
+        wire::request(&input)
+    };
+    let request = match request {
         Ok(request) => request,
         Err(Malformed(at)) => {
             eprintln!("typ: malformed request at byte {at}");

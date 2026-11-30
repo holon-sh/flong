@@ -54,6 +54,12 @@ fn caller(request: &wire::Generate) -> String {
     out
 }
 
+fn encoded(contracts: BTreeMap<String, Contract>) -> String {
+    let mut out = String::new();
+    write_members(&mut out, &contracts, write_contract);
+    out
+}
+
 pub fn generate(mut request: wire::Generate) -> Result<BTreeMap<String, String>, Refusal> {
     let target = match request.target.as_str() {
         "node" => Target::Node,
@@ -115,10 +121,8 @@ pub fn generate(mut request: wire::Generate) -> Result<BTreeMap<String, String>,
         &mut declarations,
     )?;
     let own = own.as_ref().map(|catalog| (&request.own, catalog));
-    let mut contracts_json = String::new();
-    write_members(&mut contracts_json, &contracts, write_contract);
-    let caller = caller(&request);
     let generated = match target {
+        Target::Go => golang::package(&request.go_module, &tools, &contracts, &declarations),
         Target::Node | Target::Browser => {
             let resources = compile(
                 &contracts,
@@ -134,6 +138,7 @@ pub fn generate(mut request: wire::Generate) -> Result<BTreeMap<String, String>,
                 declares,
                 &mut declarations,
             )?;
+            let (caller, contracts_json) = (caller(&request), encoded(contracts));
             let runtime = if target == Target::Node {
                 Runtime::Node { own }
             } else {
@@ -160,6 +165,7 @@ pub fn generate(mut request: wire::Generate) -> Result<BTreeMap<String, String>,
                 declares,
                 &mut declarations,
             )?;
+            let (caller, contracts_json) = (caller(&request), encoded(contracts));
             python::package(
                 &tools,
                 &events,
@@ -169,7 +175,6 @@ pub fn generate(mut request: wire::Generate) -> Result<BTreeMap<String, String>,
                 &declarations,
             )
         }
-        Target::Go => golang::package(&request.go_module, &tools, &contracts, &declarations),
     };
     Ok(generated
         .into_iter()

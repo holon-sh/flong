@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::collections::hash_map;
 use std::fmt::Write;
 use std::ops::Index;
 
@@ -304,34 +305,36 @@ impl Sharing<'_> {
         cyclic: bool,
         named: bool,
     ) -> bool {
-        let first = !self.types.contains_key(&key);
-        if first {
-            let label = if definition.is_empty() {
-                structural_label(source, self.cyclic)
-            } else {
-                definition.to_string()
-            };
-            self.declarations.0.push(Declaration {
-                value: Type::Unknown,
-                cyclic,
-                label,
-                key: key.clone(),
-            });
-            self.shared.push(SharedType {
-                declaration: DeclarationId(self.declarations.0.len() - 1),
-                always: cyclic || !definition.is_empty(),
-                source: source.clone(),
-                shape: self.current,
-                uses: 0,
-                values: 0,
-                several: false,
-                attached: false,
-                built: false,
-            });
-            self.types.insert(key.clone(), self.shared.len() - 1);
-        }
+        let (index, first) = match self.types.entry(key) {
+            hash_map::Entry::Occupied(entry) => (*entry.get(), false),
+            hash_map::Entry::Vacant(entry) => {
+                let label = if definition.is_empty() {
+                    structural_label(source, self.cyclic)
+                } else {
+                    definition.to_string()
+                };
+                self.declarations.0.push(Declaration {
+                    value: Type::Unknown,
+                    cyclic,
+                    label,
+                    key: entry.key().clone(),
+                });
+                self.shared.push(SharedType {
+                    declaration: DeclarationId(self.declarations.0.len() - 1),
+                    always: cyclic || !definition.is_empty(),
+                    source: source.clone(),
+                    shape: self.current,
+                    uses: 0,
+                    values: 0,
+                    several: false,
+                    attached: false,
+                    built: false,
+                });
+                (*entry.insert(self.shared.len() - 1), true)
+            }
+        };
         let current = self.current;
-        let shared = &mut self.shared[self.types[&key]];
+        let shared = &mut self.shared[index];
         shared.several = shared.several || shared.shape != current;
         shared.uses += 1;
         if !named {
