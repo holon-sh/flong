@@ -1,13 +1,11 @@
 use std::collections::BTreeMap;
 use std::collections::hash_map;
-use std::fmt::Write;
 use std::ops::Index;
 
 use crate::contract::{Entry, Refusal};
 use crate::golang::go_struct;
-use crate::json::write_string;
 use crate::names::{Allocator, Map, type_identifier};
-use crate::schema::{self, Cyclic, CyclicId, Kind, Literal, Parsed, ParsedShape, parse_shape};
+use crate::schema::{self, Cyclic, Kind, Literal, Parsed, ParsedShape, parse_shape};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Type {
@@ -66,7 +64,7 @@ pub struct Declaration {
     pub value: Type,
     pub cyclic: bool,
     label: String,
-    key: String,
+    key: Vec<u8>,
 }
 
 #[derive(Default)]
@@ -103,12 +101,12 @@ pub enum Declares {
 
 fn candidate(value: &Parsed) -> bool {
     !value.definition.is_empty()
-        || matches!(&*value.kind, Kind::Object { fields, .. } if !fields.is_empty())
+        || matches!(value.kind(), Kind::Object { fields, .. } if !fields.is_empty())
 }
 
 impl Declares {
     fn accepts(self, value: &Parsed) -> bool {
-        match (self, &*value.kind) {
+        match (self, value.kind()) {
             (Declares::Candidate, _) => candidate(value),
             (Declares::TypedDict, Kind::Object { rest, .. }) => {
                 matches!(rest, schema::Rest::Closed)
@@ -165,7 +163,6 @@ struct SharedType {
     always: bool,
     source: Parsed,
     shape: usize,
-    uses: usize,
     values: usize,
     several: bool,
     attached: bool,
@@ -174,7 +171,7 @@ struct SharedType {
 
 impl SharedType {
     fn declared(&self) -> bool {
-        self.always || self.values > 1 || self.uses > 1 && self.several
+        self.always || self.values > 1 || self.several
     }
 }
 
@@ -182,9 +179,8 @@ struct Sharing<'s> {
     cyclic: &'s [Cyclic],
     declares: Declares,
     current: usize,
-    types: Map<String, usize>,
+    types: Map<Vec<u8>, usize>,
     shared: Vec<SharedType>,
-    keys: Map<CyclicId, String>,
     declarations: &'s mut Declarations,
     declared: Vec<Vec<DeclarationId>>,
 }
@@ -201,7 +197,6 @@ fn share(
         current: 0,
         types: Map::default(),
         shared: Vec::new(),
-        keys: Map::default(),
         declarations,
         declared: vec![Vec::new(); shapes.len()],
     };
@@ -217,7 +212,7 @@ fn share(
         let recursive: Vec<usize> = shape
             .declared
             .iter()
-            .map(|&id| sharing.recursive_type(id))
+            .map(|value| sharing.types[&value.key()])
             .collect();
         for &shared in &recursive {
             sharing.attach(shared);
@@ -247,23 +242,27 @@ fn share(
 impl Sharing<'_> {
     fn count(&mut self, value: &Parsed, named: bool) {
         let cyclic = self.cyclic;
-        let value = if let Kind::Declared(id) = &*value.kind {
-            let key = self.recursive_key(*id);
+        let value = if let Kind::Declared(id) = value.kind() {
             let declared = &cyclic[id.0];
-            if !self.mention(key, &declared.value, &declared.definition, true, named) {
+            if !self.mention(
+                value.key(),
+                &declared.value,
+                &declared.definition,
+                true,
+                named,
+            ) {
                 return;
             }
             &declared.value
         } else if candidate(value) {
-            let key = self.key(value);
-            if !self.mention(key, value, &value.definition, false, named) {
+            if !self.mention(value.key(), value, &value.definition, false, named) {
                 return;
             }
             value
         } else {
             value
         };
-        match &*value.kind {
+        match value.kind() {
             Kind::Array(item) => self.count(item, false),
             Kind::Tuple { prefix, rest, .. } => {
                 prefix.iter().for_each(|item| self.count(item, false));
@@ -299,7 +298,7 @@ impl Sharing<'_> {
 
     fn mention(
         &mut self,
-        key: String,
+        key: Vec<u8>,
         source: &Parsed,
         definition: &str,
         cyclic: bool,
@@ -324,7 +323,6 @@ impl Sharing<'_> {
                     always: cyclic || !definition.is_empty(),
                     source: source.clone(),
                     shape: self.current,
-                    uses: 0,
                     values: 0,
                     several: false,
                     attached: false,
@@ -336,7 +334,6 @@ impl Sharing<'_> {
         let current = self.current;
         let shared = &mut self.shared[index];
         shared.several = shared.several || shared.shape != current;
-        shared.uses += 1;
         if !named {
             shared.values += 1;
         }
@@ -344,12 +341,12 @@ impl Sharing<'_> {
     }
 
     fn rewrite(&mut self, value: &Parsed) -> Type {
-        if let Kind::Declared(id) = &*value.kind {
-            let shared = self.recursive_type(*id);
+        if let Kind::Declared(_) = value.kind() {
+            let shared = self.types[&value.key()];
             return self.reference(shared);
         }
         if candidate(value) {
-            let shared = self.types[&self.key(value)];
+            let shared = self.types[&value.key()];
             if self.shared[shared].declared()
                 && (!value.definition.is_empty() || self.declares.accepts(value))
             {
@@ -371,7 +368,7 @@ impl Sharing<'_> {
     }
 
     fn rewrite_within(&mut self, value: &Parsed) -> Type {
-        match &*value.kind {
+        match value.kind() {
             Kind::Unknown => Type::Unknown,
             Kind::Never => Type::Never,
             Kind::String => Type::String,
@@ -427,94 +424,15 @@ impl Sharing<'_> {
         }
         Type::Declared(declaration)
     }
-
-    fn recursive_type(&mut self, id: CyclicId) -> usize {
-        let key = self.recursive_key(id);
-        self.types[&key]
-    }
-
-    fn recursive_key(&mut self, id: CyclicId) -> String {
-        if let Some(key) = self.keys.get(&id) {
-            return key.clone();
-        }
-        let key = self.key(&Parsed::of(Kind::Declared(id)));
-        self.keys.insert(id, key.clone());
-        key
-    }
-
-    fn key(&self, value: &Parsed) -> String {
-        let mut out = String::new();
-        spell(&mut out, value, self.cyclic, &mut Map::default());
-        out
-    }
-}
-
-fn spell(out: &mut String, value: &Parsed, cyclic: &[Cyclic], seen: &mut Map<CyclicId, usize>) {
-    let _ = write!(out, "({}", value.kind.code());
-    write_string(out, &value.definition);
-    match &*value.kind {
-        Kind::Declared(id) => {
-            if let Some(number) = seen.get(id) {
-                let _ = write!(out, "#{number})");
-                return;
-            }
-            seen.insert(*id, seen.len());
-            write_string(out, &cyclic[id.0].definition);
-            spell(out, &cyclic[id.0].value, cyclic, seen);
-        }
-        Kind::Literal(literal) => out.push_str(&literal.json),
-        Kind::Array(item) => spell(out, item, cyclic, seen),
-        Kind::Tuple { prefix, min, rest } => {
-            let _ = write!(out, "{min}");
-            for item in prefix {
-                spell(out, item, cyclic, seen);
-            }
-            spell_rest(out, rest, cyclic, seen);
-        }
-        Kind::Object { fields, rest } => {
-            for field in fields {
-                write_string(out, &field.name);
-                out.push_str(if field.required { "true" } else { "false" });
-                spell(out, &field.value, cyclic, seen);
-            }
-            spell_rest(out, rest, cyclic, seen);
-        }
-        Kind::Union(items) | Kind::Intersection(items) => {
-            for item in items {
-                spell(out, item, cyclic, seen);
-            }
-        }
-        Kind::Unknown
-        | Kind::Never
-        | Kind::String
-        | Kind::Integer
-        | Kind::Number
-        | Kind::Boolean
-        | Kind::Null
-        | Kind::File => {}
-    }
-    out.push(')');
-}
-
-fn spell_rest(
-    out: &mut String,
-    rest: &schema::Rest,
-    cyclic: &[Cyclic],
-    seen: &mut Map<CyclicId, usize>,
-) {
-    let _ = write!(out, "{}{}", rest.code(), rest.recursive());
-    if let schema::Rest::Open { value, .. } = rest {
-        spell(out, value, cyclic, seen);
-    }
 }
 
 fn structural_label(value: &Parsed, cyclic: &[Cyclic]) -> String {
-    let Kind::Object { fields, .. } = &*value.kind else {
+    let Kind::Object { fields, .. } = value.kind() else {
         return String::new();
     };
     let mut label = String::new();
     for field in fields.iter().take(3) {
-        let name = match &*field.value.kind {
+        let name = match field.value.kind() {
             Kind::Declared(id) if !cyclic[id.0].definition.is_empty() => &cyclic[id.0].definition,
             _ if !field.value.definition.is_empty() => &field.value.definition,
             _ => &field.name,

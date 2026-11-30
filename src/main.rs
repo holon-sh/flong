@@ -10,6 +10,7 @@ mod printable;
 mod python;
 mod quote;
 mod schema;
+mod sha256;
 mod share;
 mod typescript;
 mod wire;

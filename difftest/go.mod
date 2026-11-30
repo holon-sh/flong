@@ -5,7 +5,7 @@ go 1.27.0
 replace github.com/holon-sh/typ => ../
 
 require (
-	github.com/holon-sh/cli v0.0.1-dev.81.0.20261130150043-481d2cbd2e65
+	github.com/holon-sh/cli v0.0.1-dev.83
 	github.com/holon-sh/typ v0.0.0-00010101000000-000000000000
 )
 

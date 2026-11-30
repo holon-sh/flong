@@ -31,7 +31,11 @@ func TestProgramImportsOnlyStreamsEnvironmentAndExit(t *testing.T) {
 }
 
 func TestNestedSchemasGenerateOnEveryTarget(t *testing.T) {
-	for _, depth := range []int{128, 129, 4990} {
+	for _, test := range []struct {
+		depth int
+		err   string
+	}{{128, ""}, {129, "schema nests deeper than 128 levels"}, {4990, "schema nests deeper than 128 levels"}} {
+		depth := test.depth
 		schema := strings.Repeat(`{"type":"object","properties":{"n":`, depth) + `{"type":"string"}` + strings.Repeat(`}}`, depth)
 		var contract typ.Contract
 		if err := json.Unmarshal([]byte(`{"tools":[{"name":"nested","inputSchema":`+schema+`,"outputSchema":`+schema+`}]}`), &contract); err != nil {
@@ -40,7 +44,12 @@ func TestNestedSchemasGenerateOnEveryTarget(t *testing.T) {
 		for _, target := range []string{"node", "browser", "python", "go"} {
 			t.Run(fmt.Sprintf("%s %d", target, depth), func(t *testing.T) {
 				request := typ.GenerateRequest{Target: target, Identity: typ.Identity{Name: "a", Version: "1"}, App: "a", GoModule: "example.com/runtime", Contracts: map[string]*typ.Contract{"deep": &contract}}
-				if files, err := typ.Generate(t.Context(), request); err != nil || len(files) == 0 {
+				files, err := typ.Generate(t.Context(), request)
+				if test.err != "" {
+					if err == nil || err.Error() != test.err {
+						t.Fatalf("error %v, want %q", err, test.err)
+					}
+				} else if err != nil || len(files) == 0 {
 					t.Fatalf("generated %d files: %v", len(files), err)
 				}
 			})
