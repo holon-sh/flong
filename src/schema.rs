@@ -537,7 +537,7 @@ impl<'a> Parser<'a, '_> {
             return Ok(self.recursive[recursive].mention.clone());
         }
         if self.references[id].state == State::Unchecked {
-            self.connect(id);
+            self.connect(id, target);
         }
         if self.references[id].state == State::SelfDefined {
             return Ok(self.fresh(Kind::Unknown));
@@ -647,35 +647,31 @@ impl<'a> Parser<'a, '_> {
         value
     }
 
-    fn frame(&mut self, reference: usize) -> Frame<'a> {
+    fn frame(&mut self, reference: usize, target: &'a Value) -> Frame<'a> {
         self.open.push(reference);
         let index = self.open.len();
         self.references[reference].stack_index = index;
-        let (names, alias) = match self.references[reference].target {
-            Ok(target) => (transparent_references(target), alias(target)),
-            Err(_) => (Vec::new(), false),
-        };
         Frame {
             index,
-            names,
+            names: transparent_references(target),
             next: 0,
             low: usize::MAX,
-            alias,
+            alias: alias(target),
         }
     }
 
-    fn connect(&mut self, reference: usize) {
-        let mut frames = vec![self.frame(reference)];
+    fn connect(&mut self, reference: usize, target: &'a Value) {
+        let mut frames = vec![self.frame(reference, target)];
         while let Some(frame) = frames.last_mut() {
             if let Some(&name) = frame.names.get(frame.next) {
                 frame.next += 1;
                 let next = self.resolve(name);
                 let found = &self.references[next];
-                if found.target.is_ok() {
+                if let Ok(target) = found.target {
                     if found.stack_index != 0 {
                         frame.low = frame.low.min(found.stack_index);
                     } else if found.state == State::Unchecked {
-                        let child = self.frame(next);
+                        let child = self.frame(next, target);
                         frames.push(child);
                     }
                 }
