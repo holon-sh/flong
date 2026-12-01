@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+packaging=$(dirname "$0")
+library=$1
+output=$2
+if [ "$(uname -s)" = Darwin ]; then
+  export "$(rustc --print deployment-target)"
+  set -- -bundle -undefined dynamic_lookup -Wl,-dead_strip,-x "$library"
+else
+  set -- -shared -s -static-libgcc -Wl,--gc-sections,-Bsymbolic "$library" -lpthread -ldl
+fi
+cc -O2 -fPIC -I"$packaging/../ffi" "$packaging/addon.c" "$@" -o "$output"

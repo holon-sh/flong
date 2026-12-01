@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$(mktemp -d)"
+python3 -m venv python
+python/bin/pip install --no-index --find-links "$root/packages" flong
+python/bin/python "$root/packaging/library_test.py"
+npm install "$root"/packages/holon-sh-flong-[0-9]*.tgz "$root"/packages/holon-sh-flong-"$(node -p 'process.platform + "-" + process.arch')"-*.tgz
+cp "$root/packaging/library_test.mts" .
+node library_test.mts
