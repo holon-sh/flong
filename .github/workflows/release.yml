@@ -22,17 +22,15 @@ jobs:
           pattern: flong-*
           path: assets
           merge-multiple: true
-      - name: Attach flong.wasm, the binaries and each one's SHA-256
+      - name: Attach the binaries, the libraries and each one's SHA-256
         working-directory: assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp ../go/flong.wasm .
+          cp ../ffi/flong.h .
           for asset in *; do sha256sum "$asset" > "$asset.sha256"; done
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --notes ""
           gh release upload "$GITHUB_REF_NAME" * --clobber
-      - name: Tag the Go module in go/
-        run: git push origin "$GITHUB_SHA:refs/tags/go/$GITHUB_REF_NAME"
   npm:
     needs: release
     runs-on: ubuntu-24.04
