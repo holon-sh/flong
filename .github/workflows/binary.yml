@@ -33,6 +33,16 @@ jobs:
           ffi/build ${{ matrix.library }} binaries
           ffi/check binaries/libflong-${{ matrix.library }}.a
           ${{ runner.os == 'Linux' && format('ffi/check binaries/libflong-{0}.a -static', matrix.library) || '' }}
+      - name: Link the library for Python and Node
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            packaging/shared binaries/libflong-${{ matrix.library }}.a binaries/libflong-${{ matrix.library }}.so
+          else
+            container="docker run --rm --volume $PWD:/src --workdir /src quay.io/pypa"
+            ffi/build ${{ matrix.target }} static
+            $container/manylinux2014_$(uname -m):2026.12.01-1 packaging/shared binaries/libflong-${{ matrix.library }}.a binaries/libflong-${{ matrix.library }}.so
+            $container/musllinux_1_2_$(uname -m):2026.12.01-1 packaging/shared static/libflong-${{ matrix.target }}.a binaries/libflong-${{ matrix.target }}.so
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: flong-${{ matrix.target }}
@@ -62,10 +72,35 @@ jobs:
       - name: npx and uvx run the packaged binary
         run: |
           packaging/check npx --yes --package ./packages/holon-sh-flong-[0-9]*.tgz --package ./packages/holon-sh-flong-linux-x64-*.tgz flong
-          packaging/check uvx --from ./packages/flong-*-manylinux_2_17_x86_64*.whl flong
+          packaging/check uvx --from ./packages/flong-*-manylinux_2_17_x86_64.whl flong
+      - name: The library has types
+        run: |
+          uv run --locked --project tooling --with ./packages/flong-*-manylinux_2_17_x86_64.whl python -m mypy --strict packaging/library_test.py
+          npm install --prefix consumer ./packages/holon-sh-flong-[0-9]*.tgz typescript@5.9.3
+          cp packaging/library_test.mts consumer
+          cd consumer && npx tsc --noEmit --strict --module nodenext library_test.mts
       - uses: actions/upload-artifact@v7
         with:
           name: packages
           path: |
             packages/*.tgz
             packages/*.whl
+  library:
+    needs: packages
+    strategy:
+      matrix:
+        runner: [macos-15, macos-15-intel, ubuntu-24.04-arm, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: packages
+      - run: packaging/library_test
+      - if: runner.os == 'Linux'
+        run: docker run --rm --volume "$PWD:/src:ro" node:22-alpine sh -c 'apk add python3 && /src/packaging/library_test'

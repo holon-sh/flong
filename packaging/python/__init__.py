@@ -1,0 +1,41 @@
+import ctypes
+import json
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Literal
+
+Target = Literal["typescript", "python", "go"]
+Tool = Mapping[str, object]
+
+
+class Refused(ValueError):
+    pass
+
+
+def check(tools: Sequence[Tool]) -> None:
+    _run({"check": tools})
+
+
+def generate(target: Target, name: str, tools: Sequence[Tool]) -> dict[str, str]:
+    files: dict[str, str] = json.loads(_run({"generate": {"target": target, "name": name, "tools": tools}}))
+    return files
+
+
+class _Outcome(ctypes.Structure):
+    _fields_ = [("text", ctypes.c_void_p), ("length", ctypes.c_size_t), ("status", ctypes.c_int32)]
+
+
+_library = ctypes.CDLL(str(Path(__file__).with_name("libflong.so")))
+_library.flong_run.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+_library.flong_run.restype = _Outcome
+_library.flong_free.argtypes = [_Outcome]
+
+
+def _run(request: Mapping[str, object]) -> str:
+    data = json.dumps(request).encode()
+    outcome = _library.flong_run(data, len(data))
+    text = ctypes.string_at(outcome.text, outcome.length).decode()
+    _library.flong_free(outcome)
+    if outcome.status == 0:
+        return text
+    raise Refused(text) if outcome.status == 1 else RuntimeError(f"flong: {text}")
