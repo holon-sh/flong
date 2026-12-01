@@ -17,12 +17,11 @@ import (
 //go:embed testdata/kitchen-sink.json
 var kitchenSink []byte
 
-var invocations, peak uint64
+var invocations uint64
 
 var counting = sync.OnceValues(func() (engine, error) {
-	count := experimental.FunctionListenerFunc(func(_ context.Context, module api.Module, _ api.FunctionDefinition, _ []uint64, _ experimental.StackIterator) {
+	count := experimental.FunctionListenerFunc(func(context.Context, api.Module, api.FunctionDefinition, []uint64, experimental.StackIterator) {
 		invocations++
-		peak = max(peak, uint64(module.Memory().Size()))
 	})
 	return compile(experimental.WithFunctionListenerFactory(context.Background(), experimental.FunctionListenerFactoryFunc(func(api.FunctionDefinition) experimental.FunctionListener {
 		return count
@@ -39,13 +38,16 @@ func measure(t *testing.T, call func() error) cost {
 	}
 	engines := compiled
 	compiled = func() (engine, error) { return listening, nil }
-	invocations, peak = 0, 0
+	idle = workspaces{}
+	w := idle.take()
+	idle.put(w)
+	invocations = 0
 	err = call()
 	compiled = engines
 	if err != nil {
 		t.Fatal(err)
 	}
-	return cost{invocations, peak}
+	return cost{invocations, uint64(len(w.memory))}
 }
 
 func document(contract *Contract) *Metadata {
