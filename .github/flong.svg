@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>flong</title>
+  <defs>
+    <mask id="mould" maskUnits="userSpaceOnUse" x="0" y="0" width="288" height="512">
+      <rect width="288" height="512" fill="#fff"/>
+      <path d="M118 476 V172 C118 104 154 70 226 70 H252 M36 240 H252" fill="none" stroke="#000" stroke-width="68"/>
+    </mask>
+  </defs>
+  <!-- the mould: an f, cut out -->
+  <rect width="288" height="512" fill="#E8472B" mask="url(#mould)"/>
+  <!-- the cast: an l, the f's stem and hook turned upside down -->
+  <path d="M358 36 V340 C358 408 394 442 466 442 H492" fill="none" stroke="#E8472B" stroke-width="68"/>
+</svg>

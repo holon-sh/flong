@@ -1,5 +1,7 @@
 # flong
 
+<img src=".github/flong.svg" width="100" alt="The letter f cut out of a block, beside a solid letter l">
+
 `flong` checks [MCP](https://modelcontextprotocol.io) tool lists and generates typed clients from them for the official MCP SDKs, in TypeScript, Python and Go.
 
 ## Install
