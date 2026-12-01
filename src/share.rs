@@ -158,10 +158,10 @@ pub fn parse_catalog(
         .collect())
 }
 
-struct SharedType {
+struct SharedType<'s> {
     declaration: DeclarationId,
     always: bool,
-    source: Parsed,
+    source: &'s Parsed,
     shape: usize,
     values: usize,
     several: bool,
@@ -169,7 +169,7 @@ struct SharedType {
     built: bool,
 }
 
-impl SharedType {
+impl SharedType<'_> {
     fn declared(&self) -> bool {
         self.always || self.values > 1 || self.several
     }
@@ -180,7 +180,8 @@ struct Sharing<'s> {
     declares: Declares,
     current: usize,
     types: Map<Vec<u8>, usize>,
-    shared: Vec<SharedType>,
+    shared: Vec<SharedType<'s>>,
+    references: Vec<usize>,
     declarations: &'s mut Declarations,
     declared: Vec<Vec<DeclarationId>>,
 }
@@ -197,6 +198,7 @@ fn share(
         current: 0,
         types: Map::default(),
         shared: Vec::new(),
+        references: Vec::new(),
         declarations,
         declared: vec![Vec::new(); shapes.len()],
     };
@@ -209,15 +211,9 @@ fn share(
     }
     let mut rewritten = Vec::with_capacity(shapes.len());
     for shape in &shapes {
-        let recursive: Vec<usize> = shape
-            .declared
-            .iter()
-            .map(|value| sharing.types[&value.key()])
-            .collect();
-        for &shared in &recursive {
+        for value in &shape.declared {
+            let shared = sharing.types[&value.key()];
             sharing.attach(shared);
-        }
-        for &shared in &recursive {
             sharing.reference(shared);
         }
         let value = sharing.rewrite(&shape.value);
@@ -226,6 +222,7 @@ fn share(
             .iter()
             .map(|(name, value)| (name.clone(), sharing.rewrite(value)))
             .collect();
+        sharing.build();
         rewritten.push((value, named));
     }
     rewritten
@@ -239,67 +236,33 @@ fn share(
         .collect()
 }
 
-impl Sharing<'_> {
-    fn count(&mut self, value: &Parsed, named: bool) {
+impl<'s> Sharing<'s> {
+    fn count(&mut self, value: &'s Parsed, named: bool) {
         let cyclic = self.cyclic;
-        let value = if let Kind::Declared(id) = value.kind() {
-            let declared = &cyclic[id.0];
-            if !self.mention(
-                value.key(),
-                &declared.value,
-                &declared.definition,
-                true,
-                named,
-            ) {
-                return;
+        let mut pending = vec![(value, named)];
+        while let Some((value, named)) = pending.pop() {
+            let (source, definition, recursive) = match value.kind() {
+                Kind::Declared(id) => (&cyclic[id.0].value, &cyclic[id.0].definition, true),
+                _ => (value, &value.definition, false),
+            };
+            if (recursive || candidate(value))
+                && !self.mention(value.key(), source, definition, recursive, named)
+            {
+                continue;
             }
-            &declared.value
-        } else if candidate(value) {
-            if !self.mention(value.key(), value, &value.definition, false, named) {
-                return;
+            let (items, fields, rest) = source.kind().members();
+            let fields = fields.iter().map(|field| &field.value);
+            pending.extend(items.iter().chain(fields).map(|item| (item, false)));
+            if let Some(schema::Rest::Open(value)) = rest {
+                pending.push((value, false));
             }
-            value
-        } else {
-            value
-        };
-        match value.kind() {
-            Kind::Array(item) => self.count(item, false),
-            Kind::Tuple { prefix, rest, .. } => {
-                prefix.iter().for_each(|item| self.count(item, false));
-                self.count_rest(rest);
-            }
-            Kind::Object { fields, rest } => {
-                fields
-                    .iter()
-                    .for_each(|field| self.count(&field.value, false));
-                self.count_rest(rest);
-            }
-            Kind::Union(items) | Kind::Intersection(items) => {
-                items.iter().for_each(|item| self.count(item, false))
-            }
-            Kind::Unknown
-            | Kind::Never
-            | Kind::String
-            | Kind::Integer
-            | Kind::Number
-            | Kind::Boolean
-            | Kind::Null
-            | Kind::Literal(_)
-            | Kind::Declared(_)
-            | Kind::File => {}
-        }
-    }
-
-    fn count_rest(&mut self, rest: &schema::Rest) {
-        if let schema::Rest::Open(value) = rest {
-            self.count(value, false);
         }
     }
 
     fn mention(
         &mut self,
         key: Vec<u8>,
-        source: &Parsed,
+        source: &'s Parsed,
         definition: &str,
         cyclic: bool,
         named: bool,
@@ -321,7 +284,7 @@ impl Sharing<'_> {
                 self.shared.push(SharedType {
                     declaration: DeclarationId(self.declarations.0.len() - 1),
                     always: cyclic || !definition.is_empty(),
-                    source: source.clone(),
+                    source,
                     shape: self.current,
                     values: 0,
                     several: false,
@@ -414,15 +377,22 @@ impl Sharing<'_> {
     }
 
     fn reference(&mut self, shared: usize) -> Type {
-        self.attach(shared);
-        let declaration = self.shared[shared].declaration;
-        if !self.shared[shared].built {
-            self.shared[shared].built = true;
-            let source = self.shared[shared].source.clone();
-            let value = self.rewrite_within(&source);
-            self.declarations.0[declaration.0].value = value;
+        self.references.push(shared);
+        Type::Declared(self.shared[shared].declaration)
+    }
+
+    fn build(&mut self) {
+        self.references.reverse();
+        while let Some(shared) = self.references.pop() {
+            self.attach(shared);
+            let shared = &mut self.shared[shared];
+            if !std::mem::replace(&mut shared.built, true) {
+                let (declaration, source) = (shared.declaration, shared.source);
+                let waiting = self.references.len();
+                self.declarations.0[declaration.0].value = self.rewrite_within(source);
+                self.references[waiting..].reverse();
+            }
         }
-        Type::Declared(declaration)
     }
 }
 

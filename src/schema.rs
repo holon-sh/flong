@@ -174,28 +174,12 @@ fn key_of(kind: &Kind) -> Key {
                 })
         });
     };
-    let (items, fields, rest): (&[Parsed], &[Field], Option<&Rest>) = match kind {
-        Kind::Literal(literal) => {
-            append_string(&mut encoding, literal.json.as_bytes());
-            (&[], &[], None)
-        }
-        Kind::Array(item) => (std::slice::from_ref(item), &[], None),
-        Kind::Tuple { prefix, min, rest } => {
-            append_uvarint(&mut encoding, *min as u64);
-            (prefix, &[], Some(rest))
-        }
-        Kind::Object { fields, rest } => (&[], fields, Some(rest)),
-        Kind::Union(items) | Kind::Intersection(items) => (items, &[], None),
-        Kind::Unknown
-        | Kind::Never
-        | Kind::String
-        | Kind::Integer
-        | Kind::Number
-        | Kind::Boolean
-        | Kind::Null
-        | Kind::Declared(_)
-        | Kind::File => (&[], &[], None),
-    };
+    match kind {
+        Kind::Literal(literal) => append_string(&mut encoding, literal.json.as_bytes()),
+        Kind::Tuple { min, .. } => append_uvarint(&mut encoding, *min as u64),
+        _ => {}
+    }
+    let (items, fields, rest) = kind.members();
     append_uvarint(&mut encoding, items.len() as u64);
     for item in items {
         member(&mut encoding, item);
@@ -256,6 +240,25 @@ impl Kind {
             Kind::Intersection(_) => 12,
             Kind::Declared(_) => DECLARED,
             Kind::File => 14,
+        }
+    }
+
+    pub fn members(&self) -> (&[Parsed], &[Field], Option<&Rest>) {
+        match self {
+            Kind::Array(item) => (std::slice::from_ref(item), &[], None),
+            Kind::Tuple { prefix, rest, .. } => (prefix, &[], Some(rest)),
+            Kind::Object { fields, rest } => (&[], fields, Some(rest)),
+            Kind::Union(items) | Kind::Intersection(items) => (items, &[], None),
+            Kind::Unknown
+            | Kind::Never
+            | Kind::String
+            | Kind::Integer
+            | Kind::Number
+            | Kind::Boolean
+            | Kind::Null
+            | Kind::Literal(_)
+            | Kind::Declared(_)
+            | Kind::File => (&[], &[], None),
         }
     }
 

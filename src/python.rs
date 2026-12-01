@@ -296,32 +296,29 @@ impl<'s, 'd> Emitter<'s, 'd> {
 
     fn input(&mut self, value: &Type, name: &str) -> (String, Vec<String>) {
         let declarations = self.scope.declarations;
-        let mut value = value;
-        while let Type::Declared(id) = value
-            && !typed_dict(&declarations[*id].value)
-        {
-            value = &declarations[*id].value;
-        }
-        if let Type::Union(items) = value
-            && !items.is_empty()
-        {
-            let (mut inputs, mut arguments) = (Vec::new(), Vec::new());
-            for item in items {
-                let (input, variants) = self.input(item, name);
-                inputs.push(input);
-                arguments.extend(variants);
+        let (mut inputs, mut arguments) = (Vec::new(), Vec::new());
+        let mut pending = vec![value];
+        while let Some(value) = pending.pop() {
+            match value {
+                Type::Declared(id) if !typed_dict(&declarations[*id].value) => {
+                    pending.push(&declarations[*id].value);
+                }
+                Type::Union(items) if !items.is_empty() => pending.extend(items.iter().rev()),
+                _ => {
+                    let input = self.render(value, name);
+                    arguments.push(if self.scope.names.taken(&input) {
+                        format!("_typing.Unpack[{input}]")
+                    } else if let Some(item) = input.strip_prefix("_builtins.dict[_builtins.str, ")
+                    {
+                        item.strip_suffix(']').unwrap_or(item).to_string()
+                    } else {
+                        "_builtins.object".to_string()
+                    });
+                    inputs.push(input);
+                }
             }
-            return (inputs.join(" | "), arguments);
         }
-        let input = self.render(value, name);
-        let argument = if self.scope.names.taken(&input) {
-            format!("_typing.Unpack[{input}]")
-        } else if let Some(item) = input.strip_prefix("_builtins.dict[_builtins.str, ") {
-            item.strip_suffix(']').unwrap_or(item).to_string()
-        } else {
-            "_builtins.object".to_string()
-        };
-        (input, vec![argument])
+        (inputs.join(" | "), arguments)
     }
 
     fn tool(
