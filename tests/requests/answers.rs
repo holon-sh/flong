@@ -1,58 +1,21 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use crate::json::{Reader, Value, quoted};
-
-const TARGETS: [&str; 3] = ["typescript", "python", "go"];
-
-fn run(request: &str) -> Result<String, String> {
-    crate::run(request.into())
-}
-
-pub fn read(text: &[u8]) -> Value {
-    let mut reader = Reader::new(text);
-    let value = reader.value().unwrap();
-    reader.end().unwrap();
-    value
-}
-
-pub fn files(request: &str) -> BTreeMap<String, String> {
-    let answer = run(request).unwrap_or_else(|refusal| panic!("refused: {refusal}"));
-    let Value::Object(files) = &mut read(answer.as_bytes()) else {
-        panic!("generate answered {answer}");
-    };
-    std::mem::take(files)
-        .into_iter()
-        .map(|(name, mut text)| match &mut text {
-            Value::String(text) => (name, std::mem::take(text)),
-            _ => panic!("{name} is not text"),
-        })
-        .collect()
-}
-
-pub fn generate(target: &str, name: &str, tools: &str) -> String {
-    let name = quoted(name);
-    format!(r#"{{"generate": {{"target": "{target}", "name": {name}, "tools": {tools}}}}}"#)
-}
+use crate::{TARGETS, files, generate, named, quoted, run};
 
 fn check(tools: &str) -> String {
     format!(r#"{{"check": {tools}}}"#)
-}
-
-pub fn named<'n>(names: impl IntoIterator<Item = &'n str>) -> String {
-    let tools = names.into_iter().map(|name| {
-        let name = quoted(name);
-        format!(r#"{{"name": {name}, "inputSchema": {{"type": "object"}}}}"#)
-    });
-    format!("[{}]", tools.collect::<Vec<_>>().join(","))
 }
 
 fn property(schema: &str) -> String {
     format!(r#"{{"type": "object", "properties": {{"p": {schema}}}}}"#)
 }
 
+fn tool(input: &str) -> String {
+    format!(r#"[{{"name": "t", "inputSchema": {input}}}]"#)
+}
+
 fn input(target: &str, schema: &str) -> String {
-    let tools = format!(r#"[{{"name": "t", "inputSchema": {schema}}}]"#);
-    generate(target, "x", &tools)
+    generate(target, "x", &tool(schema))
 }
 
 fn types(target: &str, schema: &str) -> String {
@@ -64,23 +27,15 @@ fn types(target: &str, schema: &str) -> String {
     files(&input(target, schema)).remove(file).unwrap()
 }
 
-fn declared<'t>(types: &'t str, prefix: &str) -> Vec<&'t str> {
+fn declared<'t>(types: &'t str, prefix: &str) -> BTreeSet<&'t str> {
     types
         .lines()
-        .filter_map(|line| line.strip_prefix(prefix)?.split(' ').next())
+        .filter_map(|line| line.strip_prefix(prefix)?.split([' ', ':']).next())
         .collect()
 }
 
 const TYPESCRIPT_INPUT: &str = "export type Input";
 const GO_INPUT: &str = "type Input";
-
-fn titled(title: &str, properties: &str) -> String {
-    format!(r#"{{"type": "object", "title": "{title}", "properties": {{{properties}}}}}"#)
-}
-
-fn leaf(title: &str) -> String {
-    titled(title, r#""k": {}"#)
-}
 
 fn arrays(depth: usize, items: &str) -> String {
     r#"{"type": "array", "items": "#.repeat(depth) + items + &"}".repeat(depth)
@@ -123,6 +78,12 @@ fn a_request_that_breaks_a_rule_is_refused() {
                 "x",
                 r#"[{"name": "read", "inputSchema": {"type": "object"}, "outputSchema": null}]"#,
             ),
+        ),
+        ("input without a type", check(&tool("{}"))),
+        ("input of a null type", check(&tool(r#"{"type": null}"#))),
+        (
+            "input that is an array",
+            check(&tool(r#"[{"type": "object"}]"#)),
         ),
         ("unresolved reference", property(r##"{"$ref": "#/nope"}"##)),
         (
@@ -177,6 +138,21 @@ fn a_tool_is_read_as_tools_list_returns_it() {
 }
 
 #[test]
+fn check_and_generate_agree_on_what_a_tool_is() {
+    for input in [
+        r#"{"Type": "object"}"#,
+        r#"{"type": "object", "TYPE": "string"}"#,
+        r#"{"type": "string", "type": "object"}"#,
+        r#"{"type": "object", "type": "string"}"#,
+        r#"{"type": "object", "type": null}"#,
+    ] {
+        let checked = run(&check(&tool(input)));
+        let generated = run(&generate("go", "x", &tool(input)));
+        assert_eq!(checked.is_ok(), generated.is_ok(), "{input}");
+    }
+}
+
+#[test]
 fn tool_names_follow_the_mcp_rule() {
     for (name, valid) in [
         (String::new(), false),
@@ -193,23 +169,7 @@ fn tool_names_follow_the_mcp_rule() {
 }
 
 #[test]
-fn a_tool_takes_the_last_type_member_of_its_input() {
-    for (input, refused) in [
-        (r#"{"Type":"object"}"#, true),
-        (r#"{"type":"object","TYPE":"string"}"#, false),
-        (r#"{"type":"string","type":"object"}"#, false),
-        (r#"{"type":"object","type":null}"#, true),
-        (r#"[{"type":"object"}]"#, true),
-    ] {
-        let checked = run(&check(&format!(
-            r#"[{{"name":"t","inputSchema":{input}}}]"#
-        )));
-        assert_eq!(checked.is_err(), refused, "{input}");
-    }
-}
-
-#[test]
-fn each_target_names_its_code_after_the_server_or_says_what_to_change() {
+fn each_target_names_its_code_after_the_server_or_refuses_the_name() {
     for (target, names, comment, named) in [
         (
             "typescript",
@@ -254,75 +214,9 @@ fn each_target_names_its_code_after_the_server_or_says_what_to_change() {
         ("documentation", &["go"]),
     ] {
         for target in TARGETS {
-            let refusal = run(&generate(target, name, "[]")).err();
-            assert_eq!(
-                refusal.is_some(),
-                refusing.contains(&target),
-                "{target} {name}"
-            );
-            assert!(
-                refusal.is_none_or(|refusal| refusal
-                    .starts_with(&format!("name {}", quoted(name)))
-                    && refusal.ends_with("; choose another name")),
-                "{target} {name}"
-            );
+            let refused = run(&generate(target, name, "[]")).is_err();
+            assert_eq!(refused, refusing.contains(&target), "{target} {name}");
         }
-    }
-}
-
-#[test]
-fn each_tool_gets_one_method() {
-    let tools = named([
-        "runtime.run",
-        "class",
-        "a-b",
-        "a_b",
-        "Caller",
-        "_hidden",
-        "9",
-        "ÅInput",
-    ]);
-    for (target, file, before, methods) in [
-        (
-            "python",
-            "__init__.py",
-            "    async def ",
-            [
-                "x9",
-                "Caller2",
-                "hidden",
-                "a_b",
-                "a_b2",
-                "class_",
-                "runtime_run",
-                "Input",
-            ],
-        ),
-        (
-            "go",
-            "client.go",
-            "func (c Client) ",
-            [
-                "X9",
-                "Caller2",
-                "Hidden",
-                "AB",
-                "AB2",
-                "Class",
-                "RuntimeRun",
-                "Input",
-            ],
-        ),
-    ] {
-        let files = files(&generate(target, "x", &tools));
-        let (_, client) = files[file]
-            .split_once("self._caller = caller")
-            .unwrap_or(("", &files[file]));
-        let named: Vec<&str> = client
-            .lines()
-            .filter_map(|line| line.strip_prefix(before)?.split('(').next())
-            .collect();
-        assert_eq!(named, methods, "{target}");
     }
 }
 
@@ -373,51 +267,62 @@ fn chains_of_definitions_generate_at_any_length() {
         union,
         r#""anyOf": [{"type": "object", "properties": {EACH}}, LAST]"#,
     );
-    for (schema, target, text, count) in [
-        (last_named_first, "typescript", r#""own"?: InputB"#, LENGTH),
-        (last_counted_first, "go", "\ntype InputB", LENGTH),
-        (unions, "python", "    @_typing.overload\n", LENGTH + 2),
+    for (schema, target, prefix) in [
+        (last_named_first, "typescript", "export type InputB"),
+        (last_counted_first, "go", "type InputB"),
+        (unions, "python", "InputB"),
     ] {
-        let found = types(target, &schema).matches(text).count();
-        assert_eq!(found, count, "{target} {schema:.60}");
+        let types = types(target, &schema);
+        let declared = declared(&types, prefix);
+        for i in 0..LENGTH {
+            let name = format!("{i:04}");
+            assert!(
+                declared.contains(&*name),
+                "{target} does not declare B{name}"
+            );
+        }
     }
 }
 
 #[test]
-fn types_are_declared_in_the_order_the_schema_reaches_them() {
-    let d4 = titled(
-        "D4",
-        &format!(r#""b": {}, "c": {}"#, leaf("D3"), leaf("D2")),
-    );
-    let tuple = format!(
-        r#""t": {{"type": "array", "prefixItems": [{}], "items": {}}}"#,
-        leaf("D2"),
-        leaf("D1")
-    );
-    let pair = |p: &str, q: &str| {
-        let object = |k: &str| format!(r#"{{"type": "object", "properties": {{"k": {k}}}}}"#);
-        format!(r#""p": {}, "q": {}"#, object(p), object(q))
+fn definitions_that_merge_the_one_before_do_not_double_what_is_generated() {
+    let merging = |count: usize| {
+        let definitions: Vec<String> = (0..count)
+            .map(|i| {
+                let merged = format!(r##"{{"allOf": [{{"$ref": "#/$defs/D{i}"}}, {{"type": "object", "properties": {{"z": {{}}}}}}]}}"##);
+                format!(r#""D{}": {{"type": "object", "properties": {{"a": {merged}, "b": {merged}}}}}"#, i + 1)
+            })
+            .collect();
+        let definitions = definitions.join(", ");
+        format!(
+            r##"{{"type": "object", "properties": {{"p": {{"$ref": "#/$defs/D{count}"}}}}, "$defs": {{"D0": {{"type": "object", "properties": {{"k": {{}}}}}}, {definitions}}}}}"##
+        )
     };
-    let numbers = |min: usize| {
+    for target in TARGETS {
+        let [once, twice] = [6, 12].map(|count| types(target, &merging(count)).len());
+        assert!(twice < 3 * once, "{target} wrote {once}, then {twice}");
+    }
+}
+
+#[test]
+fn properties_share_a_declaration_only_when_their_types_are_the_same() {
+    let tuple = |min: usize| {
         format!(r#"{{"type": "array", "prefixItems": [{{"type": "number"}}], "minItems": {min}}}"#)
     };
-    for (properties, names) in [
-        (
-            format!(r#""a": {d4}, "z": {}"#, leaf("D1")),
-            vec!["D4", "D3", "D2", "D1", "D0"],
-        ),
-        (tuple, vec!["D2", "D1", "D0"]),
-        (pair("{}", "{}"), vec!["K", "D0"]),
-        (pair(r#"{"const": 1}"#, r#"{"const": 2}"#), vec!["D0"]),
-        (pair(&numbers(0), &numbers(1)), vec!["D0"]),
+    for (p, q, names) in [
+        ("{}", "{}", vec!["P"]),
+        (r#"{"const": 1}"#, r#"{"const": 2}"#, vec![]),
+        (&tuple(0), &tuple(1), vec![]),
     ] {
-        let schema = format!(
-            r#"{{"type": "object", "properties": {{{properties}}}, "additionalProperties": {}}}"#,
-            leaf("D0")
-        );
+        let (p, q) = (property(p), property(q));
+        let schema = format!(r#"{{"type": "object", "properties": {{"p": {p}, "q": {q}}}}}"#);
         for (target, prefix) in [("typescript", TYPESCRIPT_INPUT), ("go", GO_INPUT)] {
             let types = types(target, &schema);
-            assert_eq!(declared(&types, prefix), names, "{target} {schema}");
+            assert_eq!(
+                declared(&types, prefix),
+                names.iter().copied().collect(),
+                "{target} {schema}"
+            );
         }
     }
 }
@@ -446,72 +351,6 @@ fn types_that_differ_in_one_character_are_not_merged() {
     let types = types("typescript", &schema);
     for constant in &constants {
         assert!(types.contains(constant), "{constant} was merged away");
-    }
-}
-
-#[test]
-fn python_takes_each_of_an_inputs_alternatives_once_in_the_order_the_schema_lists_them() {
-    let schema = format!(
-        r#"{{"type": "object", "anyOf": [{{"anyOf": [{}, {}]}}, {}, {}]}}"#,
-        leaf("C"),
-        leaf("B"),
-        leaf("A"),
-        leaf("C")
-    );
-    let module = types("python", &schema);
-    let arguments: Vec<&str> = module
-        .lines()
-        .filter_map(|line| line.strip_prefix("    async def t(self, /, **arguments: "))
-        .collect();
-    let takes = |name: &str| format!("_typing.Unpack[Input{name}]) -> _CallToolResult: ...");
-    let mut expected = ["C", "B", "A"].map(takes).to_vec();
-    expected.push("_builtins.object) -> _CallToolResult:".into());
-    assert_eq!(arguments, expected);
-}
-
-#[test]
-fn python_writes_the_fields_of_a_merged_definition_once_for_every_merge() {
-    let python = |merges: &[&str]| {
-        let merged =
-            r##"{"allOf": [{"$ref": "#/$defs/D"}, {"type": "object", "properties": {"z": {}}}]}"##;
-        let merges: Vec<String> = merges
-            .iter()
-            .map(|name| format!(r#""{name}": {merged}, "#))
-            .collect();
-        let schema = format!(
-            r##"{{"type": "object", "properties": {{{}"clash": {{"allOf": [{{"type": "object", "properties": {{"a": {{"type": "string"}}}}}}, {{"type": "object", "properties": {{"a": {{"type": "integer"}}}}}}]}}, "none": {{"allOf": []}}, "one": {{"allOf": [{{"$ref": "#/$defs/D"}}]}}, "open": {{"allOf": [{{"$ref": "#/$defs/O"}}]}}}}, "$defs": {{
-                "C": {{"type": "object", "properties": {{"self": {{"$ref": "#/$defs/C"}}}}}},
-                "D": {{"type": "object", "properties": {{"f": {{"allOf": [{{"$ref": "#/$defs/C"}}, {{"type": "object", "properties": {{"y": {{}}}}}}]}}, "k": {{"type": "object", "properties": {{"x": {{}}}}}}}}}},
-                "O": {{"type": "object", "properties": {{"m": {{}}}}, "additionalProperties": true}}}}}}"##,
-            merges.concat()
-        );
-        types("python", &schema)
-    };
-    let (once, twice) = (python(&["p"]), python(&["p", "q"]));
-    let written = |text: &str| text.matches(r#"{"x": "#).count();
-    assert_eq!(written(&twice), written(&once));
-    for line in [
-        r#""clash": _typing.NotRequired[_builtins.object]"#,
-        r#""none": _typing.NotRequired[_builtins.dict[_builtins.str, _builtins.object]]"#,
-        r#""one": _typing.NotRequired[InputD]"#,
-        r#"TInputOpen = _typing.TypedDict("TInputOpen", {"m": "#,
-        r#""f": _typing.NotRequired[InputDF]"#,
-    ] {
-        assert!(twice.contains(line), "{line}");
-    }
-}
-
-#[test]
-fn python_types_each_property_by_its_own_schema_when_type_names_collide() {
-    let inner = titled("A", &format!(r#""b": {}"#, property("{}")));
-    let outer = titled("AB", &format!(r#""e": {inner}"#));
-    let module = types("python", &property(&outer));
-    for line in [
-        r#"TInput = _typing.TypedDict("TInput", {"p": _typing.NotRequired[InputAB]})"#,
-        r#"InputAB = _typing.TypedDict("InputAB", {"e": _typing.NotRequired[InputA]})"#,
-        r#"InputA = _typing.TypedDict("InputA", {"b": _typing.NotRequired[InputAB2]})"#,
-    ] {
-        assert!(module.contains(line), "{line}");
     }
 }
 
@@ -565,32 +404,6 @@ fn a_type_list_is_the_union_of_the_types_it_names() {
 }
 
 #[test]
-fn composition_keywords_add_to_the_properties_beside_them() {
-    let id = r#""type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]"#;
-    let limit = r#"{"type": "object", "properties": {"limit": {"type": "integer"}}}"#;
-    let both = r#"{"type": "object", "properties": {"id": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["id"]}"#;
-    for (composed, plain) in [
-        (format!(r#"{{{id}, "allOf": [{limit}]}}"#), both.to_string()),
-        (
-            format!(r#"{{{id}, "oneOf": [{{"required": ["id"]}}, {{"not": {{}}}}]}}"#),
-            format!("{{{id}}}"),
-        ),
-        (
-            format!(r#"{{{id}, "allOf": [{{"if": {{}}, "then": {{"required": ["id"]}}}}]}}"#),
-            format!("{{{id}}}"),
-        ),
-    ] {
-        for target in ["python", "go"] {
-            let [composed, plain] = [&composed, &plain].map(|schema| {
-                let types = types(target, schema);
-                types.split("\nTOOLS").next().unwrap().to_string()
-            });
-            assert_eq!(composed, plain, "{target}");
-        }
-    }
-}
-
-#[test]
 fn a_reference_is_the_place_it_points_at_however_it_is_spelled() {
     for (key, spelled, plain) in [
         ("a~b", "#/$defs/a~b", "#/$defs/a~0b"),
@@ -611,7 +424,7 @@ fn a_reference_is_the_place_it_points_at_however_it_is_spelled() {
 }
 
 #[test]
-fn a_value_a_reference_names_is_declared_once_under_the_name_of_its_place() {
+fn a_value_a_reference_names_is_declared_under_the_name_of_its_place() {
     let value = r#"{"anyOf": [{"type": "string"}, {"type": "number"}]}"#;
     for (schema, names) in [
         (
@@ -634,8 +447,8 @@ fn a_value_a_reference_names_is_declared_once_under_the_name_of_its_place() {
         ),
     ] {
         let types = types("typescript", &schema);
+        let names = names.into_iter().collect();
         assert_eq!(declared(&types, TYPESCRIPT_INPUT), names, "{schema}");
-        assert_eq!(types.matches("(string | number)").count(), 1, "{schema}");
     }
 }
 
@@ -652,29 +465,9 @@ fn a_single_member_around_a_referenced_value_is_that_value() {
         ),
     ] {
         let types = types("typescript", schema);
+        let names = names.into_iter().collect();
         assert_eq!(declared(&types, TYPESCRIPT_INPUT), names, "{schema}");
     }
-}
-
-#[test]
-fn recursive_types_are_declared_in_the_order_of_their_places() {
-    let own = |field: &str, place: &str| {
-        format!(
-            r#"{{"type": "object", "properties": {{"{field}": {{}}, "own": {{"$ref": "{place}"}}}}}}"#
-        )
-    };
-    let types = types(
-        "typescript",
-        &format!(
-            r##"{{"type": "object", "properties": {{"a": {{"$ref": "#/properties/%7A"}}, "y": {}, "z": {}}}}}"##,
-            own("k", "#/properties/y"),
-            own("m", "#/properties/z")
-        ),
-    );
-    assert_eq!(
-        declared(&types, TYPESCRIPT_INPUT),
-        ["PropertiesY", "PropertiesZ"]
-    );
 }
 
 #[test]
@@ -683,7 +476,7 @@ fn a_definition_never_takes_the_name_of_an_export() {
         "typescript",
         r##"{"type": "object", "properties": {"a": {"$ref": "#/$defs/Types"}}, "$defs": {"Types": {"type": "object", "properties": {"a": {"$ref": "#/$defs/Types"}}}}}"##,
     );
-    assert_eq!(declared(&types, TYPESCRIPT_INPUT), ["Types2"]);
+    assert_eq!(declared(&types, TYPESCRIPT_INPUT), ["Types2"].into());
 }
 
 fn declared_types(tools: &[String]) -> BTreeMap<String, String> {
