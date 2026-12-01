@@ -297,9 +297,11 @@ impl<'s, 'd> Emitter<'s, 'd> {
     fn input(&mut self, value: &Type, name: &str) -> (String, Vec<String>) {
         let declarations = self.scope.declarations;
         let (mut inputs, mut arguments) = (Vec::new(), Vec::new());
+        let mut listed = BTreeSet::new();
         let mut pending = vec![value];
         while let Some(value) = pending.pop() {
             match value {
+                Type::Declared(id) if !listed.insert(*id) => {}
                 Type::Declared(id) if !typed_dict(&declarations[*id].value) => {
                     pending.push(&declarations[*id].value);
                 }

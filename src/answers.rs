@@ -198,7 +198,7 @@ fn types_are_declared_in_the_order_the_schema_reaches_them() {
     let numbers = |min: usize| {
         format!(r#"{{"type": "array", "prefixItems": [{{"type": "number"}}], "minItems": {min}}}"#)
     };
-    for (properties, declared) in [
+    for (properties, names) in [
         (
             format!(r#""a": {d4}, "z": {}"#, leaf("D1")),
             vec!["D4", "D3", "D2", "D1", "D0"],
@@ -217,22 +217,19 @@ fn types_are_declared_in_the_order_the_schema_reaches_them() {
             ("go", "types.go", "type XInput"),
         ] {
             let files = files(&input(target, &schema));
-            let names: Vec<&str> = files[file]
-                .lines()
-                .filter_map(|line| line.strip_prefix(prefix)?.split(' ').next())
-                .collect();
-            assert_eq!(names, declared, "{target} {schema}");
+            assert_eq!(declared(&files[file], prefix), names, "{target} {schema}");
         }
     }
 }
 
 #[test]
-fn python_takes_an_inputs_alternatives_in_the_order_the_schema_lists_them() {
+fn python_takes_each_of_an_inputs_alternatives_once_in_the_order_the_schema_lists_them() {
     let schema = format!(
-        r#"{{"type": "object", "anyOf": [{{"anyOf": [{}, {}]}}, {}]}}"#,
+        r#"{{"type": "object", "anyOf": [{{"anyOf": [{}, {}]}}, {}, {}]}}"#,
         leaf("C"),
         leaf("B"),
-        leaf("A")
+        leaf("A"),
+        leaf("C")
     );
     let files = files(&input("python", &schema));
     let arguments: Vec<&str> = files["__init__.py"]
@@ -458,15 +455,58 @@ fn a_reference_is_the_place_it_points_at_however_it_is_spelled() {
     }
 }
 
+fn declared<'t>(types: &'t str, prefix: &str) -> Vec<&'t str> {
+    types
+        .lines()
+        .filter_map(|line| line.strip_prefix(prefix)?.split(' ').next())
+        .collect()
+}
+
+const TYPESCRIPT: &str = "export type XInput";
+
 #[test]
-fn only_a_definition_takes_a_name_from_where_it_is() {
-    let value = r#"{"type": "object", "properties": {"k": {}}}"#;
-    let types = |q: &str| {
-        typescript(&format!(
-            r#"{{"type": "object", "properties": {{"p": {value}, "q": {q}}}}}"#
-        ))
-    };
-    assert_eq!(types(r##"{"$ref": "#/properties/p"}"##), types(value));
+fn a_value_a_reference_names_is_declared_once_under_the_name_of_its_place() {
+    let value = r#"{"anyOf": [{"type": "string"}, {"type": "number"}]}"#;
+    for (schema, names) in [
+        (
+            format!(
+                r##"{{"type": "object", "properties": {{"p": {value}, "q": {{"anyOf": [{{"$ref": "#/properties/%70"}}, {{"type": "null"}}]}}}}}}"##
+            ),
+            vec!["PropertiesP"],
+        ),
+        (
+            format!(
+                r##"{{"type": "object", "properties": {{"p": {{"$ref": "#/$defs/"}}, "q": {{"$ref": "#/$defs/"}}}}, "$defs": {{"": {value}}}}}"##
+            ),
+            vec!["Defs"],
+        ),
+        (
+            format!(
+                r##"{{"type": "object", "additionalProperties": {value}, "$defs": {{"X": {{"type": "array", "items": {{"$ref": "#"}}}}}}}}"##
+            ),
+            vec!["Value", "X"],
+        ),
+    ] {
+        let types = typescript(&schema);
+        assert_eq!(declared(&types, TYPESCRIPT), names, "{schema}");
+        assert_eq!(types.matches("(string | number)").count(), 1, "{schema}");
+    }
+}
+
+#[test]
+fn a_single_member_around_a_referenced_value_is_that_value() {
+    for (schema, names) in [
+        (
+            r##"{"type": "object", "anyOf": [{"type": "object", "properties": {"own": {"$ref": "#/anyOf/0"}, "up": {"$ref": "#"}}}]}"##,
+            ["AnyOf0"],
+        ),
+        (
+            r##"{"type": "object", "properties": {"p": {"anyOf": [{"type": "object", "properties": {"own": {"$ref": "#/properties/p/anyOf/0"}}}]}, "r": {"$ref": "#/properties/p"}}}"##,
+            ["PropertiesPAnyOf0"],
+        ),
+    ] {
+        assert_eq!(declared(&typescript(schema), TYPESCRIPT), names, "{schema}");
+    }
 }
 
 #[test]
@@ -481,11 +521,7 @@ fn recursive_types_are_declared_in_the_order_of_their_places() {
         own("k", "#/properties/y"),
         own("m", "#/properties/z")
     ));
-    let declared: Vec<&str> = types
-        .lines()
-        .filter_map(|line| line.strip_prefix("export type XInput")?.split(' ').next())
-        .collect();
-    assert_eq!(declared, ["KOwn", "MOwn"]);
+    assert_eq!(declared(&types, TYPESCRIPT), ["PropertiesY", "PropertiesZ"]);
 }
 
 #[test]
