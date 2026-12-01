@@ -20,9 +20,11 @@ use std::process::ExitCode;
 use tools::Refusal;
 use wire::Request;
 
-pub fn run(request: &[u8]) -> Result<String, String> {
-    let answered = wire::request(request).and_then(|request| match request {
-        Request::Check(listed) => tools::check(listed).map(|()| String::new()),
+pub fn run(request: Vec<u8>) -> Result<String, String> {
+    let read = wire::request(&request);
+    drop(request);
+    let answered = read.and_then(|request| match request {
+        Request::Check(checked) => checked.map(|()| String::new()),
         Request::Generate(request) => generate::generate(request),
     });
     answered.map_err(|Refusal(message)| message)
@@ -34,7 +36,7 @@ pub fn serve() -> ExitCode {
         eprintln!("flong: reading the request: {error}");
         return ExitCode::from(2);
     }
-    let (output, code) = match run(&input) {
+    let (output, code) = match run(input) {
         Ok(answer) => (answer, ExitCode::SUCCESS),
         Err(message) => (message, ExitCode::from(1)),
     };

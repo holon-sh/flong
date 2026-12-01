@@ -23,7 +23,7 @@ fn valid_mcp_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 1024 && !name.contains(['\0', '\r', '\n'])
 }
 
-fn decode_tool(listed: wire::Tool) -> Result<(String, Tool), Refusal> {
+pub fn decode_tool(listed: wire::Tool) -> Result<(String, Tool), Refusal> {
     let name = listed.name;
     if !valid_mcp_name(&name) {
         refuse!("tool name {} is not a valid MCP name", quoted(&name));
@@ -41,13 +41,6 @@ fn decode_tool(listed: wire::Tool) -> Result<(String, Tool), Refusal> {
     }
     let output = listed.output;
     Ok((name, Tool { input, output }))
-}
-
-pub fn check(listed: Vec<wire::Tool>) -> Result<(), Refusal> {
-    for tool in listed {
-        decode_tool(tool)?;
-    }
-    Ok(())
 }
 
 pub fn decode_tools(listed: Vec<wire::Tool>) -> Result<Tools, Refusal> {

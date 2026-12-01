@@ -5,7 +5,7 @@ use crate::json::{Reader, Value, quoted};
 const TARGETS: [&str; 3] = ["typescript", "python", "go"];
 
 fn run(request: &str) -> Result<String, String> {
-    crate::run(request.as_bytes())
+    crate::run(request.into())
 }
 
 pub fn read(text: &[u8]) -> Value {

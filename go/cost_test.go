@@ -54,13 +54,14 @@ func generate(target Target) func([]json.RawMessage) error {
 }
 
 var kinds = []struct {
-	name string
-	call func([]json.RawMessage) error
+	name               string
+	call               func([]json.RawMessage) error
+	memoryPerInputByte float64
 }{
-	{"typescript", generate(TargetTypeScript)},
-	{"python", generate(TargetPython)},
-	{"go", generate(TargetGo)},
-	{"check", Check},
+	{"typescript", generate(TargetTypeScript), 128},
+	{"python", generate(TargetPython), 128},
+	{"go", generate(TargetGo), 128},
+	{"check", Check, 4},
 }
 
 func object(fields string) string {
@@ -134,6 +135,12 @@ var shapes = []shape{
 		}
 		return tool(object(`"e":{"enum":[` + strings.Join(values, ",") + `]}`))
 	}},
+	{"types", [2]int{4096, 16384}, func(n int) []json.RawMessage {
+		return tool(`{"type":[` + strings.Repeat(`"string",`, n) + `"string"],"type":"object"}`)
+	}},
+	{"unread", [2]int{4096, 16384}, func(n int) []json.RawMessage {
+		return []json.RawMessage{json.RawMessage(`{"name":"t","inputSchema":{"type":"object"},"_meta":{"a":[` + strings.Repeat("1,", n) + `1]}}`)}
+	}},
 	{"identifier", [2]int{256, 1024}, func(n int) []json.RawMessage {
 		fields := make([]string, n)
 		for i := range fields {
@@ -178,10 +185,7 @@ var shapes = []shape{
 	}},
 }
 
-const (
-	superlinear        = 1.5
-	memoryPerInputByte = 128
-)
+const superlinear = 1.5
 
 func TestCosts(t *testing.T) {
 	size := func(tools []json.RawMessage) float64 {
@@ -205,7 +209,7 @@ func TestCosts(t *testing.T) {
 			if exponent >= superlinear {
 				t.Errorf("%s %s: calls grow as input^%.2f: %v", shape.name, kind.name, exponent, costs)
 			}
-			if perByte := float64(costs[2].memory-costs[0].memory) / (sizes[2] - sizes[0]); perByte > memoryPerInputByte {
+			if perByte := float64(costs[2].memory-costs[0].memory) / (sizes[2] - sizes[0]); perByte > kind.memoryPerInputByte {
 				t.Errorf("%s %s: memory takes %.0f bytes per input byte: %v", shape.name, kind.name, perByte, costs)
 			}
 		}

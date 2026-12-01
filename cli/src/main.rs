@@ -66,7 +66,7 @@ fn generated(language: &str, name: &str, tools: &str) -> Result<BTreeMap<String,
     let (language, name) = (json!(language), json!(name));
     let request =
         format!(r#"{{"generate":{{"target":{language},"name":{name},"tools":{tools}}}}}"#);
-    let answer = flong::run(request.as_bytes())?;
+    let answer = flong::run(request.into_bytes())?;
     serde_json::from_str(&answer).map_err(|error| error.to_string())
 }
 

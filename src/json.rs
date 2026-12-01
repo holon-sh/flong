@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::fmt::Write;
+use std::fmt::{self, Write};
 
 #[derive(Debug)]
 pub enum Value {
@@ -32,6 +32,14 @@ impl Drop for Value {
 
 #[derive(Debug)]
 pub struct Malformed(pub usize);
+
+struct Skipped;
+
+impl Write for Skipped {
+    fn write_str(&mut self, _: &str) -> fmt::Result {
+        Ok(())
+    }
+}
 
 enum Open {
     Array(Vec<Value>),
@@ -152,7 +160,7 @@ impl<'a> Reader<'a> {
                     Value::Array(Vec::new())
                 }
                 Some(b'"') => Value::String(self.string()?),
-                Some(b'-' | b'0'..=b'9') => self.number()?,
+                Some(b'-' | b'0'..=b'9') => Value::Number(self.number()?.to_string()),
                 _ if self.literal(b"true") => Value::Bool(true),
                 _ if self.literal(b"false") => Value::Bool(false),
                 _ if self.literal(b"null") => Value::Null,
@@ -185,7 +193,58 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn number(&mut self) -> Result<Value, Malformed> {
+    pub fn at(&mut self, byte: u8) -> bool {
+        self.peek() == Some(byte)
+    }
+
+    pub fn skip(&mut self) -> Result<(), Malformed> {
+        let mut open = Vec::new();
+        loop {
+            match self.peek() {
+                Some(b'{') => {
+                    self.at += 1;
+                    if !self.eat(b'}') {
+                        self.skip_key()?;
+                        open.push(b'}');
+                        continue;
+                    }
+                }
+                Some(b'[') => {
+                    self.at += 1;
+                    if !self.eat(b']') {
+                        open.push(b']');
+                        continue;
+                    }
+                }
+                Some(b'"') => self.text(&mut Skipped)?,
+                Some(b'-' | b'0'..=b'9') => {
+                    self.number()?;
+                }
+                _ if self.literal(b"true") || self.literal(b"false") || self.literal(b"null") => {}
+                _ => return Err(self.malformed()),
+            }
+            loop {
+                let Some(&close) = open.last() else {
+                    return Ok(());
+                };
+                if self.eat(b',') {
+                    if close == b'}' {
+                        self.skip_key()?;
+                    }
+                    break;
+                }
+                self.expect(close)?;
+                open.pop();
+            }
+        }
+    }
+
+    fn skip_key(&mut self) -> Result<(), Malformed> {
+        self.text(&mut Skipped)?;
+        self.expect(b':')
+    }
+
+    fn number(&mut self) -> Result<&'a str, Malformed> {
         let start = self.at;
         let digits = |reader: &mut Self| {
             let from = reader.at;
@@ -210,35 +269,40 @@ impl<'a> Reader<'a> {
             valid &= digits(self);
         }
         match std::str::from_utf8(&self.bytes[start..self.at]) {
-            Ok(text) if valid => Ok(Value::Number(text.to_string())),
+            Ok(text) if valid => Ok(text),
             _ => Err(Malformed(start)),
         }
     }
 
     pub fn string(&mut self) -> Result<String, Malformed> {
-        self.expect(b'"')?;
         let mut out = String::new();
+        self.text(&mut out)?;
+        Ok(out)
+    }
+
+    fn text(&mut self, out: &mut impl Write) -> Result<(), Malformed> {
+        self.expect(b'"')?;
         loop {
             let rest = &self.bytes[self.at..];
             let run = rest
                 .iter()
                 .position(|&b| b == b'"' || b == b'\\' || !(0x20..0x80).contains(&b))
                 .ok_or(self.malformed())?;
-            out.push_str(std::str::from_utf8(&rest[..run]).map_err(|_| self.malformed())?);
+            let _ = out.write_str(std::str::from_utf8(&rest[..run]).map_err(|_| self.malformed())?);
             self.at += run;
             match self.bytes[self.at] {
                 b'"' => {
                     self.at += 1;
-                    return Ok(out);
+                    return Ok(());
                 }
-                b'\\' => self.escape(&mut out)?,
+                b'\\' => self.escape(out)?,
                 0x80.. => match decode_rune(&self.bytes[self.at..]) {
                     Some((rune, width)) => {
-                        out.push(rune);
+                        let _ = out.write_char(rune);
                         self.at += width;
                     }
                     None => {
-                        out.push(char::REPLACEMENT_CHARACTER);
+                        let _ = out.write_char(char::REPLACEMENT_CHARACTER);
                         self.at += 1;
                     }
                 },
@@ -247,7 +311,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn escape(&mut self, out: &mut String) -> Result<(), Malformed> {
+    fn escape(&mut self, out: &mut impl Write) -> Result<(), Malformed> {
         let escaped = *self.bytes.get(self.at + 1).ok_or(self.malformed())?;
         self.at += 2;
         let rune = match escaped {
@@ -274,7 +338,7 @@ impl<'a> Reader<'a> {
             }
             _ => return Err(self.malformed()),
         };
-        out.push(rune);
+        let _ = out.write_char(rune);
         Ok(())
     }
 
