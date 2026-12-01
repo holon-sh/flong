@@ -15,7 +15,7 @@ impl Wire for String {
 
 impl<T: Wire> Wire for Option<T> {
     fn read(reader: &mut Reader) -> Read<Option<T>> {
-        if reader.eat("null") {
+        if reader.null() {
             Ok(None)
         } else {
             T::read(reader).map(Some)
@@ -26,8 +26,8 @@ impl<T: Wire> Wire for Option<T> {
 impl<T: Wire> Wire for Vec<T> {
     fn read(reader: &mut Reader) -> Read<Vec<T>> {
         let mut items = Vec::new();
-        if !reader.eat("null") {
-            reader.list(["[", "]"], |reader| {
+        if !reader.null() {
+            reader.list(*b"[]", |reader| {
                 items.push(T::read(reader)?);
                 Ok(())
             })?;
@@ -39,7 +39,7 @@ impl<T: Wire> Wire for Vec<T> {
 impl<T: Wire> Wire for BTreeMap<String, T> {
     fn read(reader: &mut Reader) -> Read<BTreeMap<String, T>> {
         let mut entries = BTreeMap::new();
-        if !reader.eat("null") {
+        if !reader.null() {
             reader.object(|reader, key| {
                 entries.insert(key, T::read(reader)?);
                 Ok(())
@@ -73,7 +73,10 @@ impl<const MODE: u8> Wire for Schema<MODE> {
         }
         let (mut typed, mut value) = (false, Object::new());
         reader.object(|reader, key| {
-            let types = key == "type" || MODE != EXACT && key.eq_ignore_ascii_case("type");
+            let types = match MODE {
+                EXACT => key == "type",
+                _ => key.eq_ignore_ascii_case("type"),
+            };
             if MODE == CHECKED && !types {
                 return skip(reader);
             }
@@ -209,24 +212,4 @@ fn changes(reader: &mut Reader) -> Read<Request> {
     })?;
     let expected = expected.map_or_else(|| reader.malformed(), Ok)?;
     Ok(Request::Changes(expected, published))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_request_names_exactly_one_known_function() {
-        for (input, at) in [
-            ("", 0),
-            ("{}", 2),
-            ("[]", 0),
-            (r#"{"check": []}"#, 9),
-            (r#"{"check_tools": [], "changes": {}}"#, 30),
-            (r#"{"check_tools": []} {}"#, 20),
-        ] {
-            let found = Request::read(&mut Reader::new(input.as_bytes()));
-            assert_eq!(found.err().map(|Malformed(at)| at), Some(at), "{input}");
-        }
-    }
 }

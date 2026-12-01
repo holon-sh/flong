@@ -1,7 +1,6 @@
-use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use crate::json::quoted;
+use crate::json::{quoted, write_string};
 use crate::names::Allocator;
 use crate::schema::{Basic, Kind, Rest};
 use crate::share::{Catalog, Declaration, Scope, Type};
@@ -10,11 +9,18 @@ const BINDING_TYPES: &str = "export type { EndpointBinding, CreateOptions };
 export declare function createApps<K extends keyof Inputs>(bindings: { [A in K]: EndpointBinding }, options?: CreateOptions): Pick<Apps,K>;
 ";
 
-const EVENT_TYPES: &str = "export type Events = { readonly [A in keyof EventArguments]: { [K in keyof EventArguments[A]]: { arguments: EventArguments[A][K]; data: K extends keyof EventData[A] ? EventData[A][K] : unknown } } };\n";
+const APP_TYPES: &str = "export type Events = { readonly [A in keyof EventArguments]: { [K in keyof EventArguments[A]]: { arguments: EventArguments[A][K]; data: K extends keyof EventData[A] ? EventData[A][K] : unknown } } };
 
+export type Apps = { readonly [A in keyof Inputs]: ToolClient<Inputs[A], Outputs[A], Resources[A], Events[A]> }";
+
+const CREATE_APPS: &str = "]\");
+export function createApps(bindings,options){return bindApps(identity,contracts,bindings,options)}
+";
+
+#[derive(Clone, Copy)]
 pub enum Runtime<'r> {
     Node {
-        own: Option<(&'r String, &'r Catalog)>,
+        own: Option<&'r (String, Catalog)>,
     },
     Browser {
         own: Option<&'r String>,
@@ -62,7 +68,7 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
             for (i, item) in prefix.iter().enumerate() {
                 out.push_str(if i > 0 { ", " } else { "" });
                 write_type(out, item, scope);
-                out.push_str(if i as i64 >= *min { "?" } else { "" });
+                out.push_str(if i as i64 >= **min { "?" } else { "" });
             }
             if !matches!(rest, Rest::Closed) {
                 out.push_str(if prefix.is_empty() { "..." } else { ", ..." });
@@ -112,12 +118,12 @@ fn write_fields<'t>(
     }
 }
 
-fn interfaces<'c>(
-    catalogs: impl IntoIterator<Item = (&'c String, &'c Catalog)>,
+fn interfaces(
+    out: &mut String,
+    catalogs: &[(String, Catalog)],
     scope: &mut Scope,
     names: [&str; 4],
-) -> String {
-    let mut out = String::new();
+) {
     let mut exports = names.map(|name| format!("export interface {name} {{\n"));
     for (binding, tools) in catalogs {
         for export in &mut exports {
@@ -129,78 +135,70 @@ fn interfaces<'c>(
             for (index, shape) in shapes.into_iter().flatten().enumerate() {
                 for &id in &shape.declared {
                     let _ = write!(out, "export type {} = ", scope.name(id));
-                    write_type(&mut out, &scope.declarations[id].value, scope);
+                    write_type(out, &scope.declarations[id].value, scope);
                     out.push_str(";\n");
                 }
-                let _ = write!(exports[index], "    {}: ", quoted(name));
-                write_type(&mut exports[index], &shape.value, scope);
-                let named = shape.named.iter().map(|(name, value)| (name, true, value));
-                let _ = write!(exports[index + 2], "    {}: {{ ", quoted(name));
-                write_fields(&mut exports[index + 2], named, scope);
-                exports[index].push_str(";\n");
-                exports[index + 2].push_str(" };\n");
+                let name = quoted(name);
+                if !names[index].is_empty() {
+                    let _ = write!(exports[index], "    {name}: ");
+                    write_type(&mut exports[index], &shape.value, scope);
+                    exports[index].push_str(";\n");
+                }
+                if !names[index + 2].is_empty() {
+                    let named = shape.named.iter().map(|(name, value)| (name, true, value));
+                    let _ = write!(exports[index + 2], "    {name}: {{ ");
+                    write_fields(&mut exports[index + 2], named, scope);
+                    exports[index + 2].push_str(" };\n");
+                }
             }
         }
         for export in &mut exports {
             export.push_str("  };\n");
         }
     }
-    let exports = exports
-        .iter()
-        .zip(names)
-        .filter(|(_, name)| !name.is_empty());
-    exports.fold(out, |out, (export, _)| out + export + "}\n")
+    for (export, name) in exports.into_iter().zip(names) {
+        if !name.is_empty() {
+            out.push_str(&export);
+            out.push_str("}\n");
+        }
+    }
 }
 
 pub fn package(
+    marker: &str,
     runtime: Runtime,
-    [tools, resources, events]: [&BTreeMap<String, Catalog>; 3],
-    caller: &str,
-    contracts: &str,
+    [tools, resources, events]: [&[(String, Catalog)]; 3],
+    payload: String,
     declarations: &[Declaration],
 ) -> Vec<(&'static str, String)> {
-    let scope = &mut Scope::new(declarations, Allocator::default());
-    let mut interfaces_of = interfaces(
-        tools,
-        scope,
-        ["Inputs", "Outputs", "InputTypes", "OutputTypes"],
-    );
-    if let Runtime::Node {
-        own: Some((alias, own)),
-    } = &runtime
-    {
-        interfaces_of += &interfaces([(*alias, *own)], scope, ["OwnInputs", "", "", ""]);
-    }
-    interfaces_of += &interfaces(resources, scope, ["", "Resources", "", ""]);
-    interfaces_of += &interfaces(events, scope, ["EventArguments", "EventData", "", ""]);
-    let path = quoted(match runtime {
-        Runtime::Node { .. } => "holon-sh/runtime",
-        Runtime::Browser { .. } => "holon-ui/runtime",
-    });
-    let (mut types, mut imports) = (String::new(), "bindApps".to_string());
+    let path = match runtime {
+        Runtime::Node { .. } => "\"holon-sh/runtime\"",
+        Runtime::Browser { .. } => "\"holon-ui/runtime\"",
+    };
+    let (mut types, mut imports) = ("", "bindApps");
     let (mut apps, mut created, mut declared) = (String::new(), String::new(), String::new());
     match runtime {
         Runtime::Node { own } => {
-            types.push_str(", ToolCall");
-            imports = "createApps as create, bindApps".to_string();
-            created = "export const apps = create(identity, contracts);\n".to_string();
+            types = ", ToolCall";
+            imports = "createApps as create, bindApps";
+            created.push_str("export const apps = create(identity, contracts);\n");
+            declared.push_str("export type { ToolCall };\nexport declare const apps: Apps;\n");
             if let Some((alias, _)) = own {
                 let own = quoted(alias);
-                types.push_str(", OwnClient");
-                imports.push_str(", ownClient");
+                types = ", ToolCall, OwnClient";
+                imports = "createApps as create, bindApps, ownClient";
                 apps = format!(" & {{ readonly {own}: OwnClient<OwnInputs[{own}]> }}");
                 created = format!(
                     "export const apps = Object.freeze({{ __proto__: null, ...create(identity, contracts), {own}: ownClient({own}) }});\n"
                 );
             }
-            declared = "export type { ToolCall };\nexport declare const apps: Apps;\n".to_string();
         }
         Runtime::Browser {
             own: Some(alias),
             endpoint,
         } => {
             let (own, endpoint) = (quoted(alias), quoted(endpoint));
-            imports.push_str(", connect as open");
+            imports = "bindApps, connect as open";
             created = format!(
                 "export const connect = options => open({{ identity, contracts, own: {own}, endpoint: {endpoint} }}, options);\n"
             );
@@ -209,20 +207,46 @@ pub fn package(
         }
         Runtime::Browser { own: None, .. } => {}
     }
-    let module = format!(
-        "import {{ {imports} }} from {path};
+    let mut module = format!(
+        "{marker}import {{ {imports} }} from {path};
 export {{ ToolCallError }} from {path};
-const [identity, contracts] = JSON.parse({});
-export function createApps(bindings,options){{return bindApps(identity,contracts,bindings,options)}}
-{created}",
-        quoted(&format!("[{caller},{contracts}]"))
+const [identity, contracts] = JSON.parse("
     );
-    let declarations = format!(
-        "import type {{ ToolClient, EndpointBinding, CreateOptions{types} }} from {path};
+    module.reserve_exact(payload.len() * 3 / 2 + CREATE_APPS.len() + created.len());
+    write_string(&mut module, &payload);
+    drop(payload);
+    module.pop();
+    module.push_str(CREATE_APPS);
+    module.push_str(&created);
+    let scope = &mut Scope::new(declarations, Allocator::default());
+    let mut out = format!(
+        "{marker}import type {{ ToolClient, EndpointBinding, CreateOptions{types} }} from {path};
 export {{ ToolCallError }} from {path};
-{interfaces_of}{EVENT_TYPES}
-export type Apps = {{ readonly [A in keyof Inputs]: ToolClient<Inputs[A], Outputs[A], Resources[A], Events[A]> }}{apps};
-{declared}{BINDING_TYPES}"
+"
     );
-    vec![("index.mjs", module), ("index.d.mts", declarations)]
+    interfaces(
+        &mut out,
+        tools,
+        scope,
+        ["Inputs", "Outputs", "InputTypes", "OutputTypes"],
+    );
+    if let Runtime::Node { own: Some(own) } = runtime {
+        interfaces(
+            &mut out,
+            std::slice::from_ref(own),
+            scope,
+            ["OwnInputs", "", "", ""],
+        );
+    }
+    interfaces(&mut out, resources, scope, ["", "Resources", "", ""]);
+    interfaces(
+        &mut out,
+        events,
+        scope,
+        ["EventArguments", "EventData", "", ""],
+    );
+    for text in [APP_TYPES, &apps, ";\n", &declared, BINDING_TYPES] {
+        out.push_str(text);
+    }
+    vec![("index.d.mts", out), ("index.mjs", module)]
 }

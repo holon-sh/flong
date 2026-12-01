@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::answer;
 use crate::json::{Reader, Value, quoted};
@@ -16,16 +16,11 @@ pub fn read(text: &str) -> Value {
 
 pub fn files(request: &str) -> BTreeMap<String, String> {
     let answer = run(request).unwrap_or_else(|refusal| panic!("refused: {refusal}"));
-    let Value::Object(files) = &mut read(&answer) else {
+    let Value::Object(files) = &read(&answer) else {
         panic!("generate answered {answer}");
     };
-    std::mem::take(files)
-        .into_iter()
-        .map(|(name, mut text)| match &mut text {
-            Value::String(text) => (name, std::mem::take(text)),
-            _ => panic!("{name} is not text"),
-        })
-        .collect()
+    let text = |(name, text): (&String, &Value)| (name.clone(), text.text().unwrap().to_string());
+    files.iter().map(text).collect()
 }
 
 pub fn generate(members: &str) -> String {
@@ -44,6 +39,10 @@ fn typescript(schema: &str) -> String {
     files(&input("node", schema)).remove("index.d.mts").unwrap()
 }
 
+fn object(properties: &str) -> String {
+    format!(r#"{{"type": "object", "properties": {{{properties}}}}}"#)
+}
+
 fn titled(title: &str, properties: &str) -> String {
     format!(r#"{{"type": "object", "title": "{title}", "properties": {{{properties}}}}}"#)
 }
@@ -57,7 +56,7 @@ fn arrays(depth: usize, items: &str) -> String {
 }
 
 #[test]
-fn generate_refuses_requests_that_break_its_rules() {
+fn requests_that_break_a_rule_are_refused() {
     assert!(run(&generate("")).is_ok());
     for (rule, members) in [
         ("app-newline", r#", "app": "marker\nimport os""#.to_string()),
@@ -84,6 +83,52 @@ fn generate_refuses_requests_that_break_its_rules() {
         ("schema-too-deep-through-ref", format!(r##", "contracts": {{"x": {{"tools": [{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"direct": {{"$ref": "#/$defs/D"}}, "nested": {}}}, "$defs": {{"D": {}}}}}}}]}}}}"##, arrays(70, r##"{"$ref": "#/$defs/D"}"##), arrays(70, "{}"))),
     ] {
         assert!(run(&generate(&members)).is_err(), "{rule} was accepted");
+    }
+    let document = |members: &str| {
+        format!(r#"{{"parse_metadata": {{"identity": {{"name": "a", "version": "1"}}{members}}}}}"#)
+    };
+    let listed = |name: &str, input: &str| {
+        let name = quoted(name);
+        format!(r#"{{"check_tools": [{{"name": {name}, "inputSchema": {input}}}]}}"#)
+    };
+    let typed = r#"{"type": "object"}"#;
+    let requires = |alias: &str, hex: &str| {
+        document(&format!(
+            r#", "requires": {{"{alias}": "sha256:{}"}}"#,
+            hex.repeat(32)
+        ))
+    };
+    for (request, refused) in [
+        (document(""), false),
+        (document(r#", "extra": 1"#), true),
+        (requires("", "0a"), true),
+        (requires("x", "0a"), false),
+        (requires("x", "0A"), true),
+        (listed("", typed), true),
+        (listed("re\nad", typed), true),
+        (listed("re\rad", typed), true),
+        (listed("re\0ad", typed), true),
+        (listed(&"n".repeat(1025), typed), true),
+        (listed(&"n".repeat(1024), typed), false),
+        (listed("a\tb\u{2028}c", typed), false),
+        (listed("t", r#"{"Type":"object"}"#), false),
+        (listed("t", r#"{"TYPE":"string","type":"object"}"#), false),
+        (listed("t", r#"{"type":"object","TYPE":"string"}"#), true),
+        (listed("t", r#"{"type":"object","tYpE":null}"#), true),
+        (listed("t", r#"{"types":"object"}"#), true),
+        (listed("t", r#"[{"type":"object"}]"#), true),
+    ] {
+        assert_eq!(run(&request).is_err(), refused, "{request:.80}");
+    }
+    for (request, at) in [
+        ("", 0),
+        ("{}", 2),
+        ("[]", 0),
+        (r#"{"check": []}"#, 9),
+        (r#"{"check_tools": [], "changes": {}}"#, 30),
+        (r#"{"check_tools": []} {}"#, 20),
+    ] {
+        assert_eq!(run(request), Err(format!("malformed request at byte {at}")));
     }
 }
 
@@ -178,20 +223,28 @@ fn chains_of_definitions_generate_at_any_length() {
     }
 }
 
+fn declared<'t>(types: &'t str, prefix: &str) -> Vec<&'t str> {
+    let names = types
+        .lines()
+        .filter_map(|line| line.strip_prefix(prefix)?.split(' ').next());
+    names.collect()
+}
+
 #[test]
-fn types_are_declared_in_the_order_the_schema_reaches_them() {
+fn types_are_declared_once_in_the_order_and_under_the_names_the_schema_gives_them() {
     let d4 = titled(
         "D4",
         &format!(r#""b": {}, "c": {}"#, leaf("D3"), leaf("D2")),
     );
-    let tuple = format!(
-        r#""t": {{"type": "array", "prefixItems": [{}], "items": {}}}"#,
-        leaf("D2"),
-        leaf("D1")
-    );
+    let tuple = |items: &str| {
+        format!(
+            r#""t": {{"type": "array", "prefixItems": [{}], "items": {items}}}"#,
+            leaf("D2")
+        )
+    };
     let pair = |p: &str, q: &str| {
-        let object = |k: &str| format!(r#"{{"type": "object", "properties": {{"k": {k}}}}}"#);
-        format!(r#""p": {}, "q": {}"#, object(p), object(q))
+        let [p, q] = [p, q].map(|k| object(&format!(r#""k": {k}"#)));
+        format!(r#""p": {p}, "q": {q}"#)
     };
     let numbers = |min: usize| {
         format!(r#"{{"type": "array", "prefixItems": [{{"type": "number"}}], "minItems": {min}}}"#)
@@ -201,13 +254,15 @@ fn types_are_declared_in_the_order_the_schema_reaches_them() {
             format!(r#""a": {d4}, "z": {}"#, leaf("D1")),
             vec!["D4", "D3", "D2", "D1", "D0"],
         ),
-        (tuple, vec!["D2", "D1", "D0"]),
+        (tuple(&leaf("D1")), vec!["D2", "D1", "D0"]),
         (pair("{}", "{}"), vec!["K", "D0"]),
         (pair(r#"{"const": 1}"#, r#"{"const": 2}"#), vec!["D0"]),
         (pair(&numbers(0), &numbers(1)), vec!["D0"]),
     ] {
+        let schema = object(&properties);
         let schema = format!(
-            r#"{{"type": "object", "properties": {{{properties}}}, "additionalProperties": {}}}"#,
+            r#"{}, "additionalProperties": {}}}"#,
+            &schema[..schema.len() - 1],
             leaf("D0")
         );
         for (target, file, prefix) in [
@@ -217,6 +272,75 @@ fn types_are_declared_in_the_order_the_schema_reaches_them() {
             let files = files(&input(target, &schema));
             assert_eq!(declared(&files[file], prefix), names, "{target} {schema}");
         }
+    }
+    let value = r#"{"anyOf": [{"type": "string"}, {"type": "number"}]}"#;
+    let own = |field: &str, place: &str| {
+        object(&format!(r#""{field}": {{}}, "own": {{"$ref": "{place}"}}"#))
+    };
+    for (schema, names) in [
+        (object(&format!(r##""p": {value}, "q": {{"anyOf": [{{"$ref": "#/properties/%70"}}, {{"type": "null"}}]}}"##)), vec!["PropertiesP"]),
+        (format!(r##"{{"type": "object", "properties": {{"p": {{"$ref": "#/$defs/"}}, "q": {{"$ref": "#/$defs/"}}}}, "$defs": {{"": {value}}}}}"##), vec!["Defs"]),
+        (format!(r##"{{"type": "object", "additionalProperties": {value}, "$defs": {{"X": {{"type": "array", "items": {{"$ref": "#"}}}}}}}}"##), vec!["Value", "X"]),
+        (r##"{"type": "object", "anyOf": [{"type": "object", "properties": {"own": {"$ref": "#/anyOf/0"}, "up": {"$ref": "#"}}}]}"##.into(), vec!["AnyOf0"]),
+        (r##"{"type": "object", "properties": {"p": {"anyOf": [{"type": "object", "properties": {"own": {"$ref": "#/properties/p/anyOf/0"}}}]}, "r": {"$ref": "#/properties/p"}}}"##.into(), vec!["PropertiesPAnyOf0"]),
+        (object(&format!(r##""a": {{"$ref": "#/properties/%7A"}}, "y": {}, "z": {}"##, own("k", "#/properties/y"), own("m", "#/properties/z"))), vec!["PropertiesY", "PropertiesZ"]),
+    ] {
+        let types = typescript(&schema);
+        assert_eq!(declared(&types, "export type XInput"), names, "{schema}");
+        let written = types.matches("(string | number)").count();
+        assert_eq!(written, usize::from(schema.contains(value)), "{schema}");
+    }
+}
+
+#[test]
+fn schemas_that_mean_the_same_generate_the_same_types() {
+    let property = |schema: &str| typescript(&object(&format!(r#""p": {schema}"#)));
+    for (written, plain) in [
+        (
+            r#"{"type": ["string", "null", "string"]}"#,
+            r#"{"anyOf": [{"type": "string"}, {"type": "null"}]}"#,
+        ),
+        (
+            r#"{"type": ["object", "null", 5], "properties": {"k": {}}}"#,
+            r#"{"anyOf": [{"type": "object", "properties": {"k": {}}}, {"type": "null"}]}"#,
+        ),
+        (
+            r#"{"type": ["null", ["string"]]}"#,
+            r#"{"anyOf": [{"type": "null"}, {}]}"#,
+        ),
+    ] {
+        assert_eq!(property(written), property(plain), "{written}");
+    }
+    for (key, spelled, plain) in [
+        ("a~b", "#/$defs/a~b", "#/$defs/a~0b"),
+        ("a%bz", "#/$defs/a%bz", "#/$defs/a%25bz"),
+        ("a%41", "#/$defs/a%25%34%31", "#/$defs/a%2541"),
+        ("é", "#/$defs/%C3%A9", "#/$defs/é"),
+    ] {
+        let types = |reference: &str| {
+            typescript(&format!(
+                r#"{{"type": "object", "properties": {{"p": {{"$ref": "{reference}"}}}}, "$defs": {{"{key}": {{"type": "object", "properties": {{"own": {{"$ref": "{plain}"}}}}}}}}}}"#
+            ))
+        };
+        assert_eq!(types(spelled), types(plain), "{spelled}");
+    }
+    let tuple = |min: &str| {
+        property(&format!(
+            r#"{{"type": "array", "prefixItems": [{{"type": "string"}}, {{"type": "string"}}, {{"type": "string"}}], "minItems": {min}}}"#
+        ))
+    };
+    let integers = ["0", "2", "3"].map(tuple);
+    assert!(integers[0] != integers[1] && integers[1] != integers[2]);
+    for (written, integer) in [
+        ("2.0", 1),
+        ("20e-1", 1),
+        ("0.2E+1", 1),
+        ("2.5", 0),
+        ("-1", 0),
+        ("1e19", 2),
+        ("10000000000000000000", 2),
+    ] {
+        assert_eq!(tuple(written), integers[integer], "{written}");
     }
 }
 
@@ -287,46 +411,6 @@ fn python_declares_a_recursive_type_first_used_by_an_own_tool_it_does_not_list()
 }
 
 #[test]
-fn tool_names_follow_the_mcp_rule() {
-    for (name, valid) in [
-        (String::new(), false),
-        ("re\nad".into(), false),
-        ("re\rad".into(), false),
-        ("re\0ad".into(), false),
-        ("n".repeat(1025), false),
-        ("n".repeat(1024), true),
-        ("a\tb\u{2028}c".into(), true),
-    ] {
-        let request = format!(
-            r#"{{"check_tools": [{{"name": {}, "inputSchema": {{"type": "object"}}}}]}}"#,
-            quoted(&name)
-        );
-        assert_eq!(run(&request).is_ok(), valid, "{:.20?}", name);
-    }
-}
-
-#[test]
-fn parse_metadata_refuses_documents_outside_the_format() {
-    let document = |members: &str| {
-        format!(r#"{{"parse_metadata": {{"identity": {{"name": "a", "version": "1"}}{members}}}}}"#)
-    };
-    assert!(run(&document("")).is_ok());
-    for (rule, members) in [
-        ("unknown-member", r#", "extra": 1"#.to_string()),
-        (
-            "alias-empty",
-            format!(r#", "requires": {{"": "sha256:{}"}}"#, "0a".repeat(32)),
-        ),
-        (
-            "digest-uppercase",
-            format!(r#", "requires": {{"x": "sha256:{}"}}"#, "0A".repeat(32)),
-        ),
-    ] {
-        assert!(run(&document(&members)).is_err(), "{rule} was accepted");
-    }
-}
-
-#[test]
 fn changes_lists_each_way_the_published_document_breaks_callers() {
     const INPUT: &str = r#"{"type":"object","properties":{"id":{"type":["string","null"],"enum":["a","b",null]},"value":{"anyOf":[{"type":"string","description":"old"},{"type":"number"}]}},"dependentSchemas":{"id":{"properties":{"value":{"description":"old","type":"string"}}}},"not":{"properties":{"blocked":{"type":"boolean","title":"old"}}}}"#;
     const EQUIVALENT: &str = r#"{"type":"object","properties":{"id":{"type":["null","string"],"enum":[null,"b","a"]},"value":{"anyOf":[{"description":"new","type":"string"},{"type":"number"}]}},"dependentSchemas":{"id":{"properties":{"value":{"type":"string","description":"new"}}}},"not":{"properties":{"blocked":{"title":"new","type":"boolean"}}}}"#;
@@ -340,69 +424,38 @@ fn changes_lists_each_way_the_published_document_breaks_callers() {
         )
     };
     let expected = document("1", &get, summary);
+    let equivalent = get.replace(INPUT, EQUIVALENT);
+    let untyped = get.replace(INPUT, r#"{"type": "object"}"#);
+    let silent = format!(r#"{{"name": "get", "inputSchema": {INPUT}}}"#);
+    let more = |entry: &str| {
+        format!(
+            "{entry}, {}",
+            entry.replace("get", "new").replace("summary", "new")
+        )
+    };
     for (published, want) in [
+        (document("1", &more(&equivalent), &more(summary)), "[]"),
         (
-            document(
-                "1",
-                &format!(
-                    r#"{{"name": "get", "inputSchema": {EQUIVALENT}, "outputSchema": {{"type": "number"}}}}, {{"name": "new", "inputSchema": {INPUT}}}"#
-                ),
-                &format!(
-                    r#"{summary}, {{"uri": "orders://new", "outputSchema": {{"type": "object"}}}}"#
-                ),
-            ),
-            vec![],
+            document("2", "", &summary.replace("object", "array")),
+            r#"["identity example/orders@1 expected, example/orders@2 published","tool get removed","resource orders://summary contents changed"]"#,
         ),
         (
-            document(
-                "2",
-                "",
-                r#"{"uri": "orders://summary", "outputSchema": {"type": "array"}}"#,
-            ),
-            vec![
-                "identity example/orders@1 expected, example/orders@2 published",
-                "resource orders://summary contents changed",
-                "tool get removed",
-            ],
+            document("1", &untyped, summary),
+            r#"["tool get input changed"]"#,
         ),
         (
-            document(
-                "1",
-                r#"{"name": "get", "inputSchema": {"type": "object"}, "outputSchema": {"type": "number"}}"#,
-                summary,
-            ),
-            vec!["tool get input changed"],
-        ),
-        (
-            document(
-                "1",
-                &format!(r#"{{"name": "get", "inputSchema": {INPUT}}}"#),
-                summary,
-            ),
-            vec!["tool get output changed"],
+            document("1", &silent, summary),
+            r#"["tool get output changed"]"#,
         ),
         (
             document("1", &get, ""),
-            vec!["resource orders://summary removed"],
+            r#"["resource orders://summary removed"]"#,
         ),
-        ("null".into(), vec!["no published contract"]),
+        ("null".into(), r#"["no published contract"]"#),
     ] {
-        let answer = run(&format!(
-            r#"{{"changes": {{"expected": {expected}, "published": {published}}}}}"#
-        ))
-        .unwrap();
-        let Value::Array(lines) = &read(&answer) else {
-            panic!("changes answered {answer}");
-        };
-        let mut got = lines
-            .iter()
-            .map(|line| match line {
-                Value::String(line) => line.as_str(),
-                _ => panic!("changes answered {answer}"),
-            })
-            .collect::<Vec<_>>();
-        got.sort_unstable();
-        assert_eq!(got, want, "{published}");
+        let request =
+            format!(r#"{{"changes": {{"expected": {expected}, "published": {published}}}}}"#);
+        assert_eq!(run(&request).as_deref(), Ok(want), "{published}");
     }
 }
 
@@ -457,117 +510,6 @@ fn schemas_type_to_128_levels_and_compare_at_any_depth() {
 }
 
 #[test]
-fn a_type_list_is_the_union_of_the_types_it_names() {
-    let types = |schema: &str| {
-        typescript(&format!(
-            r#"{{"type": "object", "properties": {{"p": {schema}}}}}"#
-        ))
-    };
-    for (listed, union) in [
-        (
-            r#"{"type": ["string", "null", "string"]}"#,
-            r#"{"anyOf": [{"type": "string"}, {"type": "null"}]}"#,
-        ),
-        (
-            r#"{"type": ["object", "null", 5], "properties": {"k": {}}}"#,
-            r#"{"anyOf": [{"type": "object", "properties": {"k": {}}}, {"type": "null"}]}"#,
-        ),
-        (
-            r#"{"type": ["null", ["string"]]}"#,
-            r#"{"anyOf": [{"type": "null"}, {}]}"#,
-        ),
-    ] {
-        assert_eq!(types(listed), types(union), "{listed}");
-    }
-}
-
-#[test]
-fn a_reference_is_the_place_it_points_at_however_it_is_spelled() {
-    for (key, spelled, plain) in [
-        ("a~b", "#/$defs/a~b", "#/$defs/a~0b"),
-        ("a%bz", "#/$defs/a%bz", "#/$defs/a%25bz"),
-        ("a%41", "#/$defs/a%25%34%31", "#/$defs/a%2541"),
-        ("é", "#/$defs/%C3%A9", "#/$defs/é"),
-    ] {
-        let types = |reference: &str| {
-            typescript(&format!(
-                r#"{{"type": "object", "properties": {{"p": {{"$ref": "{reference}"}}}}, "$defs": {{"{key}": {{"type": "object", "properties": {{"own": {{"$ref": "{plain}"}}}}}}}}}}"#
-            ))
-        };
-        assert_eq!(types(spelled), types(plain), "{spelled}");
-    }
-}
-
-fn declared<'t>(types: &'t str, prefix: &str) -> Vec<&'t str> {
-    types
-        .lines()
-        .filter_map(|line| line.strip_prefix(prefix)?.split(' ').next())
-        .collect()
-}
-
-const TYPESCRIPT: &str = "export type XInput";
-
-#[test]
-fn a_value_a_reference_names_is_declared_once_under_the_name_of_its_place() {
-    let value = r#"{"anyOf": [{"type": "string"}, {"type": "number"}]}"#;
-    for (schema, names) in [
-        (
-            format!(
-                r##"{{"type": "object", "properties": {{"p": {value}, "q": {{"anyOf": [{{"$ref": "#/properties/%70"}}, {{"type": "null"}}]}}}}}}"##
-            ),
-            vec!["PropertiesP"],
-        ),
-        (
-            format!(
-                r##"{{"type": "object", "properties": {{"p": {{"$ref": "#/$defs/"}}, "q": {{"$ref": "#/$defs/"}}}}, "$defs": {{"": {value}}}}}"##
-            ),
-            vec!["Defs"],
-        ),
-        (
-            format!(
-                r##"{{"type": "object", "additionalProperties": {value}, "$defs": {{"X": {{"type": "array", "items": {{"$ref": "#"}}}}}}}}"##
-            ),
-            vec!["Value", "X"],
-        ),
-    ] {
-        let types = typescript(&schema);
-        assert_eq!(declared(&types, TYPESCRIPT), names, "{schema}");
-        assert_eq!(types.matches("(string | number)").count(), 1, "{schema}");
-    }
-}
-
-#[test]
-fn a_single_member_around_a_referenced_value_is_that_value() {
-    for (schema, names) in [
-        (
-            r##"{"type": "object", "anyOf": [{"type": "object", "properties": {"own": {"$ref": "#/anyOf/0"}, "up": {"$ref": "#"}}}]}"##,
-            ["AnyOf0"],
-        ),
-        (
-            r##"{"type": "object", "properties": {"p": {"anyOf": [{"type": "object", "properties": {"own": {"$ref": "#/properties/p/anyOf/0"}}}]}, "r": {"$ref": "#/properties/p"}}}"##,
-            ["PropertiesPAnyOf0"],
-        ),
-    ] {
-        assert_eq!(declared(&typescript(schema), TYPESCRIPT), names, "{schema}");
-    }
-}
-
-#[test]
-fn recursive_types_are_declared_in_the_order_of_their_places() {
-    let own = |field: &str, place: &str| {
-        format!(
-            r#"{{"type": "object", "properties": {{"{field}": {{}}, "own": {{"$ref": "{place}"}}}}}}"#
-        )
-    };
-    let types = typescript(&format!(
-        r##"{{"type": "object", "properties": {{"a": {{"$ref": "#/properties/%7A"}}, "y": {}, "z": {}}}}}"##,
-        own("k", "#/properties/y"),
-        own("m", "#/properties/z")
-    ));
-    assert_eq!(declared(&types, TYPESCRIPT), ["PropertiesY", "PropertiesZ"]);
-}
-
-#[test]
 fn each_target_generates_its_files_and_each_starts_with_the_marker() {
     let own = r#", "own_tools": {"tools": [{"name": "run", "inputSchema": {"type": "object"}}]}"#;
     for (target, own_tools, names, comment) in [
@@ -590,117 +532,56 @@ fn each_target_generates_its_files_and_each_starts_with_the_marker() {
     }
 }
 
-fn declared_types(tools: &[String]) -> BTreeMap<String, String> {
-    let files = files(&generate(&format!(
-        r#", "contracts": {{"notebooks": {{"tools": [{}]}}}}"#,
-        tools.join(",")
-    )));
-    files["index.d.mts"]
-        .lines()
-        .filter_map(|line| {
-            let (name, _) = line.strip_prefix("export type ")?.split_once(" = ")?;
-            Some((name.to_string(), line.to_string()))
-        })
-        .collect()
-}
-
 #[test]
 fn shared_type_names_do_not_depend_on_other_tools() {
-    let problem = r#""Problem":{"type":"object","required":["title"],"properties":{"title":{"type":"string"},"detail":{"type":"string"}}}"#;
-    let params = r#""NotebookParams":{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}"#;
-    let headers = r#""headers":{"type":"object","properties":{"if-match":{"type":"string"}}}"#;
-    let reply = |body: &str, definitions: &[&str]| {
+    const PROBLEM: &str = r#""Problem":{"type":"object","required":["title"],"properties":{"title":{"type":"string"},"detail":{"type":"string"}}}"#;
+    const SAVE: &str = r##"{"type":"object","additionalProperties":false,"properties":{"params":{"$ref":"#/$defs/NotebookParams"},"headers":{"type":"object","properties":{"if-match":{"type":"string"}}},"body":{"$ref":"#/$defs/SaveRequest"}},"$defs":{"NotebookParams":{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}},"SaveRequest":{"type":"object","required":["content"],"properties":{"content":{"type":"string"}}}}}"##;
+    const DELETE: &str = r##"{"type":"object","additionalProperties":false,"properties":{"params":{"$ref":"#/$defs/NotebookParams"},"headers":{"type":"object","properties":{"if-match":{"type":"string"}}}},"$defs":{"NotebookParams":{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}}}"##;
+    const CREATE: &str = r##"{"type":"object","properties":{"body":{"$ref":"#/$defs/CreateRequest"}},"$defs":{"CreateRequest":{"type":"object","properties":{"name":{"type":"string"}}}}}"##;
+    let reply = |body: &str, definitions: &str| {
         format!(
-            r##"{{"anyOf":[{{"type":"object","required":["status","body"],"properties":{{"status":{{"const":200}},"body":{body}}}}},{{"type":"object","required":["status","body"],"properties":{{"status":{{"type":"integer","minimum":400}},"body":{{"$ref":"#/$defs/Problem"}}}}}}],"$defs":{{{}}}}}"##,
-            [definitions, &[problem]].concat().join(",")
+            r##"{{"anyOf":[{{"type":"object","required":["status","body"],"properties":{{"status":{{"const":200}},"body":{body}}}}},{{"type":"object","required":["status","body"],"properties":{{"status":{{"type":"integer","minimum":400}},"body":{{"$ref":"#/$defs/Problem"}}}}}}],"$defs":{{{definitions}{PROBLEM}}}}}"##
         )
     };
-    let mutation = |body: bool| {
-        let mut properties = vec![r##""params":{"$ref":"#/$defs/NotebookParams"}"##, headers];
-        let mut definitions = vec![params];
-        if body {
-            properties.push(r##""body":{"$ref":"#/$defs/SaveRequest"}"##);
-            definitions.push(r#""SaveRequest":{"type":"object","required":["content"],"properties":{"content":{"type":"string"}}}"#);
-        }
-        format!(
-            r#"{{"type":"object","additionalProperties":false,"properties":{{{}}},"$defs":{{{}}}}}"#,
-            properties.join(","),
-            definitions.join(",")
-        )
+    let nothing = reply(r#"{"type":"null"}"#, "");
+    let saved = reply(
+        r##"{"$ref":"#/$defs/Notebook"}"##,
+        r#""Notebook":{"type":"object","properties":{"path":{"type":"string"}}},"#,
+    );
+    let types = |names: &[&str]| {
+        let tool = |name: &&str| {
+            let (input, output) = match *name {
+                "notebook_create" => (CREATE, &nothing),
+                "notebook_delete" => (DELETE, &nothing),
+                _ => (SAVE, &saved),
+            };
+            format!(r#"{{"name":"{name}","inputSchema":{input},"outputSchema":{output}}}"#)
+        };
+        let tools = names.iter().map(tool).collect::<Vec<_>>().join(",");
+        let contracts = format!(r#", "contracts": {{"notebooks": {{"tools": [{tools}]}}}}"#);
+        let types = files(&generate(&contracts)).remove("index.d.mts").unwrap();
+        let declarations = types
+            .lines()
+            .filter(|line| line.starts_with("export type Notebooks"));
+        declarations.map(str::to_string).collect::<BTreeSet<_>>()
     };
-    let notebook = r#""Notebook":{"type":"object","properties":{"path":{"type":"string"}}}"#;
-    let tool = |name: &str, input: &str, output: &str| {
-        format!(r#"{{"name":"{name}","inputSchema":{input},"outputSchema":{output}}}"#)
-    };
-    let create = r##"{"type":"object","properties":{"body":{"$ref":"#/$defs/CreateRequest"}},"$defs":{"CreateRequest":{"type":"object","properties":{"name":{"type":"string"}}}}}"##;
-    let saved = reply(r##"{"$ref":"#/$defs/Notebook"}"##, &[notebook]);
-    let tools = vec![
-        tool("notebook_create", create, &reply(r#"{"type":"null"}"#, &[])),
-        tool(
-            "notebook_delete",
-            &mutation(false),
-            &reply(r#"{"type":"null"}"#, &[]),
-        ),
-        tool("notebook_save", &mutation(true), &saved),
-        tool("notebook_save_as", &mutation(true), &saved),
+    let tools = [
+        "notebook_create",
+        "notebook_delete",
+        "notebook_save",
+        "notebook_save_as",
     ];
-    let before = declared_types(&tools);
-    for name in [
-        "NotebooksInputCreateRequest",
-        "NotebooksInputSaveRequest",
-        "NotebooksOutputProblem",
-    ] {
+    let before = types(&tools);
+    for name in ["InputCreateRequest", "InputSaveRequest", "OutputProblem"] {
+        let declaration = format!("export type Notebooks{name} = ");
         assert!(
-            before.contains_key(name),
-            "{name} is not declared: {:?}",
-            before.keys()
+            before.iter().any(|line| line.starts_with(&declaration)),
+            "{before:?}"
         );
     }
-    let earlier = tool("autosave", &mutation(true), &saved);
-    let after = declared_types(&[[earlier].as_slice(), &tools].concat());
-    for (name, declaration) in &before {
-        assert_eq!(
-            after.get(name),
-            Some(declaration),
-            "adding a tool changed {name}"
-        );
-    }
-}
-
-#[test]
-fn a_listed_tool_takes_the_last_type_member_in_any_case() {
-    for (input, refused) in [
-        (r#"{"Type":"object"}"#, false),
-        (r#"{"TYPE":"string","type":"object"}"#, false),
-        (r#"{"type":"object","TYPE":"string"}"#, true),
-        (r#"{"type":"object","tYpE":null}"#, true),
-        (r#"{"types":"object"}"#, true),
-        (r#"[{"type":"object"}]"#, true),
-    ] {
-        let request = format!(r#"{{"check_tools":[{{"name":"t","inputSchema":{input}}}]}}"#);
-        assert_eq!(run(&request).is_err(), refused, "{input}");
-    }
-}
-
-#[test]
-fn min_items_counts_the_json_integer_however_it_is_written() {
-    let declarations = |min_items: &str| {
-        let members = format!(
-            r#", "contracts": {{"x": {{"tools": [{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"list": {{"type": "array", "prefixItems": [{{"type": "string"}}, {{"type": "string"}}, {{"type": "string"}}], "minItems": {min_items}}}}}}}}}]}}}}"#
-        );
-        files(&generate(&members)).remove("index.d.mts").unwrap()
-    };
-    let integers = ["0", "2", "3"].map(declarations);
-    assert!(integers[0] != integers[1] && integers[1] != integers[2]);
-    for (written, integer) in [
-        ("2.0", 1),
-        ("20e-1", 1),
-        ("0.2E+1", 1),
-        ("2.5", 0),
-        ("-1", 0),
-        ("1e19", 2),
-        ("10000000000000000000", 2),
-    ] {
-        assert_eq!(declarations(written), integers[integer], "{written}");
-    }
+    let after = types(&[&["autosave"][..], &tools].concat());
+    assert!(
+        before.is_subset(&after),
+        "adding a tool changed {before:?} to {after:?}"
+    );
 }

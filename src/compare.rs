@@ -2,6 +2,7 @@ use crate::contract::{Contract, Refusal, decode_contract, decode_metadata, refus
 use crate::json::{Value, encode};
 use crate::wire::{self, Metadata};
 
+#[inline(never)]
 fn normalize(value: &mut Value) {
     let mut pending = vec![value];
     while let Some(value) = pending.pop() {
@@ -50,10 +51,11 @@ fn normalize(value: &mut Value) {
 }
 
 fn normalized(mut contract: Contract) -> Contract {
-    let schemas = contract
-        .iter_mut()
-        .flat_map(|entries| entries.values_mut().flatten());
-    schemas.flatten().for_each(normalize);
+    for entries in &mut contract {
+        for schemas in entries.values_mut() {
+            schemas.iter_mut().flatten().for_each(normalize);
+        }
+    }
     contract
 }
 

@@ -1,7 +1,5 @@
-use std::collections::BTreeMap;
-
 use crate::contract::{Entries, Refusal};
-use crate::names::{Allocator, Map, type_identifier};
+use crate::names::{Allocator, Map, sort, type_identifier};
 use crate::schema::{Cyclic, Kind, Parsed, Rest, Shape, parse_shape};
 
 #[derive(PartialEq)]
@@ -27,7 +25,7 @@ pub struct Tool {
     pub structured: bool,
 }
 
-pub type Catalog = BTreeMap<String, Tool>;
+pub type Catalog = Vec<(String, Tool)>;
 
 pub type Declares = fn(&Kind<Parsed>) -> bool;
 
@@ -108,10 +106,10 @@ fn share(
         sharing.build();
         rewritten.push((value, named));
     }
-    sharing
-        .declarations
-        .iter_mut()
-        .for_each(|declaration| declaration.source = None);
+    for (key, id) in sharing.types {
+        let declaration = &mut sharing.declarations[id];
+        (declaration.key, declaration.source) = (key, None);
+    }
     let shapes = rewritten.into_iter().zip(sharing.declared);
     shapes
         .map(|((value, named), declared)| Shape {
@@ -151,7 +149,7 @@ impl Sharing<'_> {
                         } else {
                             definition.clone()
                         },
-                        key: value.key(),
+                        key: Vec::new(),
                         source: Some(source.clone()),
                         shape,
                         uses: if recursive || !definition.is_empty() {
@@ -269,14 +267,15 @@ impl<'d> Scope<'d> {
         &self.declared[id]
     }
 
-    pub fn name_declarations(&mut self, binding: &str, tools: &Catalog) {
+    pub fn name_declarations(&mut self, binding: &str, tools: &[(String, Tool)]) {
         let binding = type_identifier(binding);
         for direction in ["Input", "Output"] {
             let mut ids: Vec<usize> = Vec::new();
-            for Tool { input, output, .. } in tools.values() {
+            for (_, Tool { input, output, .. }) in tools {
                 ids.extend(&if direction == "Input" { input } else { output }.declared);
             }
-            ids.sort_by_key(|id| (&self.declarations[*id].label, &self.declarations[*id].key));
+            let key = |id: usize| (&self.declarations[id].label, &self.declarations[id].key);
+            sort(&mut ids, &|a, b| key(a).cmp(&key(b)));
             for id in ids {
                 let label = type_identifier(&self.declarations[id].label);
                 self.declared[id] = self.names.unique(&format!("{binding}{direction}{label}"));

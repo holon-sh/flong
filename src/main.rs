@@ -31,14 +31,12 @@ fn answer(input: Vec<u8>) -> Result<String, Refusal> {
     Ok(match request {
         Request::ParseMetadata(document) => decode_metadata(document).map(|_| String::new())?,
         Request::CheckTools(tools) => {
-            tools
-                .into_iter()
-                .try_for_each(|tool| check_tool(tool).map(drop))?;
+            tools.iter().try_for_each(check_tool)?;
             String::new()
         }
         Request::SameContract(a, b) => compare::same_contract(a, b)?.to_string(),
         Request::Changes(expected, published) => encode(&compare::changes(expected, published)?),
-        Request::Generate(request) => encode(&generate::generate(request)?),
+        Request::Generate(request) => generate::generate(request)?,
     })
 }
 

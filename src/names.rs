@@ -1,7 +1,12 @@
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, DefaultHasher};
 
 pub type Map<K, V> = HashMap<K, V, BuildHasherDefault<DefaultHasher>>;
+
+pub fn sort(ids: &mut [usize], order: &dyn Fn(usize, usize) -> Ordering) {
+    ids.sort_by(|a, b| order(*a, *b));
+}
 
 #[derive(Default)]
 pub struct Allocator(Map<String, i64>);

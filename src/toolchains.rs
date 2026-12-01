@@ -220,7 +220,7 @@ export const fileNames: Sink["files"] = ["a.png"];
 
 #[test]
 #[ignore = "needs tooling/ installed"]
-fn generated_python_type_checks() {
+fn generated_python_type_checks_and_calls_the_tools_it_renames() {
     let python = installed(".venv/bin/python");
     let app = Scratch::new("python");
     app.python_runtime();
@@ -254,20 +254,31 @@ sink["files"] = [File(b"x", name="a.png")]
 sink["files"] = ["a.png"]  # type: ignore[list-item]
 "#,
     );
-    app.run(
-        &python,
-        &[
-            "-m",
-            "mypy",
-            "--strict",
-            "--no-incremental",
-            "--cache-dir",
-            "/dev/null",
-            "--explicit-package-bases",
-            "holon/apps",
-            "uses.py",
-        ],
+    let mypy = [
+        "-m",
+        "mypy",
+        "--strict",
+        "--no-incremental",
+        "--explicit-package-bases",
+    ];
+    let mypy = [&mypy[..], &["--cache-dir", "/dev/null"]].concat();
+    app.run(&python, &[&mypy[..], &["holon/apps", "uses.py"]].concat());
+    app.write(
+        "typed.py",
+        r#"from holon.apps import Inputs, Outputs, apps
+async def use(request: Inputs.schemas.runtime_run) -> Outputs.schemas.runtime_run:
+    await apps.schemas.tools.runtime_run(code=1)
+    return await apps.schemas.tools.runtime_run(**request)
+"#,
     );
+    let (_, output) = app.output(Command::new(&python).args([&mypy[..], &["typed.py"]].concat()));
+    assert!(
+        output.contains(r#"typed.py:3: error: Argument "code" to "__call__""#)
+            && output.contains("Found 1 error"),
+        "mypy reported something other than the wrong argument:\n{output}"
+    );
+    let call = r#"import asyncio; from holon.apps import apps, create_apps; create_apps({"orders": {}}); print(asyncio.run(apps["schemas"].tools.runtime_run()))"#;
+    assert_eq!(app.run(&python, &["-c", call]), "runtime.run\n");
 }
 
 #[test]
@@ -389,40 +400,6 @@ fn python_modules_pass_their_identity_and_own_app_to_the_runtime() {
             r#"[{{"name": {}, "version": "1", "contracts": [], "own": "daily-digest"}}]"#,
             identity
         ))
-    );
-}
-
-#[test]
-#[ignore = "needs tooling/ installed"]
-fn python_methods_call_tools_named_otherwise() {
-    let python = installed(".venv/bin/python");
-    let root = Scratch::new("python-methods");
-    root.python_runtime();
-    root.write_all("holon/apps", &generated(r#", "target": "python""#));
-    root.write(
-        "typed.py",
-        r#"from holon.apps import Inputs, Outputs, apps
-async def use(request: Inputs.schemas.runtime_run) -> Outputs.schemas.runtime_run:
-    await apps.schemas.tools.runtime_run(code=1)
-    return await apps.schemas.tools.runtime_run(**request)
-"#,
-    );
-    let (_, output) =
-        root.output(Command::new(&python).args(["-m", "mypy", "--strict", "typed.py"]));
-    assert!(
-        output.contains(r#"typed.py:3: error: Argument "code" to "__call__""#)
-            && output.contains("Found 1 error"),
-        "mypy reported something other than the wrong argument:\n{output}"
-    );
-    assert_eq!(
-        root.run(
-            &python,
-            &[
-                "-c",
-                r#"import asyncio; from holon.apps import apps, create_apps; create_apps({"orders": {}}); print(asyncio.run(apps["schemas"].tools.runtime_run()))"#,
-            ],
-        ),
-        "runtime.run\n"
     );
 }
 

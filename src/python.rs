@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ptr;
 
-use crate::json::{Value, encode, object, quoted};
+use crate::json::{escaped_len, quoted, write_string};
 use crate::names::{Allocator, Map, ascii_words, type_identifier};
-use crate::quote::quote_to_ascii;
+use crate::quote::write_quoted;
 use crate::schema::{Basic, Field, Kind, Rest, Shape};
 use crate::share::{Catalog, Declaration, Scope, Type};
 
@@ -46,8 +46,11 @@ const TASKS: &str = "    async def get_task(self, task_id: _builtins.str, *, tim
 const LIST: &str =
     "    async def list(self) -> _builtins.list[_builtins.dict[_builtins.str, _typing.Any]]: ...";
 
-const CLIENTS: &str =
-    "def _clients(bindings: _typing.Mapping[str, _Binding] | None = None) -> _Clients:
+const LOADS: &str = "\n\n_identity, _contracts, _methods, _own = _json.loads(";
+
+const CLIENTS: &str = ")
+
+def _clients(bindings: _typing.Mapping[str, _Binding] | None = None) -> _Clients:
     apps = _Apps(_identity, _contracts, bindings, own=_own)
     for binding in _methods if bindings is None else _methods.keys() & bindings:
         tools = apps[binding].tools
@@ -93,17 +96,6 @@ fn method_name(tool: &str) -> String {
     method
 }
 
-fn methods(tools: &Catalog) -> BTreeMap<&String, String> {
-    let names = tools.keys().filter(|name| !name.starts_with('_'));
-    let mut methods: BTreeMap<_, _> = names.map(|name| (name, method_name(name))).collect();
-    let mut claimed: Map<String, usize> = Map::default();
-    for method in methods.values() {
-        *claimed.entry(method.clone()).or_default() += 1;
-    }
-    methods.retain(|name, method| name == &method || claimed[method] <= 1);
-    methods
-}
-
 fn block(header: &str, lines: &[String], indent: &str) -> String {
     let body = if lines.is_empty() {
         format!("{indent}pass")
@@ -111,6 +103,20 @@ fn block(header: &str, lines: &[String], indent: &str) -> String {
         lines.join("\n")
     };
     format!("{header}\n{body}")
+}
+
+fn append(text: &mut String, sections: Vec<String>) {
+    text.reserve_exact(
+        sections
+            .iter()
+            .map(|section| section.len() + 2)
+            .sum::<usize>()
+            + 1,
+    );
+    for section in sections {
+        text.push_str("\n\n");
+        text.push_str(&section);
+    }
 }
 
 fn class(name: &str, lines: &[String]) -> String {
@@ -385,11 +391,11 @@ impl<'s, 'd> Emitter<'s, 'd> {
 }
 
 pub fn package(
-    catalogs: &BTreeMap<String, Catalog>,
-    events: &BTreeMap<String, Catalog>,
-    own: Option<(&String, &Catalog)>,
-    caller: &str,
-    contracts: &str,
+    marker: &str,
+    catalogs: &[(String, Catalog)],
+    events: &[(String, Catalog)],
+    own: Option<&(String, Catalog)>,
+    payload: String,
     declarations: &[Declaration],
 ) -> Vec<(&'static str, String)> {
     let reserved = ["Inputs", "Outputs", "InputTypes", "OutputTypes", "ToolCall"];
@@ -402,14 +408,17 @@ pub fn package(
         let name = quoted(binding);
         format!("    def __getitem__(self, name: _typing.Literal[{name}]) -> {app}: ...")
     };
-    for (binding, tools) in catalogs {
+    for ((binding, tools), (_, events)) in catalogs.iter().zip(events) {
         let binding_name = type_identifier(binding);
         let app_name = emitter.unique(format!("{binding_name}App"));
         let tools_name = emitter.unique(format!("{binding_name}Tools"));
         let (mut members, mut calls, mut starts) = (Vec::new(), Vec::new(), Vec::new());
         let mut app_exports: [Vec<String>; 4] = Default::default();
         emitter.scope.name_declarations(binding, tools);
-        let mut methods = methods(tools);
+        let (mut claimed, mut methods) = (Map::<String, usize>::default(), Vec::new());
+        for (name, _) in tools.iter().filter(|(name, _)| !name.starts_with('_')) {
+            *claimed.entry(method_name(name)).or_default() += 1;
+        }
         for (name, tool) in tools {
             let prefix = format!("{binding_name}{}", type_identifier(name));
             emitter.declare(&tool.input);
@@ -432,9 +441,13 @@ pub fn package(
                 ));
                 signatures.push(format!("    async def __call__(self, options: _CallOptions | None = ..., /, **arguments: {argument}) -> {returned}: ..."));
             }
-            let Some(method) = methods.get(name) else {
+            let method = &method_name(name);
+            if name.starts_with('_') || method != name && claimed[method] > 1 {
                 continue;
-            };
+            }
+            if method != name {
+                methods.push((name, method.clone()));
+            }
             let mut lines = overloaded(signatures);
             lines.extend(prepares(&arguments));
             members.push(emitter.tool(&prefix, lines, method));
@@ -456,17 +469,15 @@ pub fn package(
                 app_exports[i + 2].push(block(&header, &types, "            "));
             }
         }
-        methods.retain(|tool, method| tool != &method);
+
         if !methods.is_empty() {
-            let methods = methods.into_iter();
-            let methods = object(methods.map(|(tool, name)| (tool, Value::String(name))));
             renamed.push((binding, methods));
         }
         let events_name = emitter.unique(format!("{binding_name}Events"));
         let ext_name = emitter.unique(format!("{binding_name}Ext"));
-        emitter.scope.name_declarations(binding, &events[binding]);
+        emitter.scope.name_declarations(binding, events);
         let mut subscriptions = Vec::new();
-        for (name, event) in &events[binding] {
+        for (name, event) in events {
             let prefix = format!("{binding_name}{}", type_identifier(name));
             emitter.declare(&event.input);
             emitter.declare(&event.output);
@@ -510,8 +521,8 @@ pub fn package(
     let mut extensions = Vec::from_iter(files.then_some(FILES));
     extensions.extend(
         events
-            .values()
-            .any(|events| !events.is_empty())
+            .iter()
+            .any(|(_, events)| !events.is_empty())
             .then_some(EVENTS),
     );
     let mut type_imports = TYPE_IMPORTS.to_string();
@@ -536,19 +547,18 @@ pub fn package(
             fields.push(format!("    {own}: {app_name}"));
         }
         indices.push(index(own, &app_name));
-        let header = Vec::from_iter([OWN_HEADER].into_iter().chain(owner.files.then_some(FILES)));
-        let app = class(&app_name, &[format!("    tools: {tools_name}")]);
-        let classes = [class(&tools_name, &members), app];
-        let sections = [
-            &[header.join("\n")],
-            &*owner.shapes,
-            &*owner.classes,
-            &classes,
-        ]
-        .concat();
-        own_file = Some(("_own.py", sections.join("\n\n") + "\n"));
+        owner.classes.push(class(&tools_name, &members));
+        owner
+            .classes
+            .push(class(&app_name, &[format!("    tools: {tools_name}")]));
+        let files = if owner.files { ["\n", FILES] } else { ["", ""] };
+        let mut text = [marker, OWN_HEADER, files[0], files[1]].concat();
+        append(&mut text, owner.shapes);
+        append(&mut text, owner.classes);
+        text.push('\n');
+        own_file = Some(("_own.py", text));
     }
-    let mut sections = vec![HEADER.to_string()];
+    let mut sections = Vec::new();
     if !extensions.is_empty() {
         sections.push(extensions.join("\n"));
     }
@@ -560,14 +570,40 @@ pub fn package(
     sections.extend(classes);
     fields.extend(overloaded(indices));
     sections.push(class("_Clients", &fields) + "\n");
-    let alias = own.map_or_else(|| "null".to_string(), |(alias, _)| quoted(alias));
-    let renamed = encode(&object(renamed));
-    let literal = quote_to_ascii(&format!("[{caller},{contracts},{renamed},{alias}]"));
-    sections.push(format!(
-        "_identity, _contracts, _methods, _own = _json.loads({literal})"
-    ));
-    sections.push(CLIENTS.to_string());
-    [("__init__.py", sections.join("\n\n"))]
+    drop(exports);
+    let mut tail = String::from(",{");
+    for (i, (binding, methods)) in renamed.into_iter().enumerate() {
+        tail.push_str(if i > 0 { "," } else { "" });
+        write_string(&mut tail, binding);
+        for (i, (tool, method)) in methods.into_iter().enumerate() {
+            tail.push_str(if i > 0 { "," } else { ":{" });
+            write_string(&mut tail, tool);
+            tail.push(':');
+            write_string(&mut tail, &method);
+        }
+        tail.push('}');
+    }
+    tail.push_str("},");
+    tail.push_str(&own.map_or_else(|| "null".into(), |(alias, _)| quoted(alias)));
+    tail.push(']');
+    let mut literal = String::new();
+    write_quoted(&mut literal, &tail, true);
+    let lengths = sections
+        .iter()
+        .map(|section| section.len() + 2)
+        .sum::<usize>();
+    let fixed = marker.len() + HEADER.len() + LOADS.len() + literal.len() + CLIENTS.len();
+    let mut module = String::with_capacity(lengths + fixed + escaped_len(&payload) + 2);
+    module.push_str(marker);
+    module.push_str(HEADER);
+    append(&mut module, sections);
+    module.push_str(LOADS);
+    write_quoted(&mut module, &payload, true);
+    drop(payload);
+    module.pop();
+    module.push_str(&literal[1..]);
+    module.push_str(CLIENTS);
+    [("__init__.py", module)]
         .into_iter()
         .chain(own_file)
         .collect()

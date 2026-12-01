@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use crate::contract::{Contract, TOOLS};
+use crate::contract::Contract;
 use crate::json::{Value, encode, quoted};
 use crate::names::{Allocator, type_identifier};
-use crate::quote::quote;
+use crate::quote::{quote, write_quoted};
 use crate::schema::{Basic, Field, Kind, Rest};
 use crate::share::{Catalog, Declaration, Scope, Type};
 
@@ -116,20 +116,32 @@ fn write_declaration(out: &mut String, name: &str, alias: &str, value: &Type, sc
     out.push_str("\n\n");
 }
 
-fn schema_literal(schema: &Option<Value>) -> String {
-    schema
-        .as_ref()
-        .map_or("\"\"".into(), |schema| quote(&encode(schema)))
+fn write_schema(out: &mut String, schema: Option<Value>) {
+    match schema {
+        Some(schema) => write_quoted(out, &encode(&schema), false),
+        None => out.push_str("\"\""),
+    }
 }
 
 pub fn package(
-    catalogs: &BTreeMap<String, Catalog>,
-    contracts: &BTreeMap<String, Contract>,
+    marker: &str,
+    catalogs: &[(String, Catalog)],
+    contracts: BTreeMap<String, Contract>,
     declarations: &[Declaration],
 ) -> Vec<(&'static str, String)> {
     let mut scope = Scope::new(declarations, Allocator::default());
-    let (mut types, mut source) = (String::new(), String::new());
-    for (binding, tools) in catalogs {
+    let called = catalogs.iter().any(|(_, tools)| !tools.is_empty());
+    let mut types = format!("{marker}package holon\n\n");
+    let prefix = types.len();
+    let mut source = format!("{marker}package holon\n");
+    if !catalogs.is_empty() {
+        let _ = write!(
+            source,
+            "\nimport (\n{}\tholon \"github.com/holon-sh/sdk-go\"\n)\n\ntype _dependency = holon.Dependency\n",
+            if called { "\t\"context\"\n\n" } else { "" }
+        );
+    }
+    for ((binding, tools), (_, [schemas, ..])) in catalogs.iter().zip(contracts) {
         let client = scope.names.unique(&type_identifier(binding));
         let mut method_names = Allocator::reserving(&["CallTool", "Prepare"]);
         scope.name_declarations(binding, tools);
@@ -140,8 +152,7 @@ pub fn package(
             "\nvar {client} = _{client}{{_dependency: &holon.Dependency{{Name: {app}, Tools: map[string]holon.ToolSchema{{{}",
             if tools.is_empty() { "" } else { "\n" }
         );
-        for (name, tool) in tools {
-            let [schema, result] = &contracts[binding][TOOLS][name];
+        for ((name, tool), (_, [schema, result])) in tools.iter().zip(schemas) {
             let method = method_names.unique(&type_identifier(name));
             let input = scope.names.unique(&format!("{client}{method}Input"));
             let output = scope.names.unique(&format!("{client}{method}Output"));
@@ -158,12 +169,11 @@ pub fn package(
                 write_declaration(&mut types, symbol, "= ", &shape.value, &scope);
             }
             let name = quote(name);
-            let _ = write!(
-                source,
-                "\t{name}: {{\n\t\tInput:  {},\n\t\tOutput: {},\n\t}},\n",
-                schema_literal(schema),
-                schema_literal(result)
-            );
+            let _ = write!(source, "\t{name}: {{\n\t\tInput:  ");
+            write_schema(&mut source, schema);
+            source.push_str(",\n\t\tOutput: ");
+            write_schema(&mut source, result);
+            source.push_str(",\n\t},\n");
             let _ = write!(
                 methods,
                 "
@@ -182,19 +192,8 @@ func (_prepare{client}) {method}(input {input}) holon.ToolCall {{
             "}}}}}}\n\ntype _{client} struct {{\n\t*_dependency\n\tPrepare _prepare{client}\n}}\n\ntype _prepare{client} struct{{}}\n{methods}"
         );
     }
-    let mut header = String::new();
-    if !catalogs.is_empty() {
-        let called = catalogs.values().any(|tools| !tools.is_empty());
-        let context = if called { "\t\"context\"\n\n" } else { "" };
-        header = format!(
-            "\nimport (\n{context}\tholon \"github.com/holon-sh/sdk-go\"\n)\n\ntype _dependency = holon.Dependency\n"
-        );
+    if types[prefix..].contains("json.") {
+        types.insert_str(prefix, "import \"encoding/json\"\n\n");
     }
-    if types.contains("json.") {
-        types = format!("import \"encoding/json\"\n\n{types}");
-    }
-    vec![
-        ("types.go", format!("package holon\n\n{types}")),
-        ("clients.go", format!("package holon\n{header}{source}")),
-    ]
+    vec![("clients.go", source), ("types.go", types)]
 }
