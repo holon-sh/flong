@@ -241,9 +241,10 @@ fn share(
     let mut rewritten = Vec::with_capacity(shapes.len());
     for shape in &shapes {
         for value in &shape.declared {
-            let shared = sharing.types[&value.key()];
-            sharing.attach(shared);
-            sharing.reference(shared);
+            if let Some(&shared) = sharing.types.get(&value.key()) {
+                sharing.attach(shared);
+                sharing.reference(shared);
+            }
         }
         let value = sharing.rewrite(&shape.value);
         let named = shape
