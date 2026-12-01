@@ -1,40 +1,65 @@
-# typ
+# typr
 
-`typ.wasm` is a WASI preview 1 command: one JSON request on stdin, one answer on stdout. [FORMAT.md](FORMAT.md) describes the requests and answers, and [examples/](examples) holds a request for each function.
+`typr` checks [MCP](https://modelcontextprotocol.io) tool schemas and generates typed clients from them, for TypeScript, Python and Go.
 
-```bash
-wasmtime go/typ.wasm < examples/same_contract.json
+## Install
+
+```sh
+go get github.com/holon-sh/typr/go  # go
+npm install @holon-sh/typr          # node
+uv add typr                         # python
 ```
 
-Hosts that run it in process: [go/](go), [node/](node) and [python/](python).
+## Example
 
-Each `v0.0.1-dev.N` tag attaches `typ.wasm` and `typ.wasm.sha256` to its release, publishes `@holon-sh/typr` at version `0.0.1-dev.N` and `typr` at `0.0.1.devN`, and tags the Go module `go/v0.0.1-dev.N`.
+A request is one JSON object naming a function, and [examples/](examples) has a request for each function beside what it returns. `generate` answers with each generated file's name and contents.
 
-`go/typ.wasm` is built from `src/` with the pinned Rust toolchain:
+<details open>
+<summary><h4>Go</h4></summary>
 
-```bash
-scripts/build
+```go
+import typ "github.com/holon-sh/typr/go"
+
+files, err := typ.Generate(typ.GenerateRequest{
+	Target:   typ.TargetNode,
+	Identity: typ.Identity{Name: "checkout", Version: "1.0.0"},
+	App:      "checkout",
+})
 ```
 
-Tests:
+</details>
 
-```bash
-cargo test
-(cd go && go test ./...)
-(cd node && npm ci && npm test)
-(cd python && uv build --wheel && uv run --project ../tooling --with dist/*.whl python -m pytest tests)
+<details open>
+<summary><h4>TypeScript</h4></summary>
+
+```ts
+import { run } from "@holon-sh/typr";
+
+const outcome = run(JSON.stringify({ generate: { target: "node", identity: { name: "checkout", version: "1.0.0" }, app: "checkout" } }));
+if (outcome.kind === "answered") console.log(JSON.parse(outcome.answer));
 ```
 
-The ignored tests run Node, Python, Go and the type checkers against generated clients, and need `tooling/` installed:
+</details>
 
-```bash
-npm ci --prefix tooling
-uv sync --project tooling
-cargo test -- --include-ignored
+<details open>
+<summary><h4>Python</h4></summary>
+
+```python
+import json
+from typr import Answered, run
+
+outcome = run(json.dumps({"generate": {"target": "node", "identity": {"name": "checkout", "version": "1.0.0"}, "app": "checkout"}}))
+if isinstance(outcome, Answered):
+    print(json.loads(outcome.answer))
 ```
 
-A changed answer is recorded with the program itself, as `NAME.answer` when it exits 0 or `NAME.refusal` when it exits 1:
+</details>
 
-```bash
-cargo run -q < examples/NAME.json > examples/NAME.answer
+<details open>
+<summary><h4>Any WASI runtime</h4></summary>
+
+```sh
+wasmtime go/typ.wasm < examples/generate.json
 ```
+
+</details>

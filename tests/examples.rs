@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -61,53 +61,15 @@ fn words_before(text: &str, end: &str) -> Vec<String> {
 }
 
 #[test]
-fn format_documents_every_member_the_reader_accepts() {
-    let mut reader = BTreeMap::<String, BTreeSet<String>>::new();
-    let mut object = String::new();
-    for line in read("src/wire.rs").lines() {
-        if let Some(function) = line.strip_prefix("pub fn ").or(line.strip_prefix("fn ")) {
-            let name = function
-                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-                .next()
-                .unwrap();
-            object = match name {
-                "request" => "Function".to_string(),
-                _ => format!("{}{} member", name[..1].to_uppercase(), &name[1..]),
-            };
-        }
-        for member in words_before(line, "\" =>") {
-            reader.entry(object.clone()).or_default().insert(member);
-        }
-    }
-    let mut documented = BTreeMap::<String, BTreeSet<String>>::new();
-    let mut heading = String::new();
-    for line in read("FORMAT.md").lines() {
-        if let Some(cell) = line
-            .strip_prefix("| ")
-            .and_then(|row| row.split(" |").next())
-        {
-            if cell == "Function" || cell.ends_with(" member") && !cell.contains('`') {
-                heading = cell.to_string();
-            } else if let Some(name) = cell
-                .strip_prefix('`')
-                .and_then(|name| name.strip_suffix('`'))
-            {
-                documented
-                    .entry(heading.clone())
-                    .or_default()
-                    .insert(name.to_string());
-            }
-        }
-    }
-    assert_eq!(
-        documented, reader,
-        "FORMAT.md documents the left, src/wire.rs reads the right"
-    );
+fn examples_use_every_member_the_reader_accepts() {
     let used = examples()
         .iter()
         .flat_map(|request| words_before(&read(request), "\":"))
         .collect::<BTreeSet<_>>();
-    for name in reader.values().flatten() {
-        assert!(used.contains(name), "no example uses {name:?}");
+    for name in read("src/wire.rs")
+        .lines()
+        .flat_map(|line| words_before(line, "\" =>"))
+    {
+        assert!(used.contains(&name), "no example uses {name:?}");
     }
 }
