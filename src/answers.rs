@@ -177,6 +177,156 @@ fn chains_of_definitions_generate_at_any_length() {
 }
 
 #[test]
+fn schemas_that_double_generate_or_are_refused_by_size() {
+    const STEPS: usize = 40;
+    const REFUSAL: &str = "generated files take more than 134217720 bytes";
+    let name = |step: usize| format!("{}{step}", "n".repeat(500));
+    let reference = |section: &str, step| format!(r##"{{"$ref": "#/{section}/{}"}}"##, name(step));
+    let chain = |section: &str, first: &str, next: &str| {
+        let steps = (0..STEPS).map(|step| {
+            let body = match step {
+                0 => first.to_string(),
+                _ => next.replace("BEFORE", &reference(section, step - 1)),
+            };
+            let body = body.replace("OWN", &reference(section, step));
+            format!(r#""{}": {body}"#, name(step))
+        });
+        format!(
+            r#""{section}": {{{}}}"#,
+            steps.collect::<Vec<_>>().join(", ")
+        )
+    };
+    let schema = |section: &str, members: &str, first: &str, next: &str| {
+        let members = members.replace("LAST", &reference(section, STEPS - 1));
+        let chain = chain(section, first, next);
+        format!(r#"{{"type": "object", {members}, {chain}}}"#)
+    };
+    let literal = |letter: &str| format!(r#"{{"const": "{}"}}"#, letter.repeat(20000));
+    let (first, unlike) = (literal("a"), literal("b"));
+    let alternatives = r#""anyOf": [LAST]"#;
+    let property = r#""properties": {"p": LAST}"#;
+    let union = r#"{"anyOf": [BEFORE, BEFORE]}"#;
+    let tuple = r#"{"type": "array", "prefixItems": [BEFORE, BEFORE]}"#;
+    let own = r#"{"type": "object", "properties": {"own": OWN}}"#;
+    let either = format!(r#"{{"anyOf": [BEFORE, BEFORE, {own}]}}"#);
+    let object = |members: &str| format!(r#"{{"type": "object", "properties": {{{members}}}}}"#);
+    let last = object(&format!(r#""k": {first}"#));
+    let merge = object(r#""a": {"allOf": [BEFORE]}, "b": {"allOf": [BEFORE]}"#);
+    let compared = |other: &str| {
+        let field = |section| object(&format!(r#""k": {}"#, reference(section, STEPS - 1)));
+        format!(
+            r#"{{"type": "object", "properties": {{"p": {{"allOf": [{}, {}]}}}}, {}, {}}}"#,
+            field("x"),
+            field("y"),
+            chain("x", &first, tuple),
+            chain("y", other, tuple)
+        )
+    };
+    let fields: Vec<String> = (0..2000).map(|i| format!(r#""f{i}": {{}}"#)).collect();
+    let quiet = format!(
+        r#"{{"anyOf": [{{"allOf": [{}, {{"type": "string"}}]}}, {{"const": {}.5}}]}}"#,
+        object(&fields.join(", ")),
+        "1".repeat(100_000)
+    );
+    let list = r#"{"type": "array", "items": BEFORE}"#;
+    let lists = format!(r#"{{"anyOf": [{list}, {list}]}}"#);
+    let long = format!(r#""properties": {{"{}": LAST}}"#, "p".repeat(500_000));
+    for (shape, schema, node, python) in [
+        (
+            "named unions",
+            schema("$defs", alternatives, &first, union),
+            true,
+            false,
+        ),
+        (
+            "recursive unions",
+            schema("$defs", alternatives, own, &either),
+            true,
+            false,
+        ),
+        (
+            "unnamed unions",
+            schema("x", property, &first, union),
+            false,
+            false,
+        ),
+        (
+            "unnamed tuples",
+            schema("x", property, &first, tuple),
+            false,
+            true,
+        ),
+        (
+            "merged fields",
+            schema("$defs", property, &last, &merge),
+            true,
+            false,
+        ),
+        ("equal fields", compared(&first), false, true),
+        ("unequal fields", compared(&unlike), false, true),
+        (
+            "quiet unions",
+            schema("x", property, &quiet, union),
+            false,
+            false,
+        ),
+        (
+            "long names",
+            schema("x", &long, r#"{"type": "string"}"#, &lists),
+            false,
+            false,
+        ),
+    ] {
+        for (target, generates) in [("node", node), ("python", python), ("go", true)] {
+            let refusal = run(&input(target, &schema)).err();
+            let expected = (!generates).then(|| REFUSAL.to_string());
+            assert_eq!(refusal, expected, "{shape} {target}");
+        }
+    }
+    let inputs = [r#"{"type": "object"}"#; 100_000].join(", ");
+    let repeated = generate(&format!(
+        r#", "target": "python", "contracts": {{"x": {{"tools": [{{"name": "t", "inputSchema": {{"type": "object", "anyOf": [{inputs}]}}, "outputSchema": {{"type": "object", "additionalProperties": {first}}}}}]}}}}"#
+    ));
+    assert_eq!(run(&repeated), Err(REFUSAL.to_string()));
+}
+
+#[test]
+fn text_that_reaches_no_file_takes_no_room() {
+    let aliases: Vec<String> = (0..8000)
+        .map(|i| format!(r##""D{i}": {{"$ref": "#/x/big"}}"##))
+        .collect();
+    let schema = format!(
+        r#"{{"type": "object", "$defs": {{{}}}, "x": {{"big": {{"const": "{}"}}}}}}"#,
+        aliases.join(", "),
+        "a".repeat(20000)
+    );
+    for (binding, tool, generates) in [("x", "t", false), ("my-app", "t", true), ("x", "_t", true)]
+    {
+        let request = generate(&format!(
+            r#", "target": "python", "contracts": {{"{binding}": {{"tools": [{{"name": "{tool}", "inputSchema": {schema}}}]}}}}"#
+        ));
+        assert_eq!(run(&request).is_ok(), generates, "{binding} {tool}");
+    }
+}
+
+#[test]
+fn generate_answers_up_to_134217720_bytes() {
+    let length = |escaped: usize, plain: usize| {
+        let members = format!(
+            r#", "target": "python", "identity": {{"name": "{}", "version": "1"}}, "app": "{}""#,
+            "<".repeat(escaped),
+            "a".repeat(plain)
+        );
+        run(&generate(&members)).ok().map(|answer| answer.len())
+    };
+    let shortest = length(1, 1).unwrap();
+    let (room, each) = (134_217_720 - shortest, length(2, 1).unwrap() - shortest);
+    let (escaped, plain) = (1 + room / each, 1 + room % each);
+    assert_eq!(length(escaped, plain), Some(134_217_720));
+    assert_eq!(length(escaped, plain + 1), None);
+}
+
+#[test]
 fn types_are_declared_in_the_order_the_schema_reaches_them() {
     let d4 = titled(
         "D4",
@@ -191,16 +341,42 @@ fn types_are_declared_in_the_order_the_schema_reaches_them() {
         let object = |k: &str| format!(r#"{{"type": "object", "properties": {{"k": {k}}}}}"#);
         format!(r#""p": {}, "q": {}"#, object(p), object(q))
     };
+    let nested = format!(
+        r#""a": {}, "m": {}, "z": {}"#,
+        titled("D3", &format!(r#""k": {}"#, arrays(1, &leaf("D2")))),
+        leaf("D1"),
+        arrays(1, &leaf("D2"))
+    );
+    let pointer = |name: &str| format!(r##"{{"$ref": "#/properties/z/x/{name}"}}"##);
+    let shared = format!(
+        r#""k": {{"type": "array", "prefixItems": [{}, {}]}}"#,
+        pointer("B"),
+        leaf("D2")
+    );
+    let own = |name: &str, rest: &str| {
+        let properties = format!(r#"{shared}, "own": {}{rest}"#, pointer(name));
+        format!(r#""{name}": {}"#, titled(name, &properties))
+    };
+    let cycles = format!(
+        r#""p": {}, "z": {{"x": {{{}, {}}}}}"#,
+        pointer("A"),
+        own("A", ""),
+        own("B", &format!(r#", "z": {}"#, leaf("D1")))
+    );
     let numbers = |min: usize| {
         format!(r#"{{"type": "array", "prefixItems": [{{"type": "number"}}], "minItems": {min}}}"#)
     };
+    let once = arrays(1, r#"{"type": "object", "properties": {"k": {}}}"#);
     for (properties, declared) in [
         (
             format!(r#""a": {d4}, "z": {}"#, leaf("D1")),
             vec!["D4", "D3", "D2", "D1", "D0"],
         ),
         (tuple, vec!["D2", "D1", "D0"]),
+        (nested, vec!["D3", "D2", "D1", "D0"]),
+        (cycles, vec!["A", "B", "D2", "D1", "D0"]),
         (pair("{}", "{}"), vec!["K", "D0"]),
+        (format!(r#""p": {once}, "q": {once}"#), vec!["K", "D0"]),
         (pair(r#"{"const": 1}"#, r#"{"const": 2}"#), vec!["D0"]),
         (pair(&numbers(0), &numbers(1)), vec!["D0"]),
     ] {
@@ -240,6 +416,36 @@ fn python_takes_an_inputs_alternatives_in_the_order_the_schema_lists_them() {
         .collect();
     let takes = |name: &str| format!("_typing.Unpack[XInput{name}]) -> ToolCall: ...");
     assert_eq!(arguments, ["C", "B", "A"].map(takes));
+}
+
+#[test]
+fn python_types_a_field_by_its_schema() {
+    let both =
+        r##"{"allOf": [{"$ref": "#/$defs/C"}, {"type": "object", "properties": {"z": {}}}]}"##;
+    let property = |name: &str, schema: &str| {
+        format!(r#"{{"type": "object", "properties": {{"{name}": {schema}}}}}"#)
+    };
+    for (schema, field, python) in [
+        (r#"{"const": 10}"#, "p", "_typing.Literal[10]"),
+        (r#"{"const": -0}"#, "p", "_builtins.float"),
+        (r#"{"const": 1.0}"#, "p", "_builtins.float"),
+        (r#"{"const": 1e1}"#, "p", "_builtins.float"),
+        (r#"{"const": 1E1}"#, "p", "_builtins.float"),
+        (both, "p", "XTInputP"),
+        (
+            &format!(r#"{{"allOf": [{}]}}"#, property("r", both)),
+            "r",
+            "_builtins.object",
+        ),
+    ] {
+        let schema = format!(
+            r##"{{"type": "object", "properties": {{"o": {both}, "p": {schema}}}, "$defs": {{"C": {}}}}}"##,
+            property("own", r##"{"$ref": "#/$defs/C"}"##)
+        );
+        let text = &files(&input("python", &schema))["__init__.py"];
+        let typed = format!(r#""{field}": _typing.NotRequired[{python}]"#);
+        assert!(text.contains(&typed), "{schema}\n{text}");
+    }
 }
 
 #[test]

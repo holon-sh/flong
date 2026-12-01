@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
-use std::fmt::Write;
+use std::fmt::{self, Write};
 
 use crate::json::quoted;
 use crate::names::Allocator;
-use crate::schema::{Literal, LiteralKind};
+use crate::schema::LiteralKind;
 use crate::share::{Catalog, Declarations, Field, Rest, Scope, Type};
+use crate::text::Text;
 
 pub const MODULE: &str = "index.mjs";
 pub const DECLARATIONS: &str = "index.d.mts";
@@ -25,7 +26,7 @@ pub enum Runtime<'r> {
     },
 }
 
-fn write_type(out: &mut String, value: &Type, scope: &Scope) {
+fn write_type(out: &mut Text, value: &Type, scope: &Scope) -> fmt::Result {
     match value {
         Type::Declared(id) => out.push_str(scope.name(*id)),
         Type::Unknown => out.push_str("unknown"),
@@ -35,109 +36,108 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
         Type::Boolean => out.push_str("boolean"),
         Type::File => out.push_str("Blob"),
         Type::Null => out.push_str("null"),
-        Type::Literal(Literal {
-            kind: LiteralKind::Composite,
-            ..
-        }) => out.push_str("unknown"),
-        Type::Literal(literal) => out.push_str(&literal.json),
+        Type::Literal { literal, .. } if literal.kind == LiteralKind::Composite => {
+            out.push_str("unknown")
+        }
+        Type::Literal { literal, .. } => out.push_str(&literal.json),
         Type::Array(item) => {
-            out.push_str("Array<");
-            write_type(out, item, scope);
-            out.push('>');
+            out.push_str("Array<")?;
+            write_type(out, item, scope)?;
+            out.push('>')
         }
         Type::Union(items) if items.is_empty() => out.push_str("never"),
         Type::Union(items) => write_list(out, items, " | ", scope),
         Type::Intersection(items) if items.is_empty() => out.push_str("unknown"),
         Type::Intersection(items) => write_list(out, items, " & ", scope),
         Type::Tuple { prefix, min, rest } => {
-            out.push('[');
+            out.push('[')?;
             for (i, item) in prefix.iter().enumerate() {
                 if i > 0 {
-                    out.push_str(", ");
+                    out.push_str(", ")?;
                 }
-                write_type(out, item, scope);
+                write_type(out, item, scope)?;
                 if i as i64 >= *min {
-                    out.push('?');
+                    out.push('?')?;
                 }
             }
             let separator = if prefix.is_empty() { "..." } else { ", ..." };
             match rest {
                 Rest::Closed => {}
                 Rest::Implicit => {
-                    out.push_str(separator);
-                    out.push_str("unknown[]");
+                    out.push_str(separator)?;
+                    out.push_str("unknown[]")?;
                 }
                 Rest::Open {
                     value,
                     recursive: true,
                 } => {
-                    out.push_str(separator);
-                    write_type(out, value, scope);
-                    out.push_str("[]");
+                    out.push_str(separator)?;
+                    write_type(out, value, scope)?;
+                    out.push_str("[]")?;
                 }
                 Rest::Open {
                     value,
                     recursive: false,
                 } => {
-                    out.push_str(separator);
-                    out.push_str("Array<");
-                    write_type(out, value, scope);
-                    out.push('>');
+                    out.push_str(separator)?;
+                    out.push_str("Array<")?;
+                    write_type(out, value, scope)?;
+                    out.push('>')?;
                 }
             }
-            out.push(']');
+            out.push(']')
         }
         Type::Object { fields, rest } => {
-            out.push_str("{ ");
+            out.push_str("{ ")?;
             for (i, field) in fields.iter().enumerate() {
                 if i > 0 {
-                    out.push(' ');
+                    out.push(' ')?;
                 }
-                out.push_str(&quoted(&field.name));
+                out.push_str(&quoted(&field.name))?;
                 if !field.required {
-                    out.push('?');
+                    out.push('?')?;
                 }
-                out.push_str(": ");
-                write_type(out, &field.value, scope);
-                out.push(';');
+                out.push_str(": ")?;
+                write_type(out, &field.value, scope)?;
+                out.push(';')?;
             }
             if !matches!(rest, Rest::Closed) {
                 if !fields.is_empty() {
-                    out.push(' ');
+                    out.push(' ')?;
                 }
-                out.push_str("[key: string]: ");
+                out.push_str("[key: string]: ")?;
                 match rest {
-                    Rest::Open { value, .. } if fields.is_empty() => write_type(out, value, scope),
-                    Rest::Open { .. } | Rest::Implicit | Rest::Closed => out.push_str("unknown"),
+                    Rest::Open { value, .. } if fields.is_empty() => write_type(out, value, scope)?,
+                    Rest::Open { .. } | Rest::Implicit | Rest::Closed => out.push_str("unknown")?,
                 }
-                out.push(';');
+                out.push(';')?;
             }
-            out.push_str(" }");
+            out.push_str(" }")
         }
     }
 }
 
-fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) {
-    out.push('(');
+fn write_list(out: &mut Text, items: &[Type], separator: &str, scope: &Scope) -> fmt::Result {
+    out.push('(')?;
     for (i, item) in items.iter().enumerate() {
         if i > 0 {
-            out.push_str(separator);
+            out.push_str(separator)?;
         }
-        write_type(out, item, scope);
+        write_type(out, item, scope)?;
     }
-    out.push(')');
+    out.push(')')
 }
 
 fn interfaces<'c>(
     catalogs: impl IntoIterator<Item = (&'c String, &'c Catalog)>,
     scope: &mut Scope,
     names: [&str; 4],
-) -> String {
-    let mut out = String::new();
-    let mut exports = names.map(|name| format!("export interface {name} {{\n"));
+) -> Result<String, fmt::Error> {
+    let mut out = scope.room.text();
+    let mut exports = names.map(|name| (!name.is_empty()).then(|| scope.room.text()));
     for (binding, tools) in catalogs {
-        for export in &mut exports {
-            let _ = writeln!(export, "  {}: {{", quoted(binding));
+        for export in exports.iter_mut().flatten() {
+            writeln!(export, "  {}: {{", quoted(binding))?;
         }
         scope.name_declarations(binding, tools);
         for (name, tool) in tools {
@@ -146,9 +146,9 @@ fn interfaces<'c>(
                     continue;
                 }
                 for &id in &shape.declared {
-                    let _ = write!(out, "export type {} = ", scope.name(id));
-                    write_type(&mut out, &scope.declarations[id].value, scope);
-                    out.push_str(";\n");
+                    write!(out, "export type {} = ", scope.name(id))?;
+                    write_type(&mut out, &scope.declarations[id].value, scope)?;
+                    out.push_str(";\n")?;
                 }
                 let named = shape.named.iter().map(|(name, value)| Field {
                     name: name.clone(),
@@ -157,24 +157,26 @@ fn interfaces<'c>(
                 });
                 let definitions = Type::object(named.collect(), Rest::Closed);
                 for (i, value) in [&shape.value, &definitions].into_iter().enumerate() {
-                    let export = &mut exports[index + 2 * i];
-                    let _ = write!(export, "    {}: ", quoted(name));
-                    write_type(export, value, scope);
-                    export.push_str(";\n");
+                    let Some(export) = &mut exports[index + 2 * i] else {
+                        continue;
+                    };
+                    write!(export, "    {}: ", quoted(name))?;
+                    write_type(export, value, scope)?;
+                    export.push_str(";\n")?;
                 }
             }
         }
-        for export in &mut exports {
-            export.push_str("  };\n");
+        for export in exports.iter_mut().flatten() {
+            export.push_str("  };\n")?;
         }
     }
-    for (export, name) in exports.iter().zip(names) {
-        if !name.is_empty() {
-            out.push_str(export);
-            out.push_str("}\n");
+    let mut out = out.keep();
+    for (export, name) in exports.into_iter().zip(names) {
+        if let Some(export) = export {
+            let _ = writeln!(out, "export interface {name} {{\n{}}}", export.keep());
         }
     }
-    out
+    Ok(out)
 }
 
 pub fn package(
@@ -185,22 +187,22 @@ pub fn package(
     caller: &str,
     contracts: &str,
     declarations: &Declarations,
-) -> Vec<(&'static str, String)> {
+) -> Result<Vec<(&'static str, String)>, fmt::Error> {
     let mut scope = Scope::new(declarations, Allocator::default());
     let mut tools = interfaces(
         tools,
         &mut scope,
         ["Inputs", "Outputs", "InputTypes", "OutputTypes"],
-    );
+    )?;
     if let Runtime::Node {
         own: Some((alias, own)),
     } = &runtime
     {
-        tools += &interfaces([(*alias, *own)], &mut scope, ["OwnInputs", "", "", ""]);
+        tools += &interfaces([(*alias, *own)], &mut scope, ["OwnInputs", "", "", ""])?;
     }
-    let resources = interfaces(resources, &mut scope, ["", "Resources", "", ""]);
+    let resources = interfaces(resources, &mut scope, ["", "Resources", "", ""])?;
     let events =
-        interfaces(events, &mut scope, ["EventArguments", "EventData", "", ""]) + EVENT_TYPES;
+        interfaces(events, &mut scope, ["EventArguments", "EventData", "", ""])? + EVENT_TYPES;
     let path = quoted(match runtime {
         Runtime::Node { .. } => "holon-sh/runtime",
         Runtime::Browser { .. } => "holon-ui/runtime",
@@ -249,7 +251,7 @@ pub fn package(
     let header = format!(
         "import type {{ {types} }} from {path};\nexport {{ ToolCallError }} from {path};\n{tools}{resources}{events}\n{apps};\n"
     );
-    vec![
+    Ok(vec![
         (
             MODULE,
             format!(
@@ -257,5 +259,5 @@ pub fn package(
             ),
         ),
         (DECLARATIONS, header + &declared + BINDING_TYPES),
-    ]
+    ])
 }

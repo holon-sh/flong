@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 use std::collections::hash_map;
 use std::ops::Index;
+use std::rc::Rc;
 
 use crate::contract::{Entry, Refusal};
 use crate::golang::go_struct;
 use crate::names::{Allocator, Map, type_identifier};
 use crate::schema::{self, Cyclic, Kind, Literal, Parsed, ParsedShape, parse_shape};
+use crate::text::Room;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Type {
@@ -16,31 +18,36 @@ pub enum Type {
     Number,
     Boolean,
     Null,
-    Literal(Literal),
-    Array(Box<Type>),
+    Literal {
+        literal: Literal,
+        integer: bool,
+    },
+    Array(Rc<Type>),
     Tuple {
-        prefix: Vec<Type>,
+        prefix: Rc<Vec<Type>>,
         min: i64,
         rest: Rest,
     },
     Object {
-        fields: Vec<Field>,
+        fields: Rc<Vec<Field>>,
         rest: Rest,
     },
-    Union(Vec<Type>),
-    Intersection(Vec<Type>),
+    Union(Rc<Vec<Type>>),
+    Intersection(Rc<Vec<Type>>),
     Declared(DeclarationId),
     File,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+impl Eq for Type {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Rest {
     Implicit,
     Closed,
-    Open { value: Box<Type>, recursive: bool },
+    Open { value: Rc<Type>, recursive: bool },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
     pub name: String,
     pub value: Type,
@@ -53,7 +60,10 @@ impl Type {
             Rest::Implicit if !fields.is_empty() => Rest::Closed,
             rest => rest,
         };
-        Type::Object { fields, rest }
+        Type::Object {
+            fields: Rc::new(fields),
+            rest,
+        }
     }
 }
 
@@ -102,6 +112,10 @@ pub enum Declares {
 fn candidate(value: &Parsed) -> bool {
     !value.definition.is_empty()
         || matches!(value.kind(), Kind::Object { fields, .. } if !fields.is_empty())
+}
+
+fn leaf(value: &Parsed) -> bool {
+    matches!(value.kind().members(), ([], [], None))
 }
 
 impl Declares {
@@ -175,13 +189,28 @@ impl SharedType<'_> {
     }
 }
 
+struct Inline {
+    value: Type,
+    references: Vec<Reference>,
+}
+
+#[derive(Clone, Copy)]
+enum Reference {
+    Shared(usize),
+    Inline(usize),
+    Built(usize),
+}
+
 struct Sharing<'s> {
     cyclic: &'s [Cyclic],
     declares: Declares,
     current: usize,
     types: Map<Vec<u8>, usize>,
     shared: Vec<SharedType<'s>>,
-    references: Vec<usize>,
+    recounted: Map<Vec<u8>, usize>,
+    inlined: Map<Vec<u8>, usize>,
+    inline: Vec<Inline>,
+    references: Vec<Reference>,
     declarations: &'s mut Declarations,
     declared: Vec<Vec<DeclarationId>>,
 }
@@ -198,6 +227,9 @@ fn share(
         current: 0,
         types: Map::default(),
         shared: Vec::new(),
+        recounted: Map::default(),
+        inlined: Map::default(),
+        inline: Vec::new(),
         references: Vec::new(),
         declarations,
         declared: vec![Vec::new(); shapes.len()],
@@ -245,9 +277,12 @@ impl<'s> Sharing<'s> {
                 Kind::Declared(id) => (&cyclic[id.0].value, &cyclic[id.0].definition, true),
                 _ => (value, &value.definition, false),
             };
-            if (recursive || candidate(value))
-                && !self.mention(value.key(), source, definition, recursive, named)
-            {
+            let expands = if recursive || candidate(value) {
+                self.mention(value.key(), source, definition, recursive, named)
+            } else {
+                leaf(value) || self.recount(value.key())
+            };
+            if !expands {
                 continue;
             }
             let (items, fields, rest) = source.kind().members();
@@ -257,6 +292,12 @@ impl<'s> Sharing<'s> {
                 pending.push((value, false));
             }
         }
+    }
+
+    fn recount(&mut self, key: Vec<u8>) -> bool {
+        let visits = self.recounted.entry(key).or_default();
+        *visits += 1;
+        *visits <= 2
     }
 
     fn mention(
@@ -316,7 +357,26 @@ impl<'s> Sharing<'s> {
                 return self.reference(shared);
             }
         }
-        self.rewrite_within(value)
+        if leaf(value) {
+            return self.rewrite_within(value);
+        }
+        let key = value.key();
+        let inline = match self.inlined.get(&key) {
+            Some(&inline) => inline,
+            None => {
+                let waiting = self.references.len();
+                let value = self.rewrite_within(value);
+                let references = self.references.split_off(waiting);
+                self.inline.push(Inline { value, references });
+                self.inlined.insert(key, self.inline.len() - 1);
+                self.inline.len() - 1
+            }
+        };
+        let Inline { value, references } = &self.inline[inline];
+        if !references.is_empty() {
+            self.references.push(Reference::Inline(inline));
+        }
+        value.clone()
     }
 
     fn rewrite_rest(&mut self, rest: &schema::Rest) -> Rest {
@@ -324,10 +384,14 @@ impl<'s> Sharing<'s> {
             schema::Rest::Implicit => Rest::Implicit,
             schema::Rest::Closed => Rest::Closed,
             schema::Rest::Open(value) => Rest::Open {
-                value: Box::new(self.rewrite(value)),
+                value: Rc::new(self.rewrite(value)),
                 recursive: value.recursive(),
             },
         }
+    }
+
+    fn rewrite_all(&mut self, items: &[Parsed]) -> Rc<Vec<Type>> {
+        Rc::new(items.iter().map(|item| self.rewrite(item)).collect())
     }
 
     fn rewrite_within(&mut self, value: &Parsed) -> Type {
@@ -340,30 +404,32 @@ impl<'s> Sharing<'s> {
             Kind::Boolean => Type::Boolean,
             Kind::Null => Type::Null,
             Kind::File => Type::File,
-            Kind::Literal(literal) => Type::Literal(literal.clone()),
-            Kind::Array(item) => Type::Array(Box::new(self.rewrite(item))),
+            Kind::Literal(literal) => Type::Literal {
+                literal: literal.clone(),
+                integer: literal.json != "-0" && !literal.json.contains(['.', 'e', 'E']),
+            },
+            Kind::Array(item) => Type::Array(Rc::new(self.rewrite(item))),
             Kind::Tuple { prefix, min, rest } => Type::Tuple {
-                prefix: prefix.iter().map(|item| self.rewrite(item)).collect(),
+                prefix: self.rewrite_all(prefix),
                 min: *min,
                 rest: self.rewrite_rest(rest),
             },
-            Kind::Object { fields, rest } => Type::Object {
-                fields: fields
+            Kind::Object { fields, rest } => {
+                let fields = fields
                     .iter()
                     .map(|field| Field {
                         name: field.name.clone(),
                         value: self.rewrite(&field.value),
                         required: field.required,
                     })
-                    .collect(),
-                rest: self.rewrite_rest(rest),
-            },
-            Kind::Union(items) => {
-                Type::Union(items.iter().map(|item| self.rewrite(item)).collect())
+                    .collect();
+                Type::Object {
+                    fields: Rc::new(fields),
+                    rest: self.rewrite_rest(rest),
+                }
             }
-            Kind::Intersection(items) => {
-                Type::Intersection(items.iter().map(|item| self.rewrite(item)).collect())
-            }
+            Kind::Union(items) => Type::Union(self.rewrite_all(items)),
+            Kind::Intersection(items) => Type::Intersection(self.rewrite_all(items)),
             Kind::Declared(_) => self.rewrite(value),
         }
     }
@@ -377,20 +443,30 @@ impl<'s> Sharing<'s> {
     }
 
     fn reference(&mut self, shared: usize) -> Type {
-        self.references.push(shared);
+        self.references.push(Reference::Shared(shared));
         Type::Declared(self.shared[shared].declaration)
     }
 
     fn build(&mut self) {
         self.references.reverse();
-        while let Some(shared) = self.references.pop() {
-            self.attach(shared);
-            let shared = &mut self.shared[shared];
-            if !std::mem::replace(&mut shared.built, true) {
-                let (declaration, source) = (shared.declaration, shared.source);
-                let waiting = self.references.len();
-                self.declarations.0[declaration.0].value = self.rewrite_within(source);
-                self.references[waiting..].reverse();
+        while let Some(reference) = self.references.pop() {
+            match reference {
+                Reference::Shared(shared) => {
+                    self.attach(shared);
+                    let shared = &mut self.shared[shared];
+                    if !std::mem::replace(&mut shared.built, true) {
+                        let (declaration, source) = (shared.declaration, shared.source);
+                        let waiting = self.references.len();
+                        self.declarations.0[declaration.0].value = self.rewrite_within(source);
+                        self.references[waiting..].reverse();
+                    }
+                }
+                Reference::Inline(inline) => {
+                    self.references.push(Reference::Built(inline));
+                    let references = self.inline[inline].references.iter().rev();
+                    self.references.extend(references);
+                }
+                Reference::Built(inline) => self.inline[inline].references.clear(),
             }
         }
     }
@@ -418,6 +494,7 @@ fn structural_label(value: &Parsed, cyclic: &[Cyclic]) -> String {
 pub struct Scope<'d> {
     pub declarations: &'d Declarations,
     pub names: Allocator,
+    pub room: Room,
     declared: Vec<String>,
 }
 
@@ -426,6 +503,7 @@ impl<'d> Scope<'d> {
         Scope {
             declarations,
             names,
+            room: Room::new(),
             declared: vec![String::new(); declarations.0.len()],
         }
     }

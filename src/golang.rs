@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::fmt::Write;
+use std::fmt::{self, Write};
 
 use crate::contract::{Contract, Schema};
 use crate::json::{encode, quoted};
@@ -7,6 +7,7 @@ use crate::names::{Allocator, type_identifier};
 use crate::quote::quote;
 use crate::schema::LiteralKind;
 use crate::share::{Catalog, Declarations, Field, Rest, Scope, Type};
+use crate::text::Text;
 
 const RAW_MESSAGE: &str = "json.RawMessage";
 
@@ -48,7 +49,7 @@ fn type_name<'s>(value: &Type, scope: &'s Scope) -> &'s str {
         Type::String => "string",
         Type::Integer | Type::Number => "json.Number",
         Type::Boolean => "bool",
-        Type::Literal(literal) => match literal.kind {
+        Type::Literal { literal, .. } => match literal.kind {
             LiteralKind::String => "string",
             LiteralKind::Number => "json.Number",
             LiteralKind::Bool(_) => "bool",
@@ -78,12 +79,12 @@ fn raw_json(value: &Type, scope: &Scope) -> bool {
     !composite(value) && type_name(value, scope) == RAW_MESSAGE
 }
 
-fn write_type(out: &mut String, value: &Type, scope: &Scope) {
+fn write_type(out: &mut Text, value: &Type, scope: &Scope) -> fmt::Result {
     let value = unwrap(value);
     match value {
         Type::Array(item) => {
-            out.push_str("[]");
-            write_type(out, item, scope);
+            out.push_str("[]")?;
+            write_type(out, item, scope)
         }
         Type::Object { fields, rest }
             if go_struct(
@@ -94,7 +95,7 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
             write_struct(out, fields, scope)
         }
         Type::Object { fields, rest } => {
-            out.push_str("map[string]");
+            out.push_str("map[string]")?;
             match rest {
                 Rest::Open { value, .. } if fields.is_empty() => write_type(out, value, scope),
                 Rest::Open { .. } | Rest::Implicit | Rest::Closed => out.push_str(RAW_MESSAGE),
@@ -107,7 +108,7 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
         | Type::Number
         | Type::Boolean
         | Type::Null
-        | Type::Literal(_)
+        | Type::Literal { .. }
         | Type::Tuple { .. }
         | Type::Union(_)
         | Type::Intersection(_)
@@ -116,39 +117,45 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
     }
 }
 
-fn write_struct(out: &mut String, fields: &[Field], scope: &Scope) {
+fn write_struct(out: &mut Text, fields: &[Field], scope: &Scope) -> fmt::Result {
     let mut names = Allocator::default();
-    out.push_str("struct {\n");
+    out.push_str("struct {\n")?;
     for field in fields {
         let mut tag = field.name.clone();
         if !field.required {
             tag.push_str(",omitempty");
         }
-        out.push('\t');
-        out.push_str(&names.unique(&type_identifier(&field.name)));
-        out.push(' ');
+        out.push('\t')?;
+        out.push_str(&names.unique(&type_identifier(&field.name)))?;
+        out.push(' ')?;
         let pointer = !field.required
             || matches!(field.value, Type::Declared(id) if scope.declarations[id].cyclic);
         if pointer && !raw_json(&field.value, scope) {
-            out.push('*');
+            out.push('*')?;
         }
-        write_type(out, &field.value, scope);
-        out.push(' ');
-        out.push_str(&quoted(&format!("json:{}", quoted(&tag))));
-        out.push('\n');
+        write_type(out, &field.value, scope)?;
+        out.push(' ')?;
+        out.push_str(&quoted(&format!("json:{}", quoted(&tag))))?;
+        out.push('\n')?;
     }
-    out.push('}');
+    out.push('}')
 }
 
-fn write_declaration(out: &mut String, name: &str, value: &Type, defined: bool, scope: &Scope) {
-    out.push_str("type ");
-    out.push_str(name);
-    out.push(' ');
+fn write_declaration(
+    out: &mut Text,
+    name: &str,
+    value: &Type,
+    defined: bool,
+    scope: &Scope,
+) -> fmt::Result {
+    out.push_str("type ")?;
+    out.push_str(name)?;
+    out.push(' ')?;
     if !defined {
-        out.push_str("= ");
+        out.push_str("= ")?;
     }
-    write_type(out, value, scope);
-    out.push_str("\n\n");
+    write_type(out, value, scope)?;
+    out.push_str("\n\n")
 }
 
 fn schema_literal(schema: &Schema) -> String {
@@ -159,9 +166,9 @@ pub fn package(
     catalogs: &BTreeMap<String, Catalog>,
     contracts: &BTreeMap<String, Contract>,
     declarations: &Declarations,
-) -> Vec<(&'static str, String)> {
+) -> Result<Vec<(&'static str, String)>, fmt::Error> {
     let mut scope = Scope::new(declarations, Allocator::default());
-    let (mut types, mut source) = (String::new(), String::new());
+    let (mut types, mut source) = (scope.room.text(), String::new());
     for (binding, tools) in catalogs {
         let client = scope.names.unique(&type_identifier(binding));
         let mut method_names = Allocator::reserving(&["CallTool", "Prepare"]);
@@ -191,9 +198,9 @@ pub fn package(
                         &declaration.value,
                         declaration.cyclic && composite(&declaration.value),
                         &scope,
-                    );
+                    )?;
                 }
-                write_declaration(&mut types, symbol, &shape.value, false, &scope);
+                write_declaration(&mut types, symbol, &shape.value, false, &scope)?;
             }
             let output = schema
                 .output
@@ -236,11 +243,12 @@ pub fn package(
     } else {
         format!("\nimport (\n{})\n", imports.join("\n"))
     };
+    let mut types = types.keep();
     if types.contains("json.") {
         types = format!("import \"encoding/json\"\n\n{types}");
     }
-    vec![
+    Ok(vec![
         ("types.go", format!("package holon\n\n{types}")),
         ("clients.go", format!("package holon\n{header}{source}")),
-    ]
+    ])
 }

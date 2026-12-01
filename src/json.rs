@@ -368,20 +368,35 @@ fn decode_rune(bytes: &[u8]) -> Option<(char, usize)> {
     text.chars().next().map(|rune| (rune, width))
 }
 
+fn escape(rune: char) -> Option<&'static str> {
+    Some(match rune {
+        '"' => "\\\"",
+        '\\' => "\\\\",
+        '\u{8}' => "\\b",
+        '\u{c}' => "\\f",
+        '\n' => "\\n",
+        '\r' => "\\r",
+        '\t' => "\\t",
+        '<' | '>' | '&' | '\u{2028}' | '\u{2029}' | '\0'..='\u{1f}' => "",
+        _ => return None,
+    })
+}
+
+pub fn quoted_len(text: &str) -> usize {
+    let len = |rune: char| match escape(rune) {
+        None => rune.len_utf8(),
+        Some("") => "\\u0000".len(),
+        Some(escape) => escape.len(),
+    };
+    text.chars().map(len).sum::<usize>() + 2
+}
+
 pub fn write_string(out: &mut String, text: &str) {
     out.push('"');
     let mut start = 0;
     for (at, rune) in text.char_indices() {
-        let escape = match rune {
-            '"' => "\\\"",
-            '\\' => "\\\\",
-            '\u{8}' => "\\b",
-            '\u{c}' => "\\f",
-            '\n' => "\\n",
-            '\r' => "\\r",
-            '\t' => "\\t",
-            '<' | '>' | '&' | '\u{2028}' | '\u{2029}' | '\0'..='\u{1f}' => "",
-            _ => continue,
+        let Some(escape) = escape(rune) else {
+            continue;
         };
         out.push_str(&text[start..at]);
         if escape.is_empty() {

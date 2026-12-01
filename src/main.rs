@@ -14,6 +14,7 @@ mod quote;
 mod schema;
 mod sha256;
 mod share;
+mod text;
 #[cfg(test)]
 mod toolchains;
 mod typescript;

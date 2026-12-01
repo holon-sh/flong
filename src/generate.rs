@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
+use std::fmt;
 
 use crate::contract::{
     Contract, Entry, Refusal, check_identity, decode_contract, refuse, write_contract,
 };
-use crate::json::{write_members, write_string};
+use crate::json::{quoted_len, write_members, write_string};
 use crate::quote::quote;
 use crate::share::{Catalog, Declarations, Declares, entries, parse_catalog};
+use crate::text::ANSWER_LIMIT;
 use crate::typescript::Runtime;
 use crate::{golang, python, typescript, wire};
 
@@ -58,6 +60,12 @@ fn encoded(contracts: BTreeMap<String, Contract>) -> String {
     let mut out = String::new();
     write_members(&mut out, &contracts, write_contract);
     out
+}
+
+fn too_large() -> Refusal {
+    Refusal(format!(
+        "generated files take more than {ANSWER_LIMIT} bytes"
+    ))
 }
 
 pub fn generate(mut request: wire::Generate) -> Result<BTreeMap<String, String>, Refusal> {
@@ -172,8 +180,9 @@ pub fn generate(mut request: wire::Generate) -> Result<BTreeMap<String, String>,
                 &declarations,
             )
         }
-    };
-    Ok(generated
+    }
+    .map_err(|fmt::Error| too_large())?;
+    let files: BTreeMap<String, String> = generated
         .into_iter()
         .map(|(path, text)| {
             let comment = if path.ends_with(".py") { "#" } else { "//" };
@@ -182,5 +191,14 @@ pub fn generate(mut request: wire::Generate) -> Result<BTreeMap<String, String>,
                 format!("{comment} {MARKER} app={}\n{text}", request.app),
             )
         })
-        .collect())
+        .collect();
+    let answer = files
+        .iter()
+        .map(|(path, text)| quoted_len(path) + quoted_len(text) + 2)
+        .sum::<usize>()
+        + 1;
+    if answer > ANSWER_LIMIT {
+        return Err(too_large());
+    }
+    Ok(files)
 }
