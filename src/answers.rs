@@ -78,6 +78,7 @@ fn generate_refuses_requests_that_break_its_rules() {
         ("unresolved-ref", r##", "contracts": {"x": {"tools": [{"name": "t", "inputSchema": {"type": "object", "properties": {"p": {"$ref": "#/nope"}}}}]}}"##.into()),
         ("external-ref-in-cycle", r##", "contracts": {"x": {"tools": [{"name": "t", "inputSchema": {"type": "object", "properties": {"p": {"$ref": "#/$defs/A"}}, "$defs": {"A": {"anyOf": [{"$ref": "/$defs/B"}]}, "B": {"$ref": "#/$defs/A"}}}}]}}"##.into()),
         ("schema-number", r#", "contracts": {"x": {"tools": [{"name": "t", "inputSchema": {"type": "object", "properties": {"p": 5}}}]}}"#.into()),
+        ("schema-too-deep-in-a-type-list", format!(r#", "contracts": {{"x": {{"tools": [{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"p": {}}}}}}}]}}}}"#, arrays(127, r#"{"type": ["string"]}"#))),
         ("schema-too-deep-through-ref", format!(r##", "contracts": {{"x": {{"tools": [{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"direct": {{"$ref": "#/$defs/D"}}, "nested": {}}}, "$defs": {{"D": {}}}}}}}]}}}}"##, arrays(70, r##"{"$ref": "#/$defs/D"}"##), arrays(70, "{}"))),
     ] {
         assert!(run(&generate(&members)).is_err(), "{rule} was accepted");
@@ -365,11 +366,17 @@ fn changes_lists_each_way_the_published_document_breaks_callers() {
 fn schemas_type_to_128_levels_and_compare_at_any_depth() {
     let subschemas = (r#"{"type":"object","properties":{"n":"#, "}}");
     let literals = (r#"{"type":"object","const":["#, "]}");
+    let listed = (
+        r#"{"type":"object","properties":{"n":{"type":["object","null"],"properties":{"n":"#,
+        "}}}}",
+    );
     for ((open, close), depth, typed) in [
         (subschemas, 128, true),
         (subschemas, 129, false),
         (subschemas, 4990, false),
         (literals, 4990, true),
+        (listed, 42, true),
+        (listed, 43, false),
     ] {
         let schema = open.repeat(depth) + r#"{"type":"string"}"# + &close.repeat(depth);
         let tools =
@@ -402,6 +409,30 @@ fn schemas_type_to_128_levels_and_compare_at_any_depth() {
             Ok(r#"["tool nested input changed"]"#.into()),
             "{open} {depth}"
         );
+    }
+}
+
+#[test]
+fn a_type_list_is_the_union_of_the_types_it_names() {
+    let types = |schema: &str| {
+        let schema = format!(r#"{{"type": "object", "properties": {{"p": {schema}}}}}"#);
+        files(&input("node", &schema)).remove("index.d.mts")
+    };
+    for (listed, union) in [
+        (
+            r#"{"type": ["string", "null", "string"]}"#,
+            r#"{"anyOf": [{"type": "string"}, {"type": "null"}]}"#,
+        ),
+        (
+            r#"{"type": ["object", "null", 5], "properties": {"k": {}}}"#,
+            r#"{"anyOf": [{"type": "object", "properties": {"k": {}}}, {"type": "null"}]}"#,
+        ),
+        (
+            r#"{"type": ["null", ["string"]]}"#,
+            r#"{"anyOf": [{"type": "null"}, {}]}"#,
+        ),
+    ] {
+        assert_eq!(types(listed), types(union), "{listed}");
     }
 }
 
