@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use crate::contract::{Refusal, Schema, refuse};
@@ -560,12 +560,9 @@ impl<'a> Parser<'a, '_> {
             return Ok(self.fresh(Kind::Unknown));
         }
         if let Cached::Inline { value, span } = &self.references[id].cached {
-            let peak = depth + span - 1;
-            if peak > DEPTH_LIMIT {
-                return too_deep();
-            }
-            self.deepest = self.deepest.max(peak);
-            return Ok(value.clone());
+            let (value, peak) = (value.clone(), depth + span - 1);
+            self.enter(peak)?;
+            return Ok(value);
         }
         let state = self.references[id].state;
         self.expansions += 1;
@@ -716,27 +713,21 @@ impl<'a> Parser<'a, '_> {
     }
 
     fn parse(&mut self, schema: &Value, depth: usize) -> Result<Parsed, Refusal> {
-        self.parse_as(schema, None, depth)
-    }
-
-    fn parse_as(
-        &mut self,
-        schema: &Value,
-        kind: Option<&Value>,
-        depth: usize,
-    ) -> Result<Parsed, Refusal> {
-        self.deepest = self.deepest.max(depth);
-        if depth > DEPTH_LIMIT {
-            return too_deep();
-        }
+        self.enter(depth)?;
         match schema {
-            Value::Object(object) => {
-                self.object(schema, object, kind.or(object.get("type")), depth)
-            }
+            Value::Object(object) => self.object(object, depth),
             Value::Bool(false) => Ok(self.fresh(Kind::Never)),
             Value::Bool(true) => Ok(self.fresh(Kind::Unknown)),
             _ => refuse!("schema must be an object or boolean"),
         }
+    }
+
+    fn enter(&mut self, depth: usize) -> Result<(), Refusal> {
+        self.deepest = self.deepest.max(depth);
+        if depth > DEPTH_LIMIT {
+            refuse!("schema nests deeper than {DEPTH_LIMIT} levels");
+        }
+        Ok(())
     }
 
     fn parse_all(&mut self, items: &[Value], depth: usize) -> Result<Vec<Parsed>, Refusal> {
@@ -746,13 +737,7 @@ impl<'a> Parser<'a, '_> {
             .collect()
     }
 
-    fn object(
-        &mut self,
-        schema: &Value,
-        object: &Object,
-        kind: Option<&Value>,
-        depth: usize,
-    ) -> Result<Parsed, Refusal> {
+    fn object(&mut self, object: &Object, depth: usize) -> Result<Parsed, Refusal> {
         if self.files && object.contains_key("x-mcp-file") {
             return Ok(self.fresh(Kind::File));
         }
@@ -782,17 +767,28 @@ impl<'a> Parser<'a, '_> {
                 .collect();
             return Ok(self.fresh(Kind::Union(literals)));
         }
-        if let Some(Value::Array(kinds)) = kind {
-            let types = kinds
-                .iter()
-                .map(|kind| self.parse_as(schema, Some(kind), depth + 1))
-                .collect::<Result<_, _>>()?;
-            return Ok(self.fresh(Kind::Union(types)));
-        }
-        let name = match kind {
-            Some(Value::String(name)) => Some(name.as_str()),
-            _ => None,
+        let names = match object.get("type") {
+            Some(Value::Array(names)) => names,
+            name => return self.named(object, type_name(object, name), depth),
         };
+        let mut seen = BTreeSet::new();
+        let mut types = Vec::new();
+        for name in names {
+            let name = type_name(object, Some(name));
+            if seen.insert(name) {
+                self.enter(depth + 1)?;
+                types.push(self.named(object, name, depth + 1)?);
+            }
+        }
+        Ok(self.fresh(Kind::Union(types)))
+    }
+
+    fn named(
+        &mut self,
+        object: &Object,
+        name: Option<&str>,
+        depth: usize,
+    ) -> Result<Parsed, Refusal> {
         Ok(self.fresh(match name {
             Some("string") => Kind::String,
             Some("integer") => Kind::Integer,
@@ -801,7 +797,6 @@ impl<'a> Parser<'a, '_> {
             Some("null") => Kind::Null,
             Some("array") => return self.array(object, depth),
             Some("object") => return self.fields(object, depth),
-            None if object.contains_key("properties") => return self.fields(object, depth),
             _ => Kind::Unknown,
         }))
     }
@@ -870,6 +865,10 @@ impl<'a> Parser<'a, '_> {
     }
 }
 
-fn too_deep() -> Result<Parsed, Refusal> {
-    refuse!("schema nests deeper than {DEPTH_LIMIT} levels")
+fn type_name<'a>(object: &Object, name: Option<&'a Value>) -> Option<&'a str> {
+    match name {
+        Some(Value::String(name)) => Some(name),
+        _ if object.contains_key("properties") => Some("object"),
+        _ => None,
+    }
 }
