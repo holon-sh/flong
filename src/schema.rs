@@ -422,16 +422,30 @@ fn alias(mut schema: &Value) -> bool {
     }
 }
 
-fn int64(text: &str) -> i64 {
-    let digits = text.strip_prefix('-').unwrap_or(text);
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+fn count(text: &str) -> i64 {
+    let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((text, "0"));
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = format!("{whole}{fraction}");
+    let digits = digits.trim_start_matches('0');
+    let shift = match exponent.parse::<i64>() {
+        Ok(exponent) => exponent.saturating_sub(fraction.len() as i64),
+        Err(_) if exponent.starts_with('-') => i64::MIN,
+        Err(_) => i64::MAX,
+    };
+    let kept = (digits.len() as i64).saturating_add(shift);
+    if text.starts_with('-') || digits.is_empty() || kept <= 0 {
         return 0;
     }
-    text.parse().unwrap_or(if text.starts_with('-') {
-        i64::MIN
-    } else {
-        i64::MAX
-    })
+    if kept > 19 {
+        return i64::MAX;
+    }
+    let kept = kept as usize;
+    if digits.bytes().skip(kept).any(|b| b != b'0') {
+        return 0;
+    }
+    format!("{:0<kept$}", &digits[..kept.min(digits.len())])
+        .parse()
+        .unwrap_or(i64::MAX)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -800,7 +814,7 @@ impl<'a> Parser<'a, '_> {
                 depth,
             )?;
             let min = match object.get("minItems") {
-                Some(Value::Number(count)) => int64(count).max(0),
+                Some(Value::Number(text)) => count(text),
                 _ => 0,
             };
             return Ok(self.fresh(Kind::Tuple { prefix, min, rest }));
@@ -855,4 +869,23 @@ impl<'a> Parser<'a, '_> {
 
 fn too_deep() -> Result<Parsed, Refusal> {
     refuse!("schema nests deeper than {DEPTH_LIMIT} levels")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_are_json_integers_however_written() {
+        for (text, want) in [
+            ("2.0", 2),
+            ("20e-1", 2),
+            ("0.2E+1", 2),
+            ("2.5", 0),
+            ("-1", 0),
+            ("1e19", i64::MAX),
+        ] {
+            assert_eq!(count(text), want, "{text}");
+        }
+    }
 }

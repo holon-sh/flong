@@ -77,6 +77,8 @@ type Sink = Inputs["schemas"]["kitchen-sink"];
 export const shortTuple: Sink["tuple"] = ["a"];
 // @ts-expect-error
 export const longTuple: Sink["tuple"] = ["a", 1, 2];
+// @ts-expect-error
+export const noItems: Sink["implicitTuple"] = [];
 export const enumMember: Sink["scalarEnum"] = 1;
 // @ts-expect-error
 export const otherConst: Sink["constString"] = "other";
