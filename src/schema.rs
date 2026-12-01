@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ptr;
 use std::rc::Rc;
 
 use crate::contract::{Refusal, Schema, refuse};
@@ -324,6 +325,19 @@ pub fn parse_shape(
             }
         }
     }
+    let mut pending = vec![root];
+    while let Some(value) = pending.pop() {
+        match value {
+            Value::Object(object) => {
+                if let Some(Value::String(name)) = object.get("$ref") {
+                    let _ = parser.resolve(name);
+                }
+                pending.extend(object.values());
+            }
+            Value::Array(items) => pending.extend(items),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+        }
+    }
     let value = parser.expand(whole, 0)?;
     let mut named = BTreeMap::new();
     for (name, definition) in definitions {
@@ -429,21 +443,6 @@ fn transparent_references(schema: &Value) -> Vec<&str> {
     names
 }
 
-fn alias(mut schema: &Value) -> bool {
-    loop {
-        let Value::Object(object) = schema else {
-            return false;
-        };
-        if let Some(Value::String(_)) = object.get("$ref") {
-            return true;
-        }
-        match combinator(object) {
-            Some((_, [only])) => schema = only,
-            _ => return false,
-        }
-    }
-}
-
 fn count(text: &str) -> i64 {
     let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((text, "0"));
     let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
@@ -493,7 +492,7 @@ struct Recursive {
 
 struct Reference<'a> {
     target: &'a Value,
-    definition: &'a str,
+    definition: String,
     pointer: String,
     state: State,
     stack_index: usize,
@@ -522,11 +521,11 @@ struct Parser<'a, 'c> {
 }
 
 impl<'a> Parser<'a, '_> {
-    fn place(&mut self, target: &'a Value, definition: &'a str, pointer: String) -> usize {
+    fn place(&mut self, target: &'a Value, definition: &str, pointer: String) -> usize {
         *self.located.entry(target).or_insert_with(|| {
             self.references.push(Reference {
                 target,
-                definition,
+                definition: definition.to_string(),
                 pointer,
                 state: State::Unchecked,
                 stack_index: 0,
@@ -543,7 +542,30 @@ impl<'a> Parser<'a, '_> {
         let Some((target, pointer)) = locate(self.root, fragment) else {
             refuse!("unresolved schema reference: {name}");
         };
-        Ok(self.place(target, "", pointer))
+        let id = self.place(target, "", pointer);
+        let found = &mut self.references[id];
+        if found.definition.is_empty() {
+            found.definition.clone_from(&found.pointer);
+        }
+        Ok(id)
+    }
+
+    fn alias(&self, mut schema: &Value) -> bool {
+        loop {
+            let Value::Object(object) = schema else {
+                return false;
+            };
+            if let Some(Value::String(_)) = object.get("$ref") {
+                return true;
+            }
+            match combinator(object) {
+                Some((_, [only])) if self.located.contains_key(&ptr::from_ref(only)) => {
+                    return true;
+                }
+                Some((_, [only])) => schema = only,
+                _ => return false,
+            }
+        }
     }
 
     fn reference(&mut self, name: &str, depth: usize) -> Result<Parsed, Refusal> {
@@ -552,7 +574,7 @@ impl<'a> Parser<'a, '_> {
     }
 
     fn expand(&mut self, id: usize, depth: usize) -> Result<Parsed, Refusal> {
-        let (target, definition) = (self.references[id].target, self.references[id].definition);
+        let target = self.references[id].target;
         if let State::Expanding(index) = self.references[id].state
             && !matches!(self.references[id].cached, Cached::Declared(_))
         {
@@ -598,13 +620,14 @@ impl<'a> Parser<'a, '_> {
         }
         let outer = self.deepest;
         self.deepest = depth;
-        let parsed = self.parse(target, depth);
+        let parsed = self.read(target, depth);
         let peak = self.deepest;
         self.deepest = outer.max(peak);
         self.references[id].state = state;
         let mut value = parsed?;
+        let definition = &self.references[id].definition;
         if state == State::Target && !definition.is_empty() {
-            value.definition = definition.to_string();
+            value.definition = definition.clone();
         }
         if let Cached::Declared(recursive) = self.references[id].cached {
             let definition = std::mem::take(&mut value.definition);
@@ -694,7 +717,7 @@ impl<'a> Parser<'a, '_> {
             names: transparent_references(target),
             next: 0,
             low: usize::MAX,
-            alias: alias(target),
+            alias: self.alias(target),
         }
     }
 
@@ -736,6 +759,13 @@ impl<'a> Parser<'a, '_> {
     }
 
     fn parse(&mut self, schema: &Value, depth: usize) -> Result<Parsed, Refusal> {
+        match self.located.get(&ptr::from_ref(schema)) {
+            Some(&place) => self.expand(place, depth),
+            None => self.read(schema, depth),
+        }
+    }
+
+    fn read(&mut self, schema: &Value, depth: usize) -> Result<Parsed, Refusal> {
         self.enter(depth)?;
         match schema {
             Value::Object(object) => self.object(object, depth),
