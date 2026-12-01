@@ -22,15 +22,14 @@ Tests:
 cargo test
 (cd go && go test ./...)
 (cd node && npm ci && npm test)
-(cd python && uv build --wheel && uv run --project ../tooling --with dist/*.whl pytest tests)
+(cd python && uv build --wheel && uv run --project ../tooling --with dist/*.whl python -m pytest tests)
 ```
 
-The ignored tests run Node, Python and the type checkers against generated clients, and need `tooling/` installed:
+The ignored tests run Node, Python, Go and the type checkers against generated clients, and need `tooling/` installed:
 
 ```bash
 npm ci --prefix tooling
 uv sync --project tooling
-(cd tooling && go mod download)
 cargo test -- --include-ignored
 ```
 

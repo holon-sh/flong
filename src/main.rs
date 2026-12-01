@@ -73,24 +73,3 @@ fn main() -> ExitCode {
     }
     code
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_listed_tool_takes_the_last_type_member_in_any_case() {
-        for (input, refused) in [
-            (r#"{"Type":"object"}"#, false),
-            (r#"{"TYPE":"string","type":"object"}"#, false),
-            (r#"{"type":"object","TYPE":"string"}"#, true),
-            (r#"{"type":"object","tYpE":null}"#, true),
-            (r#"{"types":"object"}"#, true),
-            (r#"[{"type":"object"}]"#, true),
-        ] {
-            let request = format!(r#"{{"check_tools":[{{"name":"t","inputSchema":{input}}}]}}"#);
-            let checked = wire::request(request.as_bytes()).and_then(answer);
-            assert_eq!(checked.is_err(), refused, "{input}");
-        }
-    }
-}

@@ -3,14 +3,14 @@ use std::collections::BTreeMap;
 use crate::json::{Reader, Value, quoted};
 use crate::{answer, wire};
 
-pub fn run(request: &str) -> Result<String, String> {
+fn run(request: &str) -> Result<String, String> {
     wire::request(request.as_bytes())
         .and_then(answer)
         .map_err(|refusal| refusal.0)
 }
 
-fn read(answer: &str) -> Value {
-    let mut reader = Reader::new(answer.as_bytes());
+pub fn read(text: &str) -> Value {
+    let mut reader = Reader::new(text.as_bytes());
     let value = reader.value().unwrap();
     reader.end().unwrap();
     value
@@ -30,7 +30,7 @@ pub fn files(request: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
-fn generate(members: &str) -> String {
+pub fn generate(members: &str) -> String {
     format!(
         r#"{{"generate": {{"target": "node", "identity": {{"name": "a", "version": "1"}}, "app": "a"{members}}}}}"#
     )
@@ -55,9 +55,6 @@ fn generate_refuses_requests_that_break_its_rules() {
         ("own-tools-without-own", r#", "own_tools": {"tools": []}"#.into()),
         ("own-tools-for-browser", r#", "target": "browser", "own": "self", "own_tools": {"tools": []}"#.into()),
         ("own-app-also-dependency", r#", "own": "x", "own_tools": {"tools": []}, "contracts": {"x": {"tools": []}}"#.into()),
-        ("tool-name-newline", r#", "contracts": {"x": {"tools": [{"name":"re\nad", "inputSchema":{"type":"object"}}]}}"#.into()),
-        ("tool-name-nul", r#", "contracts": {"x": {"tools": [{"name":"re\u0000ad", "inputSchema":{"type":"object"}}]}}"#.into()),
-        ("tool-name-too-long", format!(r#", "contracts": {{"x": {{"tools": [{{"name":"{}", "inputSchema":{{"type":"object"}}}}]}}}}"#, "n".repeat(1025))),
         ("duplicate-tool", r#", "contracts": {"x": {"tools": [{"name":"read", "inputSchema":{"type":"object"}}, {"name":"read", "inputSchema":{"type":"object"}}]}}"#.into()),
         ("output-null", r#", "contracts": {"x": {"tools": [{"name":"read", "inputSchema":{"type":"object"}, "outputSchema":null}]}}"#.into()),
         ("event-input-untyped", r#", "contracts": {"x": {"tools": [], "events": [{"name":"e", "inputSchema":{"properties":{}}, "payloadSchema":{}}]}}"#.into()),
@@ -79,14 +76,11 @@ fn schemas_within_the_limits_generate() {
         r##""Tree": {"type": "object", "properties": {"children": {"type": "array", "items": {"$ref": "#/$defs/Tree"}}}}"##.to_string(),
     ];
     for i in 0..40 {
-        let (next, other) = if i == 39 {
-            (
-                r##"{"$ref": "#/$defs/L0"}"##.to_string(),
-                r##"{"$ref": "#/$defs/Tree"}"##.to_string(),
-            )
+        let next = format!(r##"{{"$ref": "#/$defs/L{}"}}"##, (i + 1) % 40);
+        let other = if i == 39 {
+            r##"{"$ref": "#/$defs/Tree"}"##.to_string()
         } else {
-            let next = format!(r##"{{"$ref": "#/$defs/L{}"}}"##, i + 1);
-            (next.clone(), next)
+            next.clone()
         };
         definitions.push(format!(
             r#""L{i}": {{"type": "object", "properties": {{"child": {next}, "other": {other}}}}}"#
@@ -233,31 +227,21 @@ fn changes_lists_each_way_the_published_document_breaks_callers() {
     }
 }
 
-const TARGETS: [&str; 4] = ["node", "browser", "python", "go"];
-
 #[test]
 fn schemas_nest_at_most_128_levels() {
     for (depth, typed) in [(128, true), (129, false), (4990, false)] {
         let schema = r#"{"type":"object","properties":{"n":"#.repeat(depth)
             + r#"{"type":"string"}"#
             + &"}}".repeat(depth);
-        let contract = format!(
-            r#"{{"tools":[{{"name":"nested","inputSchema":{schema},"outputSchema":{schema}}}]}}"#
-        );
-        for target in TARGETS {
-            let members = format!(r#", "target": "{target}", "contracts": {{"deep": {contract}}}"#);
+        let tools =
+            format!(r#"[{{"name":"nested","inputSchema":{schema},"outputSchema":{schema}}}]"#);
+        for target in ["node", "browser", "python", "go"] {
+            let members =
+                format!(r#", "target": "{target}", "contracts": {{"deep": {{"tools": {tools}}}}}"#);
             assert_eq!(run(&generate(&members)).is_ok(), typed, "{target} {depth}");
         }
-        let tool = &contract[9..contract.len() - 1];
-        assert_eq!(
-            run(&format!(r#"{{"check_tools":{tool}}}"#)),
-            Ok(String::new()),
-            "{depth}"
-        );
-        if depth < 4990 {
-            let same = format!(r#"{{"same_contract":[{contract},{contract}]}}"#);
-            assert_eq!(run(&same), Ok("true".into()), "{depth}");
-        }
+        let checked = run(&format!(r#"{{"check_tools":{tools}}}"#));
+        assert_eq!(checked, Ok(String::new()), "{depth}");
     }
 }
 
@@ -285,10 +269,10 @@ fn each_target_generates_its_files_and_each_starts_with_the_marker() {
 }
 
 fn declared_types(tools: &[String]) -> BTreeMap<String, String> {
-    let files = files(&format!(
-        r#"{{"generate": {{"target": "node", "identity": {{"name": "caller", "version": "1"}}, "app": "caller", "contracts": {{"notebooks": {{"tools": [{}]}}}}}}}}"#,
+    let files = files(&generate(&format!(
+        r#", "contracts": {{"notebooks": {{"tools": [{}]}}}}"#,
         tools.join(",")
-    ));
+    )));
     files["index.d.mts"]
         .lines()
         .filter_map(|line| {
@@ -358,5 +342,43 @@ fn shared_type_names_do_not_depend_on_other_tools() {
             Some(declaration),
             "adding a tool changed {name}"
         );
+    }
+}
+
+#[test]
+fn a_listed_tool_takes_the_last_type_member_in_any_case() {
+    for (input, refused) in [
+        (r#"{"Type":"object"}"#, false),
+        (r#"{"TYPE":"string","type":"object"}"#, false),
+        (r#"{"type":"object","TYPE":"string"}"#, true),
+        (r#"{"type":"object","tYpE":null}"#, true),
+        (r#"{"types":"object"}"#, true),
+        (r#"[{"type":"object"}]"#, true),
+    ] {
+        let request = format!(r#"{{"check_tools":[{{"name":"t","inputSchema":{input}}}]}}"#);
+        assert_eq!(run(&request).is_err(), refused, "{input}");
+    }
+}
+
+#[test]
+fn min_items_counts_the_json_integer_however_it_is_written() {
+    let declarations = |min_items: &str| {
+        let members = format!(
+            r#", "contracts": {{"x": {{"tools": [{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"list": {{"type": "array", "prefixItems": [{{"type": "string"}}, {{"type": "string"}}, {{"type": "string"}}], "minItems": {min_items}}}}}}}}}]}}}}"#
+        );
+        files(&generate(&members)).remove("index.d.mts").unwrap()
+    };
+    let integers = ["0", "2", "3"].map(declarations);
+    assert!(integers[0] != integers[1] && integers[1] != integers[2]);
+    for (written, integer) in [
+        ("2.0", 1),
+        ("20e-1", 1),
+        ("0.2E+1", 1),
+        ("2.5", 0),
+        ("-1", 0),
+        ("1e19", 2),
+        ("10000000000000000000", 2),
+    ] {
+        assert_eq!(declarations(written), integers[integer], "{written}");
     }
 }

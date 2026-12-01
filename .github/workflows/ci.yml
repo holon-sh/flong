@@ -19,7 +19,8 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - uses: actions/setup-go@v7
         with:
-          go-version-file: tooling/go.mod
+          go-version-file: go/go.mod
+          cache: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -27,11 +28,10 @@ jobs:
         with:
           python-version: '3.12'
           enable-cache: false
-      - name: Install the SDKs and checkers
+      - name: Install the checkers
         run: |
           npm ci --prefix tooling
           uv sync --locked --project tooling
-          (cd tooling && go mod download)
       - run: cargo test --locked -- --include-ignored
       - name: typ.wasm is built from src
         run: |
@@ -48,6 +48,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
       - run: go vet ./...
       - run: go test -race ./...
   node:

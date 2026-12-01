@@ -2,6 +2,7 @@ package typ_test
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -45,9 +46,16 @@ var functions = map[string]func(t *testing.T, argument []byte) (any, error){
 }
 
 func TestFunctionsGiveTheExamplesTheirRecordedAnswers(t *testing.T) {
-	for _, example := range []string{"changes", "check_tools", "check_tools-untyped", "generate", "generate-browser", "parse_metadata", "same_contract"} {
-		t.Run(example, func(t *testing.T) {
-			path := "../examples/" + example
+	requests, err := filepath.Glob("../examples/*.json")
+	if err != nil || len(requests) == 0 {
+		t.Fatalf("no examples: %v", err)
+	}
+	for _, request := range requests {
+		path := strings.TrimSuffix(request, ".json")
+		if filepath.Base(path) == "malformed" {
+			continue
+		}
+		t.Run(filepath.Base(path), func(t *testing.T) {
 			var function string
 			var argument json.RawMessage
 			for name, value := range decode[map[string]json.RawMessage](t, read(t, path+".json")) {

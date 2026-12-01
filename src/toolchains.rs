@@ -1,13 +1,47 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::answers::files;
-use crate::json::{Reader, Value, quoted};
+use crate::answers::{files, generate, read};
+use crate::json::{Value, quoted};
 
 const ORDERS: &str = include_str!("../testdata/orders.json");
 const NESTED_TYPES: &str = include_str!("../testdata/nested-types.json");
 const KITCHEN_SINK: &str = include_str!("../testdata/kitchen-sink.json");
+
+const TYPESCRIPT_RUNTIME: &str = "export class ToolCallError extends Error {}\nexport const createApps = (...args) => args, bindApps = createApps, connect = createApps;\nexport const ownClient = name => `own ${name}`;\n";
+
+const TYPESCRIPT_RUNTIME_TYPES: &str = "export type ToolClient<I = unknown, O = unknown, T = unknown, E = unknown> = unknown;\nexport type OwnClient<I = unknown> = unknown;\nexport type Connect<A = unknown> = unknown;\nexport type EndpointBinding = unknown;\nexport type CreateOptions = unknown;\nexport type ToolCall = unknown;\nexport declare class ToolCallError extends Error {}\nexport declare const createApps: unknown, bindApps: unknown, connect: unknown, ownClient: unknown;\n";
+
+const PYTHON_CLIENT: &str = r#"from __future__ import annotations
+from types import SimpleNamespace
+from typing import Any, Generic, TypeVar
+T = TypeVar("T")
+class Binding: ...
+class CallOptions: ...
+class ToolCall: ...
+class CompleteResult(Generic[T]): ...
+class CreateTaskResult: ...
+class DetailedTask: ...
+class ToolResult(Generic[T]): ...
+def _method(tool: str) -> Any:
+    async def call() -> str:
+        return tool
+    return call
+class _App:
+    def __init__(self, contract: dict[str, Any]) -> None:
+        self.tools = SimpleNamespace(**{tool["name"]: _method(tool["name"]) for tool in contract["tools"]})
+created: list[dict[str, Any]] = []
+class Apps:
+    def __init__(self, identity: dict[str, Any], contracts: dict[str, Any], bindings: Any = None, *, own: str | None = None) -> None:
+        created.append({"name": identity["name"], "version": identity["version"], "contracts": list(contracts), "own": own})
+        self._apps = {name: _App(contract) for name, contract in contracts.items() if bindings is None or name in bindings}
+    def __getitem__(self, name: str) -> _App:
+        return self._apps[name]
+"#;
+
+const GO_SDK: &str = "package holon\n\nimport \"context\"\n\ntype ToolSchema struct{ Input, Output string }\n\ntype Dependency struct {\n\tName  string\n\tTools map[string]ToolSchema\n}\n\ntype ToolCall struct {\n\tApp, Name string\n\tArguments any\n}\n\nfunc Call[O any](context.Context, *Dependency, string, any) (O, error) {\n\tvar output O\n\treturn output, nil\n}\n";
 
 fn installed(path: &str) -> PathBuf {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -33,25 +67,68 @@ impl Scratch {
         std::fs::write(path, text).unwrap();
     }
 
-    fn output(&self, program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> (bool, String) {
-        let output = Command::new(program)
-            .args(args)
-            .current_dir(&self.0)
-            .envs([
-                ("GOWORK", "off"),
-                ("GOFLAGS", "-mod=readonly"),
-                ("GOPROXY", "off"),
-            ])
-            .output()
-            .unwrap();
+    fn write_all<'a>(
+        &self,
+        directory: &str,
+        files: impl IntoIterator<Item = (&'a String, &'a String)>,
+    ) {
+        for (name, text) in files {
+            self.write(&format!("{directory}/{name}"), text);
+        }
+    }
+
+    fn typescript_runtimes(&self) {
+        for package in ["holon-sh", "holon-ui"] {
+            self.write(
+                &format!("node_modules/{package}/package.json"),
+                &format!(r#"{{"name":"{package}","type":"module","exports":{{"./runtime":"./runtime.js"}}}}"#),
+            );
+            self.write(
+                &format!("node_modules/{package}/runtime.js"),
+                TYPESCRIPT_RUNTIME,
+            );
+            self.write(
+                &format!("node_modules/{package}/runtime.d.ts"),
+                TYPESCRIPT_RUNTIME_TYPES,
+            );
+        }
+    }
+
+    fn python_runtime(&self) {
+        self.write("holon/client.py", PYTHON_CLIENT);
+        self.write(
+            "holon/ext/files.py",
+            "class File:\n    def __init__(self, data: bytes, *, name: str) -> None: ...\n",
+        );
+        self.write(
+            "holon/ext/events.py",
+            "from typing import Generic, TypeVar\nD = TypeVar(\"D\")\nclass Subscription(Generic[D]): ...\n",
+        );
+        self.write("mcp/types.py", "class InputResponses: ...\n");
+    }
+
+    fn output(&self, command: &mut Command) -> (bool, String) {
+        let output = command.current_dir(&self.0).output().unwrap();
         let text = String::from_utf8_lossy(&output.stdout).into_owned()
             + &String::from_utf8_lossy(&output.stderr);
         (output.status.success(), text)
     }
 
-    fn run(&self, program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> String {
-        let (success, output) = self.output(program, args);
+    fn run(&self, program: impl AsRef<OsStr>, args: &[&str]) -> String {
+        let (success, output) = self.output(Command::new(program).args(args));
         assert!(success, "{args:?}:\n{output}");
+        output
+    }
+
+    fn go(&self, args: &[&str]) -> String {
+        let mut command = Command::new("go");
+        command.args(args).envs([
+            ("GOWORK", "off"),
+            ("GOFLAGS", "-mod=readonly"),
+            ("GOPROXY", "off"),
+        ]);
+        let (success, output) = self.output(&mut command);
+        assert!(success, "go {args:?}:\n{output}");
         output
     }
 }
@@ -62,40 +139,47 @@ impl Drop for Scratch {
     }
 }
 
-fn read(text: &str) -> Value {
-    let mut reader = Reader::new(text.as_bytes());
-    let value = reader
-        .value()
-        .unwrap_or_else(|_| panic!("not JSON: {text}"));
-    reader.end().unwrap();
-    value
+fn generated(members: &str) -> BTreeMap<String, String> {
+    files(&generate(&format!(
+        r#", "requires": {{"orders": {{"name": "orders", "version": "1.0.0"}}}},
+            "contracts": {{"orders": {ORDERS}, "with-hyphen": {ORDERS}, "mysql": {NESTED_TYPES}, "empty": {{"tools": []}}, "schemas": {KITCHEN_SINK}}}{members}"#
+    )))
 }
 
-fn generated(target: &str, own: &str, own_tools: &str) -> BTreeMap<String, String> {
-    files(&format!(
-        r#"{{"generate": {{"target": "{target}", "identity": {{"name": "checkout", "version": "1.0.0"}}, "app": "checkout",
-            "requires": {{"orders": {{"name": "orders", "version": "1.0.0"}}}}, "own": "{own}"{own_tools},
-            "contracts": {{"orders": {ORDERS}, "with-hyphen": {ORDERS}, "mysql": {NESTED_TYPES}, "empty": {{"tools": []}}, "schemas": {KITCHEN_SINK}}}}}}}"#
-    ))
+fn strings(value: &Value) -> BTreeSet<String> {
+    let Value::Array(items) = value else {
+        panic!("not an array: {value:?}");
+    };
+    items
+        .iter()
+        .map(|item| match item {
+            Value::String(text) => text.clone(),
+            _ => panic!("not a string: {item:?}"),
+        })
+        .collect()
 }
 
 #[test]
 #[ignore = "needs tooling/ installed"]
 fn generated_typescript_type_checks() {
-    let modules = installed("node_modules");
+    let tsc = installed("node_modules/typescript/bin/tsc");
     let app = Scratch::new("typescript");
-    let node = generated("node", "self", &format!(r#", "own_tools": {ORDERS}"#));
-    let browser = generated("browser", "orders", "");
+    app.typescript_runtimes();
+    app.write_all(
+        "generated/holon-sh",
+        &generated(&format!(
+            r#", "target": "node", "own": "self", "own_tools": {ORDERS}"#
+        )),
+    );
+    app.write_all(
+        "generated/holon-ui",
+        &generated(r#", "target": "browser", "own": "orders""#),
+    );
     app.write("package.json", r#"{"type":"module"}"#);
     app.write(
         "tsconfig.json",
         r#"{"compilerOptions":{"strict":true,"noEmit":true,"skipLibCheck":false,"allowJs":true,"target":"ES2023","module":"NodeNext","moduleResolution":"NodeNext"}}"#,
     );
-    for (package, files) in [("holon-sh", &node), ("holon-ui", &browser)] {
-        for name in ["index.mjs", "index.d.mts"] {
-            app.write(&format!("generated/{package}/{name}"), &files[name]);
-        }
-    }
     app.write(
         "uses.ts",
         r#"import type { Inputs } from "./generated/holon-sh/index.mjs";
@@ -131,8 +215,6 @@ export const blobs: Sink["files"] = [new Blob(["x"])];
 export const fileNames: Sink["files"] = ["a.png"];
 "#,
     );
-    std::os::unix::fs::symlink(&modules, app.0.join("node_modules")).unwrap();
-    let tsc = modules.join("typescript/bin/tsc");
     app.run("node", &[tsc.to_str().unwrap(), "-p", "."]);
 }
 
@@ -141,9 +223,13 @@ export const fileNames: Sink["files"] = ["a.png"];
 fn generated_python_type_checks() {
     let python = installed(".venv/bin/python");
     let app = Scratch::new("python");
-    let files = generated("python", "self", &format!(r#", "own_tools": {ORDERS}"#));
-    app.write("holon/apps/__init__.py", &files["__init__.py"]);
-    app.write("holon/apps/_own.py", &files["_own.py"]);
+    app.python_runtime();
+    app.write_all(
+        "holon/apps",
+        &generated(&format!(
+            r#", "target": "python", "own": "self", "own_tools": {ORDERS}"#
+        )),
+    );
     app.write(
         "uses.py",
         r#"from holon.apps import Inputs
@@ -187,16 +273,17 @@ sink["files"] = ["a.png"]  # type: ignore[list-item]
 #[test]
 #[ignore = "needs tooling/ installed"]
 fn generated_go_builds() {
-    let module = installed("go.mod");
     let app = Scratch::new("go");
-    let files = generated("go", "", "");
-    app.write("go.mod", &std::fs::read_to_string(&module).unwrap());
     app.write(
-        "go.sum",
-        &std::fs::read_to_string(installed("go.sum")).unwrap(),
+        "go.mod",
+        "module app\n\ngo 1.27.0\n\nrequire github.com/holon-sh/sdk-go v0.0.0\n\nreplace github.com/holon-sh/sdk-go => ./sdk\n",
     );
-    app.write("holon/types.go", &files["types.go"]);
-    app.write("holon/clients.go", &files["clients.go"]);
+    app.write(
+        "sdk/go.mod",
+        "module github.com/holon-sh/sdk-go\n\ngo 1.27.0\n",
+    );
+    app.write("sdk/holon.go", GO_SDK);
+    app.write_all("holon", &generated(r#", "target": "go""#));
     app.write(
         "holon/uses.go",
         r#"package holon
@@ -220,21 +307,17 @@ func _(sink SchemasKitchenSinkInput) {
 }
 "#,
     );
-    let (cached, output) = app.output("go", &["mod", "download", "github.com/holon-sh/sdk-go"]);
-    assert!(
-        cached,
-        "github.com/holon-sh/sdk-go is not in the module cache:\n{output}"
-    );
-    app.run("go", &["build", "./holon"]);
+    app.go(&["build", "./holon"]);
 }
 
 #[test]
 #[ignore = "needs tooling/ installed"]
 fn typescript_modules_pass_their_identity_and_contracts_to_the_runtime() {
-    let identity = "a'b\"\\\n\r\t\0\u{1f}\u{7f}é😀  ";
+    let identity = r#""a'b\"\\\n\r\t\u0000\u001f\u007fé😀  ""#;
     let requires = r#"{"orders": {"name": "example.com/orders", "version": "1.0.0"}}"#;
     let contracts = format!(r#"{{"orders": {ORDERS}}}"#);
     let root = Scratch::new("runtime");
+    root.typescript_runtimes();
     for (module, target, own) in [
         ("plain", "browser", ""),
         ("page", "browser", r#", "own": "orders""#),
@@ -245,23 +328,11 @@ fn typescript_modules_pass_their_identity_and_contracts_to_the_runtime() {
             r#", "own": "shop", "own_tools": {"tools": []}"#,
         ),
     ] {
-        let files = files(&format!(
-            r#"{{"generate": {{"target": "{target}", "identity": {{"name": {}, "version": "1"}}, "requires": {requires}, "contracts": {contracts}, "app": "shop", "endpoint": "/mcp/shop"{own}}}}}"#,
-            quoted(identity)
-        ));
+        let files = files(&generate(&format!(
+            r#", "target": "{target}", "identity": {{"name": {}, "version": "1"}}, "requires": {requires}, "contracts": {contracts}, "app": "shop", "endpoint": "/mcp/shop"{own}"#,
+            identity
+        )));
         root.write(&format!("{module}.mjs"), &files["index.mjs"]);
-    }
-    for package in ["holon-sh", "holon-ui"] {
-        root.write(
-            &format!("node_modules/{package}/package.json"),
-            &format!(
-                r#"{{"name":"{package}","type":"module","exports":{{"./runtime":"./runtime.js"}}}}"#
-            ),
-        );
-        root.write(
-            &format!("node_modules/{package}/runtime.js"),
-            "export class ToolCallError extends Error {}\nexport const createApps = (...args) => args, bindApps = createApps, connect = createApps;\nexport const ownClient = name => `own ${name}`;\n",
-        );
     }
     root.write(
         "main.mjs",
@@ -274,7 +345,7 @@ console.log(JSON.stringify({ apps, owner, bound: createApps({ orders: { endpoint
     );
     let caller = format!(
         r#"{{"name": {}, "version": "1", "requires": {requires}}}"#,
-        quoted(identity)
+        identity
     );
     let options = r#"{"timeout": 1}"#;
     assert_eq!(
@@ -295,65 +366,39 @@ console.log(JSON.stringify({ apps, owner, bound: createApps({ orders: { endpoint
 #[ignore = "needs tooling/ installed"]
 fn python_modules_pass_their_identity_and_own_app_to_the_runtime() {
     let python = installed(".venv/bin/python");
-    let identity = "a'b\"\\\n\r\t\0\u{1f}\u{7f}é😀 ";
-    let files = files(&format!(
-        r#"{{"generate": {{"target": "python", "identity": {{"name": {}, "version": "1"}}, "app": "caller", "own": "daily-digest", "own_tools": {{"tools": [{{"name": "status", "inputSchema": {{"type": "object"}}}}]}}}}}}"#,
-        quoted(identity)
-    ));
+    let identity = r#""a'b\"\\\n\r\t\u0000\u001f\u007fé😀 ""#;
     let root = Scratch::new("python-runtime");
-    root.write("holon/apps/__init__.py", &files["__init__.py"]);
-    root.write(
-        "holon/client.py",
-        "import json\nclass Apps:\n    def __init__(self, identity, contracts, bindings, *, own):\n        print(json.dumps({'name': identity['name'], 'version': identity['version'], 'contracts': contracts, 'own': own}))\ndef __getattr__(name):\n    return object\n",
+    root.python_runtime();
+    root.write_all(
+        "holon/apps",
+        &files(&generate(&format!(
+            r#", "target": "python", "identity": {{"name": {}, "version": "1"}}, "own": "daily-digest", "own_tools": {{"tools": [{{"name": "status", "inputSchema": {{"type": "object"}}}}]}}"#,
+            identity
+        ))),
+    );
+    let printed = root.run(
+        &python,
+        &[
+            "-c",
+            "import json, holon.apps, holon.client; print(json.dumps(holon.client.created))",
+        ],
     );
     assert_eq!(
-        read(&root.run(&python, &["-c", "import holon.apps"])),
+        read(&printed),
         read(&format!(
-            r#"{{"name": {}, "version": "1", "contracts": {{}}, "own": "daily-digest"}}"#,
-            quoted(identity)
+            r#"[{{"name": {}, "version": "1", "contracts": [], "own": "daily-digest"}}]"#,
+            identity
         ))
     );
 }
-
-const PYTHON_RUNTIME: &str = r#"from __future__ import annotations
-from types import SimpleNamespace
-from typing import Any, Generic, TypeVar
-T = TypeVar("T")
-class Binding: ...
-class CallOptions: ...
-class ToolCall: ...
-class CompleteResult(Generic[T]): ...
-class CreateTaskResult: ...
-class DetailedTask: ...
-class ToolResult(Generic[T]): ...
-def _method(tool: str) -> Any:
-    async def call() -> str:
-        return tool
-    return call
-class _App:
-    def __init__(self, contract: dict[str, Any]) -> None:
-        self.tools = SimpleNamespace(**{tool["name"]: _method(tool["name"]) for tool in contract["tools"]})
-class Apps:
-    def __init__(self, identity: object, contracts: dict[str, Any], bindings: Any = None, *, own: str | None = None) -> None:
-        self._apps = {name: _App(contract) for name, contract in contracts.items() if bindings is None or name in bindings}
-    def __getitem__(self, name: str) -> _App:
-        return self._apps[name]
-"#;
 
 #[test]
 #[ignore = "needs tooling/ installed"]
 fn python_methods_call_tools_named_otherwise() {
     let python = installed(".venv/bin/python");
-    let files = generated("python", "", "");
     let root = Scratch::new("python-methods");
-    root.write("holon/apps/__init__.py", &files["__init__.py"]);
-    root.write("holon/client.py", PYTHON_RUNTIME);
-    root.write("holon/ext/files.py", "class File: ...\n");
-    root.write("mcp/types.py", "class InputResponses: ...\n");
-    root.write(
-        "holon/ext/events.py",
-        "from typing import Generic, TypeVar\nD = TypeVar(\"D\")\nclass Subscription(Generic[D]): ...\n",
-    );
+    root.python_runtime();
+    root.write_all("holon/apps", &generated(r#", "target": "python""#));
     root.write(
         "typed.py",
         r#"from holon.apps import Inputs, Outputs, apps
@@ -362,7 +407,8 @@ async def use(request: Inputs.schemas.runtime_run) -> Outputs.schemas.runtime_ru
     return await apps.schemas.tools.runtime_run(**request)
 "#,
     );
-    let (_, output) = root.output(&python, &["-m", "mypy", "--strict", "typed.py"]);
+    let (_, output) =
+        root.output(Command::new(&python).args(["-m", "mypy", "--strict", "typed.py"]));
     assert!(
         output.contains(r#"typed.py:3: error: Argument "code" to "__call__""#)
             && output.contains("Found 1 error"),
@@ -382,86 +428,47 @@ async def use(request: Inputs.schemas.runtime_run) -> Outputs.schemas.runtime_ru
 
 #[test]
 #[ignore = "needs tooling/ installed"]
-fn every_code_point_is_escaped_as_go_escapes_it() {
+fn every_language_reads_back_each_binding_name() {
+    let python = installed(".venv/bin/python");
     let characters = ('\0'..=char::MAX).collect::<Vec<_>>();
     let aliases = characters
         .chunks(1 << 14)
         .map(|chunk| chunk.iter().collect::<String>())
-        .collect::<Vec<_>>();
+        .collect::<BTreeSet<_>>();
     let contracts = aliases
         .iter()
         .map(|alias| format!(r#"{}: {{"tools": []}}"#, quoted(alias)))
         .collect::<Vec<_>>()
         .join(",");
-    let root = Scratch::new("escapes");
-    for (target, file) in [
-        ("go", "clients.go"),
-        ("node", "index.d.mts"),
-        ("python", "__init__.py"),
-    ] {
-        let files = files(&format!(
-            r#"{{"generate": {{"target": "{target}", "identity": {{"name": "a", "version": "1"}}, "app": "a", "contracts": {{{contracts}}}}}}}"#
-        ));
-        root.write(file, &files[file]);
+    let root = Scratch::new("names");
+    root.typescript_runtimes();
+    root.python_runtime();
+    for (target, directory) in [("node", "node"), ("python", "holon/apps"), ("go", "go")] {
+        root.write_all(
+            directory,
+            &files(&generate(&format!(
+                r#", "target": "{target}", "contracts": {{{contracts}}}"#
+            ))),
+        );
     }
-    let aliases = aliases
-        .iter()
-        .map(|alias| quoted(alias))
-        .collect::<Vec<_>>();
-    root.write("aliases.json", &format!("[{}]", aliases.join(",")));
     root.write(
-        "escapes.go",
-        r#"package main
-
-import (
-	"bytes"
-	"encoding/json"
-	"fmt"
-	"os"
-	"strconv"
-	"unicode/utf8"
-)
-
-func main() {
-	var aliases []string
-	data, err := os.ReadFile("aliases.json")
-	if err == nil {
-		err = json.Unmarshal(data, &aliases)
-	}
-	if err != nil {
-		panic(err)
-	}
-	jsonString := func(text string) string {
-		data, _ := json.Marshal(text)
-		return string(data)
-	}
-	escapes := map[string]func(string) string{
-		"clients.go":  strconv.Quote,
-		"index.d.mts": jsonString,
-		"__init__.py": func(text string) string {
-			literal := strconv.QuoteToASCII(jsonString(text))
-			return literal[1 : len(literal)-1]
-		},
-	}
-	failed := false
-	for file, escape := range escapes {
-		text, err := os.ReadFile(file)
-		if err != nil {
-			panic(err)
-		}
-		for _, alias := range aliases {
-			if !bytes.Contains(text, []byte(escape(alias))) {
-				first, _ := utf8.DecodeRuneInString(alias)
-				fmt.Printf("%s does not escape the binding that starts at %U as Go does\n", file, first)
-				failed = true
-			}
-		}
-	}
-	if failed {
-		os.Exit(1)
-	}
-}
-"#,
+        "node/main.mjs",
+        "import { apps } from \"./index.mjs\";\nconsole.log(JSON.stringify(Object.keys(apps[1])));\n",
     );
-    root.run("go", &["run", "escapes.go"]);
+    root.write(
+        "literals.go",
+        "package main\n\nimport (\n\t\"encoding/json\"\n\t\"go/ast\"\n\t\"go/parser\"\n\t\"go/token\"\n\t\"os\"\n\t\"strconv\"\n)\n\nfunc main() {\n\tfile, err := parser.ParseFile(token.NewFileSet(), \"go/clients.go\", nil, 0)\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\tliterals := []string{}\n\tast.Inspect(file, func(node ast.Node) bool {\n\t\tif literal, ok := node.(*ast.BasicLit); ok && literal.Kind == token.STRING {\n\t\t\tvalue, err := strconv.Unquote(literal.Value)\n\t\t\tif err != nil {\n\t\t\t\tpanic(err)\n\t\t\t}\n\t\t\tliterals = append(literals, value)\n\t\t}\n\t\treturn true\n\t})\n\tif err := json.NewEncoder(os.Stdout).Encode(literals); err != nil {\n\t\tpanic(err)\n\t}\n}\n",
+    );
+    let node = strings(&read(&root.run("node", &["node/main.mjs"])));
+    let python = strings(&read(&root.run(
+        &python,
+        &[
+            "-c",
+            "import json, holon.apps, holon.client; print(json.dumps(holon.client.created[0]['contracts']))",
+        ],
+    )));
+    let go = strings(&read(&root.go(&["run", "literals.go"])));
+    assert!(node == aliases, "node read back other binding names");
+    assert!(python == aliases, "python read back other binding names");
+    assert!(go.is_superset(&aliases), "go read back other binding names");
 }

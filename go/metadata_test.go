@@ -1,7 +1,6 @@
 package typ_test
 
 import (
-	"encoding/json"
 	"testing"
 
 	typ "github.com/holon-sh/typr/go"
@@ -22,10 +21,7 @@ func TestParseMetadataRefusesDocumentsOutsideTheFormat(t *testing.T) {
 
 func TestParseMetadataDecodesInvalidUTF8AsEncodingJSONDoes(t *testing.T) {
 	document := []byte("{\"identity\": {\"name\": \"a\xffb\", \"version\": \"1\"}}")
-	var want typ.Metadata
-	if err := json.Unmarshal(document, &want); err != nil {
-		t.Fatal(err)
-	}
+	want := decode[typ.Metadata](t, document)
 	got, err := typ.ParseMetadata(document)
 	if err != nil || got.Identity != want.Identity {
 		t.Fatalf("ParseMetadata = %+v, %v; want identity %+v", got, err, want.Identity)
