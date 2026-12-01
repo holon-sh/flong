@@ -1,40 +1,86 @@
-# typ
+# typr
 
-`typ.wasm` is a WASI preview 1 command: one JSON request on stdin, one answer on stdout. [FORMAT.md](FORMAT.md) describes the requests and answers, and [examples/](examples) holds a request for each function.
+`typr` checks [MCP](https://modelcontextprotocol.io) tool schemas and generates typed clients from them, for TypeScript, Python and Go.
 
-```bash
-wasmtime go/typ.wasm < examples/same_contract.json
+## Install
+
+```sh
+go get github.com/holon-sh/typr/go  # go
+npm install @holon-sh/typr          # node
+uv add typr                         # python
 ```
 
-Hosts that run it in process: [go/](go), [node/](node) and [python/](python).
+## Example
 
-Each `v0.0.1-dev.N` tag attaches `typ.wasm` and `typ.wasm.sha256` to its release, publishes `@holon-sh/typr` at version `0.0.1-dev.N` and `typr` at `0.0.1.devN`, and tags the Go module `go/v0.0.1-dev.N`.
+A request names one function: `generate`, `check_tools`, `parse_metadata`, `same_contract` or `changes`. [examples/](examples) has a request for each, beside what it returns.
 
-`go/typ.wasm` is built from `src/` with the pinned Rust toolchain:
-
-```bash
-scripts/build
+```json
+{"generate": {
+  "target": "node",
+  "identity": {"name": "checkout", "version": "1.0.0"},
+  "requires": {"orders": {"name": "orders", "version": "1.0.0"}},
+  "contracts": {
+    "orders": {
+      "tools": [{
+        "name": "get_order",
+        "inputSchema": {"type": "object", "properties": {"orderId": {"type": "string"}}, "required": ["orderId"]},
+        "outputSchema": {"type": "object", "properties": {"total": {"type": "number"}}, "required": ["total"]}
+      }]
+    }
+  },
+  "app": "checkout"
+}}
 ```
 
-Tests:
+`target` is `node`, `browser`, `python` or `go`. The answer maps each generated file's name to its contents.
 
-```bash
-cargo test
-(cd go && go test ./...)
-(cd node && npm ci && npm test)
-(cd python && uv build --wheel && uv run --project ../tooling --with dist/*.whl python -m pytest tests)
+<details open>
+<summary><h4>Go</h4></summary>
+
+```go
+import typ "github.com/holon-sh/typr/go"
+
+files, err := typ.Generate(typ.GenerateRequest{
+	Target:   typ.TargetNode,
+	Identity: typ.Identity{Name: "checkout", Version: "1.0.0"},
+	App:      "checkout",
+})
 ```
 
-The ignored tests run Node, Python, Go and the type checkers against generated clients, and need `tooling/` installed:
+</details>
 
-```bash
-npm ci --prefix tooling
-uv sync --project tooling
-cargo test -- --include-ignored
+<details open>
+<summary><h4>TypeScript</h4></summary>
+
+```ts
+import { readFileSync } from "node:fs";
+import { run } from "@holon-sh/typr";
+
+const outcome = run(readFileSync("examples/generate.json", "utf8"));
+if (outcome.kind === "answered") console.log(JSON.parse(outcome.answer));
 ```
 
-A changed answer is recorded with the program itself, as `NAME.answer` when it exits 0 or `NAME.refusal` when it exits 1:
+</details>
 
-```bash
-cargo run -q < examples/NAME.json > examples/NAME.answer
+<details open>
+<summary><h4>Python</h4></summary>
+
+```python
+from pathlib import Path
+from typr import Answered, run
+
+outcome = run(Path("examples/generate.json").read_text())
+if isinstance(outcome, Answered):
+    print(outcome.answer)
 ```
+
+</details>
+
+<details open>
+<summary><h4>Any WASI runtime</h4></summary>
+
+```sh
+wasmtime go/typ.wasm < examples/generate.json
+```
+
+</details>

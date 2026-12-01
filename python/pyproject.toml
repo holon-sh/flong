@@ -6,7 +6,6 @@ build-backend = "hatchling.build"
 name = "typr"
 version = "0.0.0"
 description = "typ.wasm and a Python host that sends it one request"
-readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
 dependencies = ["wasmtime>=51,<52"]
