@@ -3,6 +3,7 @@ package typ
 import (
 	"bytes"
 	"errors"
+	"flag"
 	"maps"
 	"os"
 	"path/filepath"
@@ -15,6 +16,8 @@ import (
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 	"github.com/tetratelabs/wazero/sys"
 )
+
+var update = flag.Bool("update", false, "rewrite the examples' answers with what the module returns")
 
 func read(t *testing.T, path string) []byte {
 	t.Helper()
@@ -54,6 +57,23 @@ func TestExamplesGetTheirRecordedAnswers(t *testing.T) {
 			}
 			golden(t, strings.TrimSuffix(request, ".json")+outcome, stdout.Bytes())
 		})
+	}
+}
+
+func golden(t *testing.T, path string, got []byte) {
+	t.Helper()
+	if *update {
+		if err := os.WriteFile(path, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("%s differs; rerun with -update and explain the change:\n%s", path, got)
 	}
 }
 

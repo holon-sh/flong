@@ -38,7 +38,7 @@ jobs:
       - name: Publish the tag's version unless it is published
         run: |
           version="${GITHUB_REF_NAME#v}"
-          npm view "@holon-sh/typ@$version" version > /dev/null 2>&1 || { npm version "$version" --no-git-tag-version && npm publish --tag latest; }
+          npm view "@holon-sh/typr@$version" version > /dev/null 2>&1 || { npm version "$version" --no-git-tag-version && npm publish --tag latest; }
   pypi:
     needs: release
     runs-on: ubuntu-24.04

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/holon-sh/typ"
+	typ "github.com/holon-sh/typr"
 )
 
 type generationCase struct{ input string }
@@ -32,7 +32,9 @@ func TestGenerateRejectsInvalidRequests(t *testing.T) {
 		{"own-tools-without-own", `"own_tools": {"tools": []}`},
 		{"own-tools-for-browser", `"target": "browser", "own": "self", "own_tools": {"tools": []}`},
 		{"own-app-also-dependency", `"own": "x", "own_tools": {"tools": []}, "contracts": {"x": {"tools": []}}`},
+		{"tool-name-empty", `"contracts": {"x": {"tools": [{"name":"", "inputSchema":{"type":"object"}}]}}`},
 		{"tool-name-newline", `"contracts": {"x": {"tools": [{"name":"re\nad", "inputSchema":{"type":"object"}}]}}`},
+		{"tool-name-carriage-return", `"contracts": {"x": {"tools": [{"name":"re\rad", "inputSchema":{"type":"object"}}]}}`},
 		{"tool-name-nul", `"contracts": {"x": {"tools": [{"name":"re\u0000ad", "inputSchema":{"type":"object"}}]}}`},
 		{"tool-name-too-long", `"contracts": {"x": {"tools": [{"name":"` + strings.Repeat("n", 1025) + `", "inputSchema":{"type":"object"}}]}}`},
 		{"duplicate-tool", `"contracts": {"x": {"tools": [{"name":"read", "inputSchema":{"type":"object"}}, {"name":"read", "inputSchema":{"type":"object"}}]}}`},
@@ -54,7 +56,7 @@ func TestGenerateRejectsInvalidRequests(t *testing.T) {
 	}
 }
 
-func TestSchemasWithinTheLimitsGenerate(t *testing.T) {
+func TestToolsWithinTheLimitsGenerate(t *testing.T) {
 	definitions := []string{`"Tree": {"type": "object", "properties": {"children": {"type": "array", "items": {"$ref": "#/$defs/Tree"}}}}`}
 	for i := range 40 {
 		next := fmt.Sprintf(`{"$ref": "#/$defs/L%d"}`, i+1)
@@ -71,8 +73,13 @@ func TestSchemasWithinTheLimitsGenerate(t *testing.T) {
 	deep := `{"type": "object", "properties": {"a": {"$ref": "#/$defs/Bridge"}, "z": ` + arrays(64, `{"$ref": "#/$defs/Bridge"}`) + `}, "$defs": {
 		"Bridge": {"type": "object", "properties": {"node": {"$ref": "#/$defs/Node"}}},
 		"Node": {"type": "object", "properties": {"next": ` + arrays(64, `{"$ref": "#/$defs/Node"}`) + `}}}}`
-	for _, schema := range []string{chain, deep} {
-		if _, err := (generationCase{input: `{"target": "node", "identity": {"name": "a", "version": "1"}, "app": "a", "contracts": {"x": {"tools": [{"name": "t", "inputSchema": ` + schema + `}]}}}`}).run(t); err != nil {
+	for _, tool := range []string{
+		`{"name": "t", "inputSchema": ` + chain + `}`,
+		`{"name": "t", "inputSchema": ` + deep + `}`,
+		`{"name": "` + strings.Repeat("n", 1024) + `", "inputSchema": {"type": "object"}}`,
+		`{"name": "a\tb\u2028c", "inputSchema": {"type": "object"}}`,
+	} {
+		if _, err := (generationCase{input: `{"target": "node", "identity": {"name": "a", "version": "1"}, "app": "a", "contracts": {"x": {"tools": [` + tool + `]}}}`}).run(t); err != nil {
 			t.Fatal(err)
 		}
 	}

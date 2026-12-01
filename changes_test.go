@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/holon-sh/typ"
+	typ "github.com/holon-sh/typr"
 )
 
 func TestChanges(t *testing.T) {

@@ -1,9 +1,9 @@
 {
-  "name": "@holon-sh/typ",
+  "name": "@holon-sh/typr",
   "description": "typ.wasm and a Node.js host that sends it one request",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/holon-sh/typ.git"
+    "url": "git+https://github.com/holon-sh/typr.git"
   },
   "license": "MIT",
   "type": "module",

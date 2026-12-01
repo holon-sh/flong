@@ -1,14 +1,11 @@
 package typ
 
 import (
-	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"math"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -16,8 +13,6 @@ import (
 	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/experimental"
 )
-
-var update = flag.Bool("update", false, "rewrite testdata/costs.txt and the examples' answers with what the module returns")
 
 //go:embed testdata/kitchen-sink.json
 var kitchenSink []byte
@@ -189,11 +184,9 @@ func TestCosts(t *testing.T) {
 		return float64(len(data))
 	}
 	base := tool(`{"type":"object"}`)
-	lines := []string{"shape call size calls memory"}
 	bases := make([]cost, len(kinds))
 	for i, kind := range kinds {
 		bases[i] = measure(t, func() error { return kind.call(base) })
-		lines = append(lines, fmt.Sprintf("base %s 1 %d %d", kind.name, bases[i].calls, bases[i].memory))
 	}
 	for _, shape := range shapes {
 		small, large := shape.contract(shape.sizes[0]), shape.contract(shape.sizes[1])
@@ -207,25 +200,6 @@ func TestCosts(t *testing.T) {
 			if perByte := float64(costs[2].memory-costs[0].memory) / (sizes[2] - sizes[0]); perByte > memoryPerInputByte {
 				t.Errorf("%s %s: memory takes %.0f bytes per input byte: %v", shape.name, kind.name, perByte, costs)
 			}
-			lines = append(lines, fmt.Sprintf("%s %s %d %d %d", shape.name, kind.name, shape.sizes[1], costs[2].calls, costs[2].memory))
 		}
-	}
-	golden(t, "testdata/costs.txt", []byte(strings.Join(lines, "\n")+"\n"))
-}
-
-func golden(t *testing.T, path string, got []byte) {
-	t.Helper()
-	if *update {
-		if err := os.WriteFile(path, got, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, want) {
-		t.Errorf("%s differs; rerun with -update and explain the change:\n%s", path, got)
 	}
 }

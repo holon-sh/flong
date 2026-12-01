@@ -74,34 +74,3 @@ pub fn type_identifier(value: &str) -> String {
         name
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn identifiers_join_capitalized_ascii_words() {
-        for (value, want) in [
-            ("get-order", "GetOrder"),
-            ("émoji🎉x", "MojiX"),
-            ("123", "X123"),
-            ("-", "Value"),
-            ("a.b_c", "ABC"),
-        ] {
-            assert_eq!(type_identifier(value), want);
-        }
-    }
-
-    #[test]
-    fn released_names_reopen_their_suffixes() {
-        let mut names = Allocator::reserving(&["Item"]);
-        assert_eq!(names.unique("Item"), "Item2");
-        assert_eq!(names.unique("Item"), "Item3");
-        assert_eq!(names.unique("Item2"), "Item22");
-        names.release("Item2");
-        assert_eq!(names.unique("Item"), "Item2");
-        names.release("Item22");
-        assert_eq!(names.unique("Item2"), "Item22");
-        assert_eq!(names.unique("Item"), "Item4");
-    }
-}

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/holon-sh/typ"
+	typ "github.com/holon-sh/typr"
 )
 
 func TestParseMetadataRefusesDocumentsOutsideTheFormat(t *testing.T) {

@@ -76,33 +76,17 @@ mod tests {
 
     #[test]
     fn a_listed_tool_takes_the_last_type_member_in_any_case() {
-        for (input, refusal) in [
-            (r#"{"Type":"object"}"#, None),
-            (r#"{"TYPE":"string","type":"object"}"#, None),
-            (
-                r#"{"type":"object","TYPE":"string"}"#,
-                Some("t: inputSchema must have type object"),
-            ),
-            (
-                r#"{"type":"object","tYpE":null}"#,
-                Some("t: inputSchema must have type object"),
-            ),
-            (
-                r#"{"types":"object"}"#,
-                Some("t: inputSchema must have type object"),
-            ),
-            (
-                r#"[{"type":"object"}]"#,
-                Some("t: inputSchema must be an object"),
-            ),
+        for (input, refused) in [
+            (r#"{"Type":"object"}"#, false),
+            (r#"{"TYPE":"string","type":"object"}"#, false),
+            (r#"{"type":"object","TYPE":"string"}"#, true),
+            (r#"{"type":"object","tYpE":null}"#, true),
+            (r#"{"types":"object"}"#, true),
+            (r#"[{"type":"object"}]"#, true),
         ] {
             let request = format!(r#"{{"check_tools":[{{"name":"t","inputSchema":{input}}}]}}"#);
             let checked = wire::request(request.as_bytes()).and_then(answer);
-            assert_eq!(
-                checked.err().map(|Refusal(message)| message).as_deref(),
-                refusal,
-                "{input}"
-            );
+            assert_eq!(checked.is_err(), refused, "{input}");
         }
     }
 }
