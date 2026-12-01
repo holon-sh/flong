@@ -1,6 +1,5 @@
 {
   "name": "@holon-sh/typ",
-  "version": "0.0.1",
   "description": "typ.wasm and a Node.js host that sends it one request",
   "repository": {
     "type": "git",
@@ -8,18 +7,13 @@
   },
   "license": "MIT",
   "type": "module",
-  "engines": {
-    "node": ">=22"
-  },
-  "exports": {
-    ".": {
-      "types": "./typ.d.ts",
-      "default": "./typ.js"
-    }
-  },
+  "exports": "./typ.js",
   "files": [
     "typ.js",
     "typ.d.ts",
     "typ.wasm"
-  ]
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
 }
