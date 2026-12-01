@@ -50,7 +50,7 @@ Tests:
 go test ./...
 cargo test
 npm ci && npm test
-uv build --wheel && uv run --isolated --no-project --with dist/holon_sh_typ-0.0.0-py3-none-any.whl --with pytest pytest typ_test.py
+uv build --wheel && uv run --project tooling --with dist/*.whl pytest typ_test.py
 ```
 
 The tests that run Node, Python and the type checkers against generated clients need `tooling/` installed and the `toolchains` tag:
