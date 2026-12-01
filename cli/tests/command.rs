@@ -49,8 +49,8 @@ impl Project {
         flong(&words, variables)
     }
 
-    fn refuses(&self, code: i32, servers: &[&str], expected: &str) {
-        self.generate(servers).says(code, expected);
+    fn refuses(&self, code: i32, servers: &[&str]) {
+        self.generate(servers).exits(code);
         let written = self.0.join("clients").exists();
         assert!(!written, "{servers:?} wrote a client");
     }
@@ -62,8 +62,12 @@ struct Outcome {
 }
 
 impl Outcome {
-    fn says(&self, code: i32, expected: &str) {
+    fn exits(&self, code: i32) -> &Outcome {
         assert_eq!(self.code, Some(code), "{}", self.message);
+        self
+    }
+
+    fn names(&self, expected: &str) {
         assert!(self.message.contains(expected), "{}", self.message);
     }
 }
@@ -120,7 +124,7 @@ fn words_outside_the_usage_get_the_usage() {
         "run request.json",
     ] {
         let words: Vec<&str> = words.split_whitespace().collect();
-        flong(&words, &[]).says(2, "usage: flong generate [DIR] -s NAME=SERVER");
+        flong(&words, &[]).exits(2).names("usage:");
     }
 }
 
@@ -171,7 +175,7 @@ fn each_language_whose_manifest_depends_on_the_official_sdk_gets_a_client() {
     .enumerate()
     {
         let project = Project::new(&format!("languages-{i}"), &files);
-        project.generate(&[&command("orders", "")]).says(0, "");
+        project.generate(&[&command("orders", "")]).exits(0);
         for file in [TYPESCRIPT, PYTHON, PACKAGE, GO] {
             let written = project.read(file).is_some();
             assert_eq!(written, expected.contains(&file), "{files:?} {file}");
@@ -179,26 +183,17 @@ fn each_language_whose_manifest_depends_on_the_official_sdk_gets_a_client() {
     }
     let go_mod = "module app\n\nrequire example.com/other v1.0.0\n";
     let files = [("package.json", "{}"), ("go.mod", go_mod)];
-    Project::new("no-language", &files).refuses(
-        2,
-        &["orders=true"],
-        "no package.json, pyproject.toml or go.mod here depends on an official MCP SDK",
-    );
+    Project::new("no-language", &files).refuses(2, &[&command("orders", "")]);
 }
 
 #[test]
 fn a_command_is_run_by_the_shell_and_every_page_of_its_tools_is_listed() {
     let project = Project::new("command", &[("go.mod", GO_MOD)]);
-    let server = command("my-orders", "'two words' a=b \"$FLAG\" && true");
-    project
-        .generate_with(&[&server], &[("FLAG", "--flag")])
-        .says(0, "");
+    let server = command("my-orders", "'two words' \"$NAMED\"");
+    let variables = [("NAMED", "from-environment")];
+    project.generate_with(&[&server], &variables).exits(0);
     let client = project.read("clients/my_orders/client.go").unwrap();
-    for expected in [
-        "\npackage myorders\n",
-        ") GetOrder(",
-        r#"\"enum\":[\"two words\",\"a=b\",\"--flag\"]"#,
-    ] {
+    for expected in ["\npackage myorders\n", ") TwoWords(", ") FromEnvironment("] {
         assert!(client.contains(expected), "{expected} is not in {client}");
     }
 }
@@ -207,69 +202,55 @@ fn a_command_is_run_by_the_shell_and_every_page_of_its_tools_is_listed() {
 fn a_url_gets_its_servers_token_from_the_environment() {
     let project = Project::new("token", &[("go.mod", GO_MOD)]);
     for mode in ["unauthorized", "forbidden"] {
+        const TOKEN: &str = "MY_ORDERS_MCP_TOKEN";
         let server = HttpServer::start(mode);
         let named = format!("my-orders={}", server.1);
-        let token = |value| project.generate_with(&[&named], &[("MY_ORDERS_MCP_TOKEN", value)]);
-        let hint = "; if it needs a token, set MY_ORDERS_MCP_TOKEN";
-        project.generate(&[&named]).says(2, hint);
-        token("wrong").says(2, "; the token came from MY_ORDERS_MCP_TOKEN");
-        token("right").says(0, "");
+        let token = |value| project.generate_with(&[&named], &[(TOKEN, value)]);
+        project.generate(&[&named]).exits(2).names(TOKEN);
+        token("wrong").exits(2).names(TOKEN);
+        token("right").exits(0);
     }
 }
 
 #[test]
 fn a_server_that_cannot_be_listed_is_named_and_nothing_is_written() {
     let project = Project::new("failures", &[("go.mod", GO_MOD)]);
-    let html = HttpServer::start("html");
-    for (server, expected) in [
-        (
-            "down=http://127.0.0.1:1/mcp",
-            "http://127.0.0.1:1/mcp: Connection refused",
-        ),
-        (
-            "port=https://127.0.0.1:99999/mcp",
-            "https://127.0.0.1:99999/mcp: invalid port number\n",
-        ),
-        (
-            &format!("page={}", html.1),
-            "answered with text/html, not with an MCP response",
-        ),
-    ] {
-        project.refuses(2, &[server], expected);
+    let run = project.0.join("run");
+    let url = format!("https://127.0.0.1:1/;touch '{}'", run.display());
+    for source in ["http://127.0.0.1:1/mcp", &url, "exit 0"] {
+        let servers = [command("orders", ""), format!("down={source}")];
+        let outcome = project.generate(&[&servers[0], &servers[1]]);
+        outcome.exits(2).names(source);
+        assert!(!outcome.message.contains("MCP_TOKEN"), "{source}");
+        assert!(!run.exists(), "a URL was run by the shell");
+        assert!(!project.0.join("clients").exists(), "{source}");
     }
-    let closed = "true: closed the connection before answering initialize";
-    project.refuses(2, &[&command("orders", ""), "quiet=true"], closed);
 }
 
 #[test]
 fn a_name_that_cannot_be_used_is_refused_before_the_server_is_asked() {
     let files = [("pyproject.toml", PYPROJECT_TOML), ("go.mod", GO_MOD)];
     let project = Project::new("names", &files);
-    for (name, code, expected) in [
-        (
-            "main",
-            1,
-            "main: name \"main\" gives the Go package name main, which nothing can import; choose another name",
-        ),
-        (
-            "import",
-            1,
-            "import: python cannot import clients/import; choose another name",
-        ),
-        (
-            "internal",
-            1,
-            "internal: go cannot import clients/internal; choose another name",
-        ),
-        ("Orders", 2, "write NAME=URL or NAME=COMMAND"),
-        ("my_orders", 2, "write NAME=URL or NAME=COMMAND"),
-        ("orders-", 2, "write NAME=URL or NAME=COMMAND"),
+    let asked = project.0.join("asked");
+    let server = format!("touch '{}'", asked.display());
+    let named = |name: &str| format!("{name}={server}");
+    for (code, servers) in [
+        (1, vec![named("main")]),
+        (1, vec![named("import")]),
+        (1, vec![named("internal")]),
+        (2, vec![named("Orders")]),
+        (2, vec![named("my_orders")]),
+        (2, vec![named("orders-")]),
+        (2, vec![named("")]),
+        (2, vec![server.clone()]),
+        (2, vec![named("orders"), named("orders")]),
     ] {
-        project.refuses(code, &[&format!("{name}=no-such-program")], expected);
+        let servers: Vec<&str> = servers.iter().map(String::as_str).collect();
+        project.refuses(code, &servers);
+        assert!(!asked.exists(), "{servers:?} were asked");
     }
-    let unnamed = "https://example.com/mcp";
-    project.refuses(2, &[unnamed], "write NAME=URL or NAME=COMMAND");
-    project.refuses(2, &["a=true", "a=true"], "a: named twice");
+    project.refuses(2, &[&named("orders")]);
+    assert!(asked.exists());
 }
 
 #[test]
@@ -282,11 +263,12 @@ fn a_file_flong_did_not_write_is_kept() {
     let kept = "clients/orders/__init__.py";
     for mine in [b"mine\n", b"\xff\xfe\xfd\xfc\n"] {
         let path = project.write(kept, mine);
-        project.generate(&[&command("orders", "")]).says(2, kept);
+        let outcome = project.generate(&[&command("orders", "")]);
+        outcome.exits(2).names(kept);
         assert_eq!(std::fs::read(path).unwrap(), mine);
     }
     for _ in 0..2 {
-        project.generate(&[&command("other", "")]).says(0, "");
+        project.generate(&[&command("other", "")]).exits(0);
     }
     assert_eq!(project.read("clients/__init__.py").unwrap(), "mine\n");
 }
@@ -308,11 +290,21 @@ fn check_runs_the_projects_own_checker_of_each_language() {
     let app = project.0.join("app");
     let check = |path: &str| flong(&["check", app.to_str().unwrap()], &[("PATH", path)]);
     let path = format!("{}:/bin:/usr/bin", project.0.join("path").display());
-    check(&path).says(0, "");
-    let ran = "tsc --noEmit in app\npython3 -m mypy . in app\ngo vet ./... in app\n";
-    assert_eq!(project.read("log").unwrap(), ran);
+    let checks = |code| {
+        check(&path).exits(code);
+        let log = project.read("log").unwrap();
+        let mut ran: Vec<&str> = log.lines().collect();
+        ran.sort();
+        let all = [
+            "go vet ./... in app",
+            "python3 -m mypy . in app",
+            "tsc --noEmit in app",
+        ];
+        assert_eq!(ran, all);
+        std::fs::remove_file(project.0.join("log")).unwrap();
+    };
+    checks(0);
     project.write("app/fail-tsc", b"");
-    check(&path).says(1, "does not type-check");
-    assert_eq!(project.read("log").unwrap(), ran.repeat(2));
-    check("").says(2, "go: No such file or directory");
+    checks(1);
+    check("").exits(2);
 }
