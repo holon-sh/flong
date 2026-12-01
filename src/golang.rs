@@ -225,7 +225,7 @@ fn struct_fields<'t>(
         Type::Intersection(items) => items,
         _ => return None,
     };
-    let Merged { fields, open } = declarations.merged(items, expand)?;
+    let Merged { fields, open } = declarations.merged(items, |base| expand && !base.cyclic)?;
     go_struct(fields.iter().map(|field| field.name.as_str()), open).then_some(fields)
 }
 

@@ -26,6 +26,8 @@
         "numericType": {"type": 7, "properties": {"p": {"type": "boolean"}}},
         "cycle": {"$ref": "#/$defs/Node"},
         "nodes": {"$ref": "#/$defs/Nodes"},
+        "component": {"$ref": "#/$defs/Component"},
+        "outer": {"allOf": [{"type": "object", "properties": {"inner": {"allOf": [{"$ref": "#/$defs/Base"}, {"type": "object", "properties": {"more": {"type": "string"}}}]}}}, {"type": "object", "properties": {"z": {"type": "string"}}}]},
         "crossed": {"$ref": "#/$defs/CrossedName"},
         "extended": {"$ref": "#/$defs/Extended"},
         "endless": {"$ref": "#/$defs/Endless"},
@@ -48,6 +50,8 @@
       "$defs": {
         "Node": {"type": "object", "properties": {"next": {"$ref": "#/$defs/Node"}, "value": {"type": "integer"}}, "required": ["value"], "additionalProperties": false},
         "Base": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
+        "Component": {"type": "object", "properties": {"children": {"type": "array", "items": {"$ref": "#/$defs/Container"}}}},
+        "Container": {"allOf": [{"$ref": "#/$defs/Component"}, {"type": "object", "properties": {"title": {"type": "string"}}}]},
         "Crossed": {"type": "object", "properties": {"name": {"type": "object", "properties": {"q": {"type": "string"}}}}},
         "CrossedName": {"type": "object", "properties": {"x": {"$ref": "#/$defs/Crossed"}}},
         "Endless": {"type": "object", "properties": {"next": {"anyOf": [{"$ref": "#/$defs/Endless"}, {"$ref": "#/$defs/Endless"}]}}, "required": ["next"]},

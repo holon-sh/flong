@@ -92,12 +92,16 @@ impl Index<DeclarationId> for Declarations {
 }
 
 impl Declarations {
-    pub fn merged<'t>(&'t self, items: &'t [Type], expand: bool) -> Option<Merged<'t>> {
+    pub fn merged<'t>(
+        &'t self,
+        items: &'t [Type],
+        expands: impl Fn(&Declaration) -> bool,
+    ) -> Option<Merged<'t>> {
         let mut fields = BTreeMap::new();
         let mut open = false;
         for item in items {
             let item = match item.unwrapped() {
-                Type::Declared(id) if expand && !self[*id].cyclic => self[*id].value.unwrapped(),
+                Type::Declared(id) if expands(&self[*id]) => self[*id].value.unwrapped(),
                 item => item,
             };
             let Type::Object { fields: own, rest } = item else {

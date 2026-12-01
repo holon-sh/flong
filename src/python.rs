@@ -1,11 +1,11 @@
 use std::collections::BTreeSet;
-use std::mem;
+use std::{mem, ptr};
 
 use crate::generate::Files;
 use crate::json::quoted;
-use crate::names::{Allocator, ascii_words, server_identifier, type_identifier, unusable};
+use crate::names::{Allocator, Map, ascii_words, server_identifier, type_identifier, unusable};
 use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
-use crate::share::{Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Scope, Shape, Type};
+use crate::share::{Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Scope, Type};
 use crate::tools::{Refusal, Tools, encode_tools};
 
 const KEYWORDS: [&str; 35] = [
@@ -101,22 +101,12 @@ struct Emitter<'d> {
     scope: Scope<'d>,
     shapes: Vec<String>,
     emitted: BTreeSet<DeclarationId>,
-    declaring: bool,
+    defined: BTreeSet<DeclarationId>,
+    members: Map<*const Field, String>,
     merging: bool,
 }
 
 impl Emitter<'_> {
-    fn declare(&mut self, shape: &Shape) {
-        let declarations = self.scope.declarations;
-        self.declaring = true;
-        for &id in &shape.declared {
-            if declarations[id].cyclic {
-                self.emit(id);
-            }
-        }
-        self.declaring = false;
-    }
-
     fn emit(&mut self, id: DeclarationId) {
         let value = &self.scope.declarations[id].value;
         self.emitted.insert(id);
@@ -135,18 +125,31 @@ impl Emitter<'_> {
                 .push(format!("{name}: _typing.TypeAlias = {rendered}"));
         }
         self.merging = merging;
+        self.defined.insert(id);
+    }
+
+    fn emit_before_use(&mut self, id: DeclarationId) {
+        if !self.scope.declarations[id].cyclic && !self.emitted.contains(&id) {
+            self.emit(id);
+        }
     }
 
     fn members<'t>(&mut self, fields: impl IntoIterator<Item = &'t Field>, name: &str) -> String {
         let members = fields.into_iter().map(|field| {
+            let written = ptr::from_ref(field);
+            if let Some(member) = self.members.get(&written) {
+                return member.clone();
+            }
             let name = format!("{name}{}", type_identifier(&field.name));
             let rendered = self.render(&field.value, &name);
             let key = quoted(&field.name);
-            if field.required {
+            let member = if field.required {
                 format!("{key}: {rendered}")
             } else {
                 format!("{key}: _typing.NotRequired[{rendered}]")
-            }
+            };
+            self.members.insert(written, member.clone());
+            member
         });
         members.collect::<Vec<_>>().join(", ")
     }
@@ -169,14 +172,12 @@ impl Emitter<'_> {
         let declarations = self.scope.declarations;
         match value {
             Type::Declared(id) => {
-                let cyclic = declarations[*id].cyclic;
-                if !cyclic && !self.emitted.contains(id) {
-                    self.emit(*id);
-                }
-                if self.declaring && cyclic {
-                    quoted(self.scope.name(*id))
+                self.emit_before_use(*id);
+                let name = self.scope.name(*id);
+                if self.defined.contains(id) {
+                    name.to_string()
                 } else {
-                    self.scope.name(*id).to_string()
+                    quoted(name)
                 }
             }
             Type::Never => "_typing.Never".into(),
@@ -207,16 +208,31 @@ impl Emitter<'_> {
                     items.iter().map(|item| self.render(item, name)).collect();
                 union(&rendered)
             }
-            Type::Intersection(items) => match declarations.merged(items, !self.merging) {
-                None => "_builtins.object".into(),
-                Some(Merged { fields, .. }) if fields.is_empty() => map("_builtins.object"),
-                Some(Merged { fields, .. }) => {
-                    let merging = mem::replace(&mut self.merging, true);
-                    let rendered = self.inline(fields, name);
-                    self.merging = merging;
-                    rendered
+            Type::Intersection(items) => {
+                let merging = self.merging;
+                if let [only @ Type::Declared(id)] = items.as_slice()
+                    && closed(&declarations[*id].value)
+                {
+                    return self.render(only, name);
                 }
-            },
+                let Some(Merged { fields, .. }) =
+                    declarations.merged(items, |base| !merging || !base.cyclic)
+                else {
+                    return "_builtins.object".into();
+                };
+                if fields.is_empty() {
+                    return map("_builtins.object");
+                }
+                for item in items {
+                    if let Type::Declared(id) = item.unwrapped() {
+                        self.emit_before_use(*id);
+                    }
+                }
+                self.merging = true;
+                let rendered = self.inline(fields, name);
+                self.merging = merging;
+                rendered
+            }
             Type::Object {
                 fields,
                 rest: Rest::Closed,
@@ -324,7 +340,8 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         scope: Scope::new(catalog, Allocator::reserving(&reserved)),
         shapes: Vec::new(),
         emitted: BTreeSet::new(),
-        declaring: false,
+        defined: BTreeSet::new(),
+        members: Map::default(),
         merging: false,
     };
     let mut exports: [Vec<String>; 4] = Default::default();
@@ -333,8 +350,10 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     )];
     for ((name, tool), method) in catalog.tools.iter().zip(&methods) {
         let prefix = type_identifier(name);
-        for shape in tool.shapes() {
-            emitter.declare(shape);
+        for &id in tool.shapes().flat_map(|shape| &shape.declared) {
+            if catalog.declarations[id].cyclic {
+                emitter.emit(id);
+            }
         }
         let (input, arguments) = emitter.input(&tool.input.value, &format!("{prefix}Input"));
         let output = tool.output.as_ref();
