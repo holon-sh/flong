@@ -5,15 +5,16 @@ on:
 permissions:
   contents: read
 jobs:
-  program:
+  core:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
-      - name: The crate has no dependencies and forbids unsafe code
+      - name: The core has no dependencies and forbids unsafe code
         run: |
           test "$(cargo tree --locked --edges all --prefix none | wc -l)" -eq 1
+          grep -qx '#!\[forbid(unsafe_code)\]' src/lib.rs
           grep -qx '#!\[forbid(unsafe_code)\]' src/main.rs
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
@@ -52,31 +53,18 @@ jobs:
           cache-dependency-path: go/go.sum
       - run: go vet ./...
       - run: go test -race ./...
-  node:
+  binary:
+    uses: ./.github/workflows/binary.yml
+    with:
+      tag: v0.0.0-dev.0
+  cli:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
-        working-directory: node
+        working-directory: cli
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - run: npm ci
-      - run: npm test
-  python:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: python
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
-        with:
-          python-version: '3.12'
-          enable-cache: false
-      - run: uv build --wheel
-      - run: uv run --locked --project ../tooling --with dist/*.whl python -m mypy --strict src tests
-      - run: uv run --locked --project ../tooling --with dist/*.whl python -m pytest tests
+      - run: rustup toolchain install
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings

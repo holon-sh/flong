@@ -1,14 +1,11 @@
 use std::collections::BTreeMap;
 
 use crate::json::{Reader, Value, quoted};
-use crate::{answer, wire};
 
 const TARGETS: [&str; 3] = ["typescript", "python", "go"];
 
 fn run(request: &str) -> Result<String, String> {
-    wire::request(request.as_bytes())
-        .and_then(answer)
-        .map_err(|refusal| refusal.0)
+    crate::run(request.as_bytes())
 }
 
 pub fn read(text: &[u8]) -> Value {

@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+for request in examples/*.json; do
+  expected=${request%.json}.answer
+  test -f "$expected" || expected=${request%.json}.refusal
+  "$@" run < "$request" | cmp - "$expected"
+done
+generated=$(mktemp -d)
+for language in typescript python go; do
+  echo '{"tools": [{"name": "get_order", "inputSchema": {"type": "object"}}]}' | "$@" generate "$language" "$generated/$language/orders" stdin
+  ls "$generated/$language/orders"
+done

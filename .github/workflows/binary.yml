@@ -1,0 +1,68 @@
+name: Binary
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, runner: macos-15 }
+          - { target: x86_64-apple-darwin, runner: macos-15-intel }
+          - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm }
+          - { target: x86_64-unknown-linux-musl, runner: ubuntu-24.04 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install && rustup target add ${{ matrix.target }}
+      - run: cargo test --locked --release --target ${{ matrix.target }}
+        working-directory: cli
+      - run: cargo build --locked --release --target ${{ matrix.target }}
+        working-directory: cli
+      - name: The binary answers every example and generates every language
+        run: |
+          mkdir binaries
+          cp cli/target/${{ matrix.target }}/release/flong binaries/flong-${{ matrix.target }}
+          packaging/check binaries/flong-${{ matrix.target }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flong-${{ matrix.target }}
+          path: binaries
+  packages:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: flong-*
+          path: binaries
+          merge-multiple: true
+      - name: Build the npm packages and the wheels
+        run: |
+          python3 packaging/package.py ${{ inputs.tag }} binaries packages
+          for package in packages/*/; do npm pack "./$package" --pack-destination packages; done
+      - name: npx and uvx run the packaged binary
+        run: |
+          packaging/check npx --yes --package ./packages/holon-sh-flong-[0-9]*.tgz --package ./packages/holon-sh-flong-linux-x64-*.tgz flong
+          packaging/check uvx --from ./packages/flong-*-manylinux_2_17_x86_64*.whl flong
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: |
+            packages/*.tgz
+            packages/*.whl

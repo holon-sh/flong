@@ -5,22 +5,45 @@
 ## Install
 
 ```sh
-go get github.com/holon-sh/flong/go  # go
-npm install @holon-sh/flong          # node
-uv add flong                         # python
+npx @holon-sh/flong                  # npm
+uvx flong                            # PyPI
+go get github.com/holon-sh/flong/go  # Go library
 ```
 
-## Requests
+Each [release](https://github.com/holon-sh/flong/releases) has the binary for macOS and Linux, on arm64 and x64.
 
-A request is one JSON object naming a function, and [examples/](examples) has a request for each function beside what it returns. A tool is written as `tools/list` returns it.
+## Usage
 
-| Request | Answer |
+```
+flong generate <language> <directory> url <url> [<name>: <value>]...
+flong generate <language> <directory> command <program> [<argument>]...
+flong generate <language> <directory> stdin
+flong run
+```
+
+`<language>` is `typescript`, `python` or `go`. The last part of `<directory>` is the server's name in the generated code. `stdin` is a saved `tools/list` result. `flong run` reads one request on stdin and writes its answer on stdout.
+
+| Exit code | |
 |---|---|
-| `{"check_tools": [tool, ...]}` | nothing, or the first rule a tool breaks |
-| `{"generate": {"target": "typescript" \| "python" \| "go", "name": "orders", "tools": [tool, ...]}}` | each generated file's name and contents |
+| 0 | generated, or answered |
+| 1 | refused: the language, the name or a tool breaks a rule |
+| 2 | the arguments are wrong, or the server, stdin or a file failed |
 
-<details open>
-<summary><h4>Go</h4></summary>
+| Language | Files |
+|---|---|
+| `typescript` | `index.mjs`, `index.d.mts` |
+| `python` | `__init__.py` |
+| `go` | `client.go`, `types.go` |
+
+## Examples
+
+```sh
+npx @holon-sh/flong generate typescript src/deepwiki url https://mcp.deepwiki.com/mcp
+uvx flong generate python clients/orders url https://example.com/mcp "Authorization: Bearer $TOKEN"
+flong generate go internal/orders command node server.js --port=8931
+flong generate go internal/orders stdin < tools.json
+flong run < examples/generate-go.json
+```
 
 ```go
 import flong "github.com/holon-sh/flong/go"
@@ -32,41 +55,11 @@ files, err := flong.Generate(flong.GenerateRequest{
 })
 ```
 
-</details>
+## Requests
 
-<details open>
-<summary><h4>TypeScript</h4></summary>
+A request is one JSON object naming a function, and [examples/](examples) has requests beside what they return. A tool is written as `tools/list` returns it.
 
-```ts
-import { run } from "@holon-sh/flong";
-
-const tools = [{ name: "get_order", inputSchema: { type: "object" } }];
-const outcome = run(JSON.stringify({ generate: { target: "typescript", name: "orders", tools } }));
-if (outcome.kind === "answered") console.log(JSON.parse(outcome.answer));
-```
-
-</details>
-
-<details open>
-<summary><h4>Python</h4></summary>
-
-```python
-import json
-from flong import Answered, run
-
-tools = [{"name": "get_order", "inputSchema": {"type": "object"}}]
-outcome = run(json.dumps({"generate": {"target": "python", "name": "orders", "tools": tools}}))
-if isinstance(outcome, Answered):
-    print(json.loads(outcome.answer))
-```
-
-</details>
-
-<details open>
-<summary><h4>Any WASI runtime</h4></summary>
-
-```sh
-wasmtime go/flong.wasm < examples/generate-go.json
-```
-
-</details>
+| Request | Answer |
+|---|---|
+| `{"check_tools": [tool, ...]}` | nothing, or the first rule a tool breaks |
+| `{"generate": {"target": "typescript" \| "python" \| "go", "name": "orders", "tools": [tool, ...]}}` | each generated file's name and contents |
