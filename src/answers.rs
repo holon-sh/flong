@@ -95,7 +95,7 @@ fn a_request_that_breaks_a_rule_is_refused() {
         ("no function", "{}".into()),
         ("not an object", "[]".into()),
         ("unknown function", r#"{"check_tools": []}"#.into()),
-        ("two functions", r#"{"check": [], "generate": {}}"#.into()),
+        ("two functions", r#"{"check": [], "check": []}"#.into()),
         ("text after the request", r#"{"check": []} {}"#.into()),
         ("unknown target", generate("wasm", "x", "[]")),
         ("tools null", generate("go", "x", "null")),
@@ -419,6 +419,33 @@ fn types_are_declared_in_the_order_the_schema_reaches_them() {
             let types = types(target, &schema);
             assert_eq!(declared(&types, prefix), names, "{target} {schema}");
         }
+    }
+}
+
+#[test]
+fn types_that_differ_in_one_character_are_not_merged() {
+    const LONGEST: usize = 192;
+    let one = |length: usize, at: usize| "a".repeat(at) + "b" + &"a".repeat(length - at - 1);
+    let constants: Vec<String> = (1..=LONGEST)
+        .flat_map(|length| ["a".repeat(length), one(length, length - 1)])
+        .chain((0..LONGEST - 1).map(|at| one(LONGEST, at)))
+        .map(|text| quoted(&text))
+        .collect();
+    let properties: Vec<String> = constants
+        .iter()
+        .enumerate()
+        .map(|(i, constant)| {
+            let value = property(&format!(r#"{{"const": {constant}}}"#));
+            format!(r#""p{i}": {value}"#)
+        })
+        .collect();
+    let schema = format!(
+        r#"{{"type": "object", "properties": {{{}}}}}"#,
+        properties.join(", ")
+    );
+    let types = types("typescript", &schema);
+    for constant in &constants {
+        assert!(types.contains(constant), "{constant} was merged away");
     }
 }
 
