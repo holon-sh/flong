@@ -1,0 +1,11 @@
+[
+    {"name": "choose", "inputSchema": {"type": "object", "anyOf": [
+        {"anyOf": [
+            {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
+            {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}]},
+        {"type": "object", "properties": {"all": {"const": true}}, "required": ["all"]}]}},
+    {"name": "collide", "inputSchema": {"type": "object", "properties": {
+        "p": {"title": "AB", "type": "object", "properties": {
+            "e": {"title": "A", "type": "object", "properties": {
+                "b": {"type": "object", "properties": {"p": {"type": "string"}}}}}}}}}}
+]

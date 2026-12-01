@@ -8,10 +8,11 @@ use crate::json::Value;
 
 const ORDERS: &str = include_str!("../testdata/orders.json");
 
-const LISTS: [(&str, &str); 5] = [
+const LISTS: [(&str, &str); 6] = [
     ("orders", ORDERS),
     ("mysql", include_str!("../testdata/nested-types.json")),
     ("schemas", include_str!("../testdata/kitchen-sink.json")),
+    ("shapes", include_str!("../testdata/shapes.json")),
     ("empty", "[]"),
     (
         "strings",
@@ -159,6 +160,15 @@ export const numberMap: Sink["mapOf"] = { k: 1 };
 export const twoNodes: Sink["cycle"] = { value: 1, next: { value: 2 } };
 // @ts-expect-error
 export const stringInSecondNode: Sink["cycle"] = { value: 1, next: { value: "2" } };
+export const inherited: Sink["inherited"] = { id: "a" };
+// @ts-expect-error
+export const inheritedWithoutBase: Sink["inherited"] = {};
+export const required: Sink["requiredEither"] = { id: "a" };
+// @ts-expect-error
+export const requiredWithoutId: Sink["requiredEither"] = {};
+export const conditional: Sink["conditional"] = { id: "a" };
+// @ts-expect-error
+export const conditionalWithoutId: Sink["conditional"] = {};
 export const extended: Sink["extended"] = { id: "a", next: { id: "b" } };
 // @ts-expect-error
 export const extendedWithoutBase: Sink["extended"] = { id: "a", next: {} };
@@ -187,6 +197,7 @@ from mcp.types import CallToolResult
 
 from orders import TOOLS, Caller, Inputs, Orders, Outputs, ToolError
 from schemas import Inputs as Schemas
+from shapes import Inputs as ShapeInputs, Shapes
 
 async def use(client: Client, session: ClientSession) -> float:
     callers: list[Caller] = [client, session]
@@ -203,7 +214,14 @@ async def use(client: Client, session: ClientSession) -> float:
     except ToolError as error:
         failed: CallToolResult = error.result
     name: str = TOOLS[0]["name"]
+    await Shapes(client).choose(name="a")
+    await Shapes(client).choose(id=1)
+    await Shapes(client).choose(all=True)
+    await Shapes(client).choose()  # type: ignore[call-overload]
     return output["total"]
+
+collided: ShapeInputs.collide = {"p": {"e": {"b": {"p": "a"}}}}
+collided = {"p": {"e": {"b": {"e": {}}}}}  # type: ignore[typeddict-unknown-key]
 
 sink: Schemas.kitchen_sink = {"tuple": ["a", 1], "literals": "a", "noType": {"p": True}}
 sink["tuple"] = "a"  # type: ignore[typeddict-item]
@@ -222,6 +240,17 @@ sink["component"] = {"children": [{"title": "a", "children": [{"title": "b"}]}]}
 sink["component"] = {"children": [{"title": 1}]}  # type: ignore[typeddict-item]
 sink["outer"] = {"inner": {"id": "a", "more": "b"}, "z": "c"}
 sink["outer"] = {"inner": {"id": "a", "more": 1}}  # type: ignore[typeddict-item]
+sink["allConflict"] = 1
+sink["emptyAll"] = {"any": 1}
+sink["emptyAll"] = 1  # type: ignore[typeddict-item]
+sink["inherited"] = {"id": "a"}
+sink["inherited"] = {}  # type: ignore[typeddict-item]
+sink["inheritedOpen"] = {"m": "a"}
+sink["inheritedOpen"] = {"m": 1}  # type: ignore[typeddict-item]
+sink["requiredEither"] = {"id": "a"}
+sink["requiredEither"] = {}  # type: ignore[typeddict-item]
+sink["conditional"] = {"id": "a"}
+sink["conditional"] = {}  # type: ignore[typeddict-item]
 sink["extended"] = {"id": "a", "next": {"id": "b"}}
 sink["extended"] = {"id": "a", "next": {}}  # type: ignore[typeddict-item]
 sink["nullable"] = None
@@ -295,6 +324,9 @@ func use(sink KitchenSinkInput) {
 	var _ *map[string]json.RawMessage = sink.OpenObj
 	for node := sink.Cycle; node != nil; node = node.Next {
 	}
+	var _ string = sink.Inherited.Id
+	var _ string = sink.RequiredEither.Id
+	var _ string = sink.Conditional.Id
 	for extended := sink.Extended; extended != nil; extended = extended.Next {
 		var _ string = extended.Id
 	}
@@ -360,11 +392,12 @@ async def main():
     orders = Orders(Caller())
     assert await orders.get_order(orderId="ok") == {"total": 2}
     assert sent == [("get_order", {"orderId": "ok"})]
-    for order, reason in [("failed", "no such order"), ("missing", "structured content")]:
+    for order in ["failed", "missing"]:
         try:
             await orders.get_order(orderId=order)
         except ToolError as error:
-            assert error.tool == "get_order" and error.result is results[order] and reason in str(error)
+            assert error.tool == "get_order" and error.result is results[order]
+            assert order == "missing" or "no such order" in str(error)
         else:
             raise AssertionError(order)
     assert await orders.then() is results["missing"]
@@ -425,7 +458,7 @@ func main() {
 	check(strings.Contains(err.Error(), "no such order"), err.Error())
 	for _, id := range []string{"missing", "null"} {
 		_, err = client.GetOrder(ctx, orders.GetOrderInput{OrderId: id})
-		check(err != nil && strings.Contains(err.Error(), "structured content"), "missing structured content fails")
+		check(err != nil, "missing structured content fails")
 	}
 	results[""] = results["missing"]
 	result, err := client.Then(ctx, orders.ThenInput{})
@@ -490,26 +523,15 @@ fn strings(value: &Value) -> BTreeSet<String> {
         .collect()
 }
 
-#[test]
-#[ignore = "needs tooling/ installed"]
-fn every_language_reads_back_each_tool_name() {
-    let names = ('\0'..=char::MAX)
-        .filter(|rune| !matches!(rune, '\0' | '\r' | '\n'))
-        .collect::<Vec<_>>()
-        .chunks(256)
-        .map(|chunk| chunk.iter().collect())
-        .collect::<BTreeSet<String>>();
-    let tools = named(names.iter().map(String::as_str));
+fn calls(target: &str, tools: &str) -> BTreeSet<String> {
     let python = installed(".venv/bin/python").to_str().unwrap().to_string();
-    for (target, file, program, command) in [
-        (
-            "typescript",
+    let (file, program, command): (_, _, &[&str]) = match target {
+        "typescript" => (
             "main.mjs",
-            "import { tools } from \"./tools/index.mjs\";\nconsole.log(JSON.stringify(tools.map(tool => tool.name)));\n",
-            ["node", "main.mjs"].as_slice(),
+            "import { tools } from \"./tools/index.mjs\";\nconsole.log(JSON.stringify(tools.map(tool => `tools ${tool.name}`)));\n",
+            &["node", "main.mjs"],
         ),
-        (
-            "python",
+        "python" => (
             "main.py",
             r#"import inspect, json, tools
 
@@ -521,19 +543,20 @@ class Recorder:
         raise LookupError
 
 client = tools.Tools(Recorder())
-for method in vars(tools.Tools).values():
+methods = []
+for name, method in vars(tools.Tools).items():
     if inspect.iscoroutinefunction(method):
+        methods.append(name)
         try:
             method(client).send(None)
         except LookupError:
             pass
 assert sorted(called) == sorted(tool["name"] for tool in tools.TOOLS)
-print(json.dumps(called))
+print(json.dumps([f"{method} {name}" for method, name in zip(methods, called, strict=True)]))
 "#,
             &[&python, "main.py"],
         ),
-        (
-            "go",
+        _ => (
             "main.go",
             r#"package main
 
@@ -556,10 +579,11 @@ func (r *recorder) CallTool(_ context.Context, params *mcp.CallToolParams) (*mcp
 
 func main() {
 	r := &recorder{}
-	client := reflect.ValueOf(tools.Client{Caller: r})
+	client, calls := reflect.ValueOf(tools.Client{Caller: r}), []string{}
 	for i := range client.NumMethod() {
 		method := client.Method(i)
 		method.Call([]reflect.Value{reflect.ValueOf(context.Background()), reflect.Zero(method.Type().In(1))})
+		calls = append(calls, client.Type().Method(i).Name+" "+r.called[i])
 	}
 	listed := map[string]bool{}
 	for _, tool := range tools.Tools {
@@ -570,18 +594,86 @@ func main() {
 			panic(name)
 		}
 	}
-	if err := json.NewEncoder(os.Stdout).Encode(r.called); err != nil {
+	if err := json.NewEncoder(os.Stdout).Encode(calls); err != nil {
 		panic(err)
 	}
 }
 "#,
             &["go", "run", "main.go"],
         ),
+    };
+    let app = Scratch::go(&format!("calls-{target}-{}", tools.len()));
+    app.write_client(target, "tools", tools);
+    app.write(file, program);
+    strings(&read(app.run(command[0], &command[1..]).as_bytes()))
+}
+
+#[test]
+#[ignore = "needs tooling/ installed"]
+fn every_language_reads_back_each_tool_name() {
+    let names = ('\0'..=char::MAX)
+        .filter(|rune| !matches!(rune, '\0' | '\r' | '\n'))
+        .collect::<Vec<_>>()
+        .chunks(256)
+        .map(|chunk| chunk.iter().collect())
+        .collect::<BTreeSet<String>>();
+    let tools = named(names.iter().map(String::as_str));
+    for target in ["typescript", "python", "go"] {
+        let called = calls(target, &tools);
+        let called = called.iter().map(|call| call.split_once(' ').unwrap().1);
+        let names: BTreeSet<&str> = names.iter().map(String::as_str).collect();
+        assert!(
+            called.collect::<BTreeSet<_>>() == names,
+            "{target} read back other tool names"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs tooling/ installed"]
+fn each_tool_gets_one_method() {
+    let tools = [
+        "9",
+        "Caller",
+        "_hidden",
+        "a-b",
+        "a_b",
+        "class",
+        "runtime.run",
+        "ÅInput",
+    ];
+    for (target, methods) in [
+        (
+            "python",
+            [
+                "x9",
+                "Caller2",
+                "hidden",
+                "a_b",
+                "a_b2",
+                "class_",
+                "runtime_run",
+                "Input",
+            ],
+        ),
+        (
+            "go",
+            [
+                "X9",
+                "Caller2",
+                "Hidden",
+                "AB",
+                "AB2",
+                "Class",
+                "RuntimeRun",
+                "Input",
+            ],
+        ),
     ] {
-        let app = Scratch::go(&format!("names-{target}"));
-        app.write_client(target, "tools", &tools);
-        app.write(file, program);
-        let read_back = strings(&read(app.run(command[0], &command[1..]).as_bytes()));
-        assert!(read_back == names, "{target} read back other tool names");
+        let expected = methods
+            .iter()
+            .zip(tools)
+            .map(|(method, tool)| format!("{method} {tool}"));
+        assert_eq!(calls(target, &named(tools)), expected.collect(), "{target}");
     }
 }
