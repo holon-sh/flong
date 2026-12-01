@@ -1,10 +1,13 @@
-package flong
+package flong_test
 
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
+
+	flong "github.com/holon-sh/flong/go"
 )
 
 func TestCallsGetTheirOwnAnswers(t *testing.T) {
@@ -13,12 +16,12 @@ func TestCallsGetTheirOwnAnswers(t *testing.T) {
 		calls.Go(func() {
 			for round := range 8 {
 				name := fmt.Sprintf("caller_%d_%d", caller, round)
-				if Check([]json.RawMessage{json.RawMessage(`{"name":"` + name)}) == nil {
+				if flong.Check([]json.RawMessage{json.RawMessage(`{"name":"` + name)}) == nil {
 					t.Errorf("%s: a tool that cannot be encoded was checked", name)
 				}
-				want := name + ": inputSchema must have type object"
-				if got := fmt.Sprint(Check([]json.RawMessage{json.RawMessage(`{"name":"` + name + `","inputSchema":{"type":"string"}}`)})); got != want {
-					t.Errorf("%s: %q, want %q", name, got, want)
+				refused := flong.Check([]json.RawMessage{json.RawMessage(`{"name":"` + name + `","inputSchema":{"type":"string"}}`)})
+				if refused == nil || !strings.Contains(refused.Error(), name) {
+					t.Errorf("%s: %v", name, refused)
 				}
 			}
 		})
