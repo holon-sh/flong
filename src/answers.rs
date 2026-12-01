@@ -449,6 +449,38 @@ fn python_takes_each_of_an_inputs_alternatives_once_in_the_order_the_schema_list
 }
 
 #[test]
+fn python_writes_the_fields_of_a_merged_definition_once_for_every_merge() {
+    let python = |merges: &[&str]| {
+        let merged =
+            r##"{"allOf": [{"$ref": "#/$defs/D"}, {"type": "object", "properties": {"z": {}}}]}"##;
+        let merges: Vec<String> = merges
+            .iter()
+            .map(|name| format!(r#""{name}": {merged}, "#))
+            .collect();
+        let schema = format!(
+            r##"{{"type": "object", "properties": {{{}"clash": {{"allOf": [{{"type": "object", "properties": {{"a": {{"type": "string"}}}}}}, {{"type": "object", "properties": {{"a": {{"type": "integer"}}}}}}]}}, "none": {{"allOf": []}}, "one": {{"allOf": [{{"$ref": "#/$defs/D"}}]}}, "open": {{"allOf": [{{"$ref": "#/$defs/O"}}]}}}}, "$defs": {{
+                "C": {{"type": "object", "properties": {{"self": {{"$ref": "#/$defs/C"}}}}}},
+                "D": {{"type": "object", "properties": {{"f": {{"allOf": [{{"$ref": "#/$defs/C"}}, {{"type": "object", "properties": {{"y": {{}}}}}}]}}, "k": {{"type": "object", "properties": {{"x": {{}}}}}}}}}},
+                "O": {{"type": "object", "properties": {{"m": {{}}}}, "additionalProperties": true}}}}}}"##,
+            merges.concat()
+        );
+        types("python", &schema)
+    };
+    let (once, twice) = (python(&["p"]), python(&["p", "q"]));
+    let written = |text: &str| text.matches(r#"{"x": "#).count();
+    assert_eq!(written(&twice), written(&once));
+    for line in [
+        r#""clash": _typing.NotRequired[_builtins.object]"#,
+        r#""none": _typing.NotRequired[_builtins.dict[_builtins.str, _builtins.object]]"#,
+        r#""one": _typing.NotRequired[InputD]"#,
+        r#"TInputOpen = _typing.TypedDict("TInputOpen", {"m": "#,
+        r#""f": _typing.NotRequired[InputDF]"#,
+    ] {
+        assert!(twice.contains(line), "{line}");
+    }
+}
+
+#[test]
 fn schemas_type_to_128_levels_and_check_at_any_depth() {
     let subschemas = (r#"{"type":"object","properties":{"n":"#, "}}");
     let literals = (r#"{"type":"object","const":["#, "]}");
