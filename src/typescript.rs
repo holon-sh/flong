@@ -3,11 +3,8 @@ use std::fmt::Write;
 
 use crate::json::quoted;
 use crate::names::Allocator;
-use crate::schema::{Literal, LiteralKind};
-use crate::share::{Catalog, Declarations, Field, Rest, Scope, Type};
-
-pub const MODULE: &str = "index.mjs";
-pub const DECLARATIONS: &str = "index.d.mts";
+use crate::schema::{Basic, Kind, Rest};
+use crate::share::{Catalog, Declaration, Scope, Type};
 
 const BINDING_TYPES: &str = "export type { EndpointBinding, CreateOptions };
 export declare function createApps<K extends keyof Inputs>(bindings: { [A in K]: EndpointBinding }, options?: CreateOptions): Pick<Apps,K>;
@@ -26,89 +23,73 @@ pub enum Runtime<'r> {
 }
 
 fn write_type(out: &mut String, value: &Type, scope: &Scope) {
-    match value {
-        Type::Declared(id) => out.push_str(scope.name(*id)),
-        Type::Unknown => out.push_str("unknown"),
-        Type::Never => out.push_str("never"),
-        Type::String => out.push_str("string"),
-        Type::Integer | Type::Number => out.push_str("number"),
-        Type::Boolean => out.push_str("boolean"),
-        Type::File => out.push_str("Blob"),
-        Type::Null => out.push_str("null"),
-        Type::Literal(Literal {
-            kind: LiteralKind::Composite,
-            ..
-        }) => out.push_str("unknown"),
-        Type::Literal(literal) => out.push_str(&literal.json),
-        Type::Array(item) => {
+    match &value.kind {
+        Kind::Declared(id) => out.push_str(scope.name(*id)),
+        Kind::Basic(basic) => out.push_str(match basic {
+            Basic::Unknown => "unknown",
+            Basic::Never => "never",
+            Basic::String => "string",
+            Basic::Integer | Basic::Number => "number",
+            Basic::Boolean => "boolean",
+            Basic::File => "Blob",
+            Basic::Null => "null",
+        }),
+        Kind::Literal(json) if json.starts_with(['[', '{']) => out.push_str("unknown"),
+        Kind::Literal(json) => out.push_str(json),
+        Kind::Array(item) => {
             out.push_str("Array<");
             write_type(out, item, scope);
             out.push('>');
         }
-        Type::Union(items) if items.is_empty() => out.push_str("never"),
-        Type::Union(items) => write_list(out, items, " | ", scope),
-        Type::Intersection(items) if items.is_empty() => out.push_str("unknown"),
-        Type::Intersection(items) => write_list(out, items, " & ", scope),
-        Type::Tuple { prefix, min, rest } => {
+        Kind::Union(items) if items.is_empty() => out.push_str("never"),
+        Kind::Intersection(items) if items.is_empty() => out.push_str("unknown"),
+        Kind::Union(items) | Kind::Intersection(items) => {
+            let union = matches!(&value.kind, Kind::Union(_));
+            for (i, item) in items.iter().enumerate() {
+                out.push_str(if i == 0 {
+                    "("
+                } else if union {
+                    " | "
+                } else {
+                    " & "
+                });
+                write_type(out, item, scope);
+            }
+            out.push(')');
+        }
+        Kind::Tuple { prefix, min, rest } => {
             out.push('[');
             for (i, item) in prefix.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
+                out.push_str(if i > 0 { ", " } else { "" });
                 write_type(out, item, scope);
-                if i as i64 >= *min {
-                    out.push('?');
-                }
+                out.push_str(if i as i64 >= *min { "?" } else { "" });
             }
-            let separator = if prefix.is_empty() { "..." } else { ", ..." };
+            if !matches!(rest, Rest::Closed) {
+                out.push_str(if prefix.is_empty() { "..." } else { ", ..." });
+            }
             match rest {
                 Rest::Closed => {}
-                Rest::Implicit => {
-                    out.push_str(separator);
-                    out.push_str("unknown[]");
-                }
-                Rest::Open {
-                    value,
-                    recursive: true,
-                } => {
-                    out.push_str(separator);
+                Rest::Implicit => out.push_str("unknown[]"),
+                Rest::Open(value) => {
+                    out.push_str(if value.recursive { "" } else { "Array<" });
                     write_type(out, value, scope);
-                    out.push_str("[]");
-                }
-                Rest::Open {
-                    value,
-                    recursive: false,
-                } => {
-                    out.push_str(separator);
-                    out.push_str("Array<");
-                    write_type(out, value, scope);
-                    out.push('>');
+                    out.push_str(if value.recursive { "[]" } else { ">" });
                 }
             }
             out.push(']');
         }
-        Type::Object { fields, rest } => {
+        Kind::Object { fields, rest } => {
             out.push_str("{ ");
-            for (i, field) in fields.iter().enumerate() {
-                if i > 0 {
-                    out.push(' ');
-                }
-                out.push_str(&quoted(&field.name));
-                if !field.required {
-                    out.push('?');
-                }
-                out.push_str(": ");
-                write_type(out, &field.value, scope);
-                out.push(';');
-            }
+            let fields = fields
+                .iter()
+                .map(|field| (&field.name, field.required, &field.value));
+            write_fields(out, fields.clone(), scope);
             if !matches!(rest, Rest::Closed) {
-                if !fields.is_empty() {
-                    out.push(' ');
-                }
+                out.push_str(if fields.len() > 0 { " " } else { "" });
                 out.push_str("[key: string]: ");
                 match rest {
-                    Rest::Open { value, .. } if fields.is_empty() => write_type(out, value, scope),
-                    Rest::Open { .. } | Rest::Implicit | Rest::Closed => out.push_str("unknown"),
+                    Rest::Open(value) if fields.len() == 0 => write_type(out, value, scope),
+                    _ => out.push_str("unknown"),
                 }
                 out.push(';');
             }
@@ -117,15 +98,18 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
     }
 }
 
-fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) {
-    out.push('(');
-    for (i, item) in items.iter().enumerate() {
-        if i > 0 {
-            out.push_str(separator);
-        }
-        write_type(out, item, scope);
+fn write_fields<'t>(
+    out: &mut String,
+    fields: impl Iterator<Item = (&'t String, bool, &'t Type)>,
+    scope: &Scope,
+) {
+    for (i, (name, required, value)) in fields.enumerate() {
+        out.push_str(if i > 0 { " " } else { "" });
+        out.push_str(&quoted(name));
+        out.push_str(if required { ": " } else { "?: " });
+        write_type(out, value, scope);
+        out.push(';');
     }
-    out.push(')');
 }
 
 fn interfaces<'c>(
@@ -141,124 +125,104 @@ fn interfaces<'c>(
         }
         scope.name_declarations(binding, tools);
         for (name, tool) in tools {
-            for (index, shape) in [&tool.input, &tool.output].into_iter().enumerate() {
-                if index == 1 && !tool.structured {
-                    continue;
-                }
+            let shapes = [Some(&tool.input), tool.structured.then_some(&tool.output)];
+            for (index, shape) in shapes.into_iter().flatten().enumerate() {
                 for &id in &shape.declared {
                     let _ = write!(out, "export type {} = ", scope.name(id));
                     write_type(&mut out, &scope.declarations[id].value, scope);
                     out.push_str(";\n");
                 }
-                let named = shape.named.iter().map(|(name, value)| Field {
-                    name: name.clone(),
-                    value: value.clone(),
-                    required: true,
-                });
-                let definitions = Type::Object {
-                    fields: named.collect(),
-                    rest: Rest::Closed,
-                };
-                for (i, value) in [&shape.value, &definitions].into_iter().enumerate() {
-                    let export = &mut exports[index + 2 * i];
-                    let _ = write!(export, "    {}: ", quoted(name));
-                    write_type(export, value, scope);
-                    export.push_str(";\n");
-                }
+                let _ = write!(exports[index], "    {}: ", quoted(name));
+                write_type(&mut exports[index], &shape.value, scope);
+                let named = shape.named.iter().map(|(name, value)| (name, true, value));
+                let _ = write!(exports[index + 2], "    {}: {{ ", quoted(name));
+                write_fields(&mut exports[index + 2], named, scope);
+                exports[index].push_str(";\n");
+                exports[index + 2].push_str(" };\n");
             }
         }
         for export in &mut exports {
             export.push_str("  };\n");
         }
     }
-    for (export, name) in exports.iter().zip(names) {
-        if !name.is_empty() {
-            out.push_str(export);
-            out.push_str("}\n");
-        }
-    }
-    out
+    let exports = exports
+        .iter()
+        .zip(names)
+        .filter(|(_, name)| !name.is_empty());
+    exports.fold(out, |out, (export, _)| out + export + "}\n")
 }
 
 pub fn package(
     runtime: Runtime,
-    tools: &BTreeMap<String, Catalog>,
-    resources: &BTreeMap<String, Catalog>,
-    events: &BTreeMap<String, Catalog>,
+    [tools, resources, events]: [&BTreeMap<String, Catalog>; 3],
     caller: &str,
     contracts: &str,
-    declarations: &Declarations,
+    declarations: &[Declaration],
 ) -> Vec<(&'static str, String)> {
-    let mut scope = Scope::new(declarations, Allocator::default());
-    let mut tools = interfaces(
+    let scope = &mut Scope::new(declarations, Allocator::default());
+    let mut interfaces_of = interfaces(
         tools,
-        &mut scope,
+        scope,
         ["Inputs", "Outputs", "InputTypes", "OutputTypes"],
     );
     if let Runtime::Node {
         own: Some((alias, own)),
     } = &runtime
     {
-        tools += &interfaces([(*alias, *own)], &mut scope, ["OwnInputs", "", "", ""]);
+        interfaces_of += &interfaces([(*alias, *own)], scope, ["OwnInputs", "", "", ""]);
     }
-    let resources = interfaces(resources, &mut scope, ["", "Resources", "", ""]);
-    let events =
-        interfaces(events, &mut scope, ["EventArguments", "EventData", "", ""]) + EVENT_TYPES;
+    interfaces_of += &interfaces(resources, scope, ["", "Resources", "", ""]);
+    interfaces_of += &interfaces(events, scope, ["EventArguments", "EventData", "", ""]);
     let path = quoted(match runtime {
         Runtime::Node { .. } => "holon-sh/runtime",
         Runtime::Browser { .. } => "holon-ui/runtime",
     });
-    let mut types = "ToolClient, EndpointBinding, CreateOptions".to_string();
-    let mut apps = "export type Apps = { readonly [A in keyof Inputs]: ToolClient<Inputs[A], Outputs[A], Resources[A], Events[A]> }".to_string();
-    let mut module = format!(
-        "const [identity, contracts] = JSON.parse({});\nexport function createApps(bindings,options){{return bindApps(identity,contracts,bindings,options)}}\n",
-        quoted(&format!("[{caller},{contracts}]"))
-    );
-    let mut imports = "bindApps".to_string();
-    let mut declared = String::new();
+    let (mut types, mut imports) = (String::new(), "bindApps".to_string());
+    let (mut apps, mut created, mut declared) = (String::new(), String::new(), String::new());
     match runtime {
         Runtime::Node { own } => {
             types.push_str(", ToolCall");
             imports = "createApps as create, bindApps".to_string();
-            let mut created = "create(identity, contracts)".to_string();
+            created = "export const apps = create(identity, contracts);\n".to_string();
             if let Some((alias, _)) = own {
                 let own = quoted(alias);
                 types.push_str(", OwnClient");
-                let _ = write!(apps, " & {{ readonly {own}: OwnClient<OwnInputs[{own}]> }}");
-                created = format!(
-                    "Object.freeze({{ __proto__: null, ...create(identity, contracts), {own}: ownClient({own}) }})"
-                );
                 imports.push_str(", ownClient");
+                apps = format!(" & {{ readonly {own}: OwnClient<OwnInputs[{own}]> }}");
+                created = format!(
+                    "export const apps = Object.freeze({{ __proto__: null, ...create(identity, contracts), {own}: ownClient({own}) }});\n"
+                );
             }
-            let _ = writeln!(module, "export const apps = {created};");
             declared = "export type { ToolCall };\nexport declare const apps: Apps;\n".to_string();
         }
         Runtime::Browser {
             own: Some(alias),
             endpoint,
         } => {
-            let own = quoted(alias);
+            let (own, endpoint) = (quoted(alias), quoted(endpoint));
             imports.push_str(", connect as open");
-            let _ = writeln!(
-                module,
-                "export const connect = options => open({{ identity, contracts, own: {own}, endpoint: {} }}, options);",
-                quoted(endpoint)
+            created = format!(
+                "export const connect = options => open({{ identity, contracts, own: {own}, endpoint: {endpoint} }}, options);\n"
             );
             declared =
                 format!("export declare const connect: import({path}).Connect<Apps[{own}]>;\n");
         }
         Runtime::Browser { own: None, .. } => {}
     }
-    let header = format!(
-        "import type {{ {types} }} from {path};\nexport {{ ToolCallError }} from {path};\n{tools}{resources}{events}\n{apps};\n"
+    let module = format!(
+        "import {{ {imports} }} from {path};
+export {{ ToolCallError }} from {path};
+const [identity, contracts] = JSON.parse({});
+export function createApps(bindings,options){{return bindApps(identity,contracts,bindings,options)}}
+{created}",
+        quoted(&format!("[{caller},{contracts}]"))
     );
-    vec![
-        (
-            MODULE,
-            format!(
-                "import {{ {imports} }} from {path};\nexport {{ ToolCallError }} from {path};\n{module}"
-            ),
-        ),
-        (DECLARATIONS, header + &declared + BINDING_TYPES),
-    ]
+    let declarations = format!(
+        "import type {{ ToolClient, EndpointBinding, CreateOptions{types} }} from {path};
+export {{ ToolCallError }} from {path};
+{interfaces_of}{EVENT_TYPES}
+export type Apps = {{ readonly [A in keyof Inputs]: ToolClient<Inputs[A], Outputs[A], Resources[A], Events[A]> }}{apps};
+{declared}{BINDING_TYPES}"
+    );
+    vec![("index.mjs", module), ("index.d.mts", declarations)]
 }

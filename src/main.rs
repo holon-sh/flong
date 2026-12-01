@@ -8,7 +8,6 @@ mod generate;
 mod golang;
 mod json;
 mod names;
-mod printable;
 mod python;
 mod quote;
 mod schema;
@@ -22,54 +21,47 @@ mod wire;
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
-use contract::Refusal;
-use json::{write_items, write_members, write_string};
-use wire::Request;
+use contract::{Refusal, check_tool, decode_metadata};
+use json::{Reader, encode};
+use wire::{Request, Wire};
 
-fn answer(request: Request) -> Result<String, Refusal> {
-    let mut out = String::new();
-    match request {
-        Request::ParseMetadata(document) => drop(contract::decode_metadata(document)?),
+fn answer(input: Vec<u8>) -> Result<String, Refusal> {
+    let request = Request::read(&mut Reader::new(&input))?;
+    drop(input);
+    Ok(match request {
+        Request::ParseMetadata(document) => decode_metadata(document).map(|_| String::new())?,
         Request::CheckTools(tools) => {
-            for tool in tools {
-                contract::check_tool(tool)?;
-            }
+            tools
+                .into_iter()
+                .try_for_each(|tool| check_tool(tool).map(drop))?;
+            String::new()
         }
-        Request::SameContract(a, b) => out.push_str(&compare::same_contract(a, b)?.to_string()),
-        Request::Changes(expected, published) => write_items(
-            &mut out,
-            &compare::changes(expected, published)?,
-            |out, line| write_string(out, line),
-        ),
-        Request::Generate(request) => {
-            write_members(&mut out, &generate::generate(request)?, |out, text| {
-                write_string(out, text)
-            })
-        }
-    }
-    Ok(out)
+        Request::SameContract(a, b) => compare::same_contract(a, b)?.to_string(),
+        Request::Changes(expected, published) => encode(&compare::changes(expected, published)?),
+        Request::Generate(request) => encode(&generate::generate(request)?),
+    })
+}
+
+fn failed(step: &str, error: std::io::Error) -> ExitCode {
+    eprintln!("flong: {step}: {error}");
+    ExitCode::from(2)
 }
 
 fn main() -> ExitCode {
-    let request = {
-        let mut input = Vec::new();
-        if let Err(error) = std::io::stdin().read_to_end(&mut input) {
-            eprintln!("flong: reading the request: {error}");
-            return ExitCode::from(2);
-        }
-        wire::request(&input)
-    };
-    let (output, code) = match request.and_then(answer) {
+    let mut request = Vec::new();
+    if let Err(error) = std::io::stdin().read_to_end(&mut request) {
+        return failed("reading the request", error);
+    }
+    let (output, code) = match answer(request) {
         Ok(answer) => (answer, ExitCode::SUCCESS),
         Err(Refusal(message)) => (message, ExitCode::from(1)),
     };
     let mut stdout = std::io::stdout().lock();
-    if let Err(error) = stdout
+    match stdout
         .write_all(output.as_bytes())
         .and_then(|()| stdout.flush())
     {
-        eprintln!("flong: writing the answer: {error}");
-        return ExitCode::from(2);
+        Ok(()) => code,
+        Err(error) => failed("writing the answer", error),
     }
-    code
 }

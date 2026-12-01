@@ -1,67 +1,162 @@
 use std::collections::BTreeMap;
 
 use crate::contract::Refusal;
-use crate::json::{Malformed, Object, Reader, Value};
+use crate::json::{Malformed, Object, Read, Reader, Value};
 
-type Read<T> = Result<T, Malformed>;
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Identity {
-    pub name: String,
-    pub version: String,
+pub trait Wire: Sized {
+    fn read(reader: &mut Reader) -> Read<Self>;
 }
 
-#[derive(Debug)]
-pub enum Shape<T> {
-    Object { typed: bool, value: T },
+impl Wire for String {
+    fn read(reader: &mut Reader) -> Read<String> {
+        reader.string()
+    }
+}
+
+impl<T: Wire> Wire for Option<T> {
+    fn read(reader: &mut Reader) -> Read<Option<T>> {
+        if reader.eat("null") {
+            Ok(None)
+        } else {
+            T::read(reader).map(Some)
+        }
+    }
+}
+
+impl<T: Wire> Wire for Vec<T> {
+    fn read(reader: &mut Reader) -> Read<Vec<T>> {
+        let mut items = Vec::new();
+        if !reader.eat("null") {
+            reader.list(["[", "]"], |reader| {
+                items.push(T::read(reader)?);
+                Ok(())
+            })?;
+        }
+        Ok(items)
+    }
+}
+
+impl<T: Wire> Wire for BTreeMap<String, T> {
+    fn read(reader: &mut Reader) -> Read<BTreeMap<String, T>> {
+        let mut entries = BTreeMap::new();
+        if !reader.eat("null") {
+            reader.object(|reader, key| {
+                entries.insert(key, T::read(reader)?);
+                Ok(())
+            })?;
+        }
+        Ok(entries)
+    }
+}
+
+pub const KEPT: u8 = 0;
+pub const CHECKED: u8 = 1;
+pub const EXACT: u8 = 2;
+
+#[derive(Default)]
+pub enum Schema<const MODE: u8> {
+    #[default]
+    Missing,
     Other,
+    Object(bool, Object),
 }
 
-#[derive(Debug)]
-pub struct Tool<T> {
-    pub name: String,
-    pub input: Option<Shape<T>>,
-    pub output: Option<Shape<T>>,
+impl<const MODE: u8> Wire for Schema<MODE> {
+    fn read(reader: &mut Reader) -> Read<Self> {
+        let skip = |reader: &mut Reader| match MODE {
+            EXACT => reader.value().map(drop),
+            _ => reader.skip(),
+        };
+        if reader.peek() != Some(b'{') {
+            skip(reader)?;
+            return Ok(Schema::Other);
+        }
+        let (mut typed, mut value) = (false, Object::new());
+        reader.object(|reader, key| {
+            let types = key == "type" || MODE != EXACT && key.eq_ignore_ascii_case("type");
+            if MODE == CHECKED && !types {
+                return skip(reader);
+            }
+            let member = reader.value()?;
+            if types {
+                typed = matches!(&member, Value::String(kind) if kind == "object");
+            }
+            if MODE != CHECKED {
+                value.insert(key, member);
+            }
+            Ok(())
+        })?;
+        Ok(Schema::Object(typed, value))
+    }
 }
 
-#[derive(Debug, Default)]
-pub struct Resource {
-    pub uri: String,
-    pub output: Option<Value>,
+macro_rules! record {
+    ($name:ident $(<const $mode:ident>)? { $($key:literal => $field:ident: $type:ty,)* }) => {
+        #[derive(Default)]
+        pub struct $name $(<const $mode: u8>)? {
+            $(pub $field: $type,)*
+        }
+
+        impl $(<const $mode: u8>)? Wire for $name $(<$mode>)? {
+            fn read(reader: &mut Reader) -> Read<Self> {
+                let mut record = Self::default();
+                reader.object(|reader, key| {
+                    match key.as_str() {
+                        $($key => record.$field = Wire::read(reader)?,)*
+                        _ => return reader.malformed(),
+                    }
+                    Ok(())
+                })?;
+                Ok(record)
+            }
+        }
+    };
 }
 
-#[derive(Debug, Default)]
-pub struct Event {
-    pub name: String,
-    pub input: Option<Value>,
-    pub payload: Option<Value>,
-}
+record!(Identity {
+    "name" => name: String,
+    "version" => version: String,
+});
 
-#[derive(Debug, Default)]
-pub struct Contract {
-    pub tools: Vec<Tool<Object>>,
-    pub resources: Vec<Resource>,
-    pub events: Vec<Event>,
-}
+record!(Tool<const MODE> {
+    "name" => name: String,
+    "inputSchema" => input: Schema<MODE>,
+    "outputSchema" => output: Schema<MODE>,
+});
 
-#[derive(Debug, Default)]
-pub struct Metadata {
-    pub identity: Identity,
-    pub schema: Option<Contract>,
-    pub requires: BTreeMap<String, String>,
-}
+record!(Resource {
+    "uri" => uri: String,
+    "outputSchema" => output: Schema<EXACT>,
+});
 
-#[derive(Debug, Default)]
-pub struct Generate {
-    pub target: String,
-    pub identity: Identity,
-    pub requires: BTreeMap<String, Identity>,
-    pub contracts: BTreeMap<String, Option<Contract>>,
-    pub own: String,
-    pub own_tools: Option<Contract>,
-    pub app: String,
-    pub endpoint: String,
-}
+record!(Event {
+    "name" => name: String,
+    "inputSchema" => input: Schema<EXACT>,
+    "payloadSchema" => payload: Schema<EXACT>,
+});
+
+record!(Contract {
+    "tools" => tools: Vec<Tool<KEPT>>,
+    "resources" => resources: Vec<Resource>,
+    "events" => events: Vec<Event>,
+});
+
+record!(Metadata {
+    "identity" => identity: Identity,
+    "schema" => schema: Option<Contract>,
+    "requires" => requires: BTreeMap<String, String>,
+});
+
+record!(Generate {
+    "target" => target: String,
+    "identity" => identity: Identity,
+    "requires" => requires: BTreeMap<String, Identity>,
+    "contracts" => contracts: BTreeMap<String, Option<Contract>>,
+    "own" => own: String,
+    "own_tools" => own_tools: Option<Contract>,
+    "app" => app: String,
+    "endpoint" => endpoint: String,
+});
 
 impl From<Malformed> for Refusal {
     fn from(Malformed(at): Malformed) -> Self {
@@ -71,231 +166,49 @@ impl From<Malformed> for Refusal {
 
 pub enum Request {
     ParseMetadata(Metadata),
-    CheckTools(Vec<Tool<()>>),
+    CheckTools(Vec<Tool<CHECKED>>),
     SameContract(Contract, Contract),
     Changes(Metadata, Option<Metadata>),
     Generate(Generate),
 }
 
-pub fn request(bytes: &[u8]) -> Result<Request, Refusal> {
-    let mut reader = Reader::new(bytes);
-    let mut request = None;
-    reader.object(|reader, function| {
-        if request.is_some() {
-            return Err(reader.malformed());
-        }
-        request = Some(match function.as_str() {
-            "parse_metadata" => Request::ParseMetadata(metadata(reader)?),
-            "check_tools" => Request::CheckTools(list(reader, |reader| tool(reader, skipped))?),
-            "same_contract" => {
-                let mut sides = list(reader, contract)?.into_iter();
-                match (sides.next(), sides.next(), sides.next()) {
-                    (Some(a), Some(b), None) => Request::SameContract(a, b),
-                    _ => return Err(reader.malformed()),
-                }
+impl Wire for Request {
+    fn read(reader: &mut Reader) -> Read<Request> {
+        let mut request = None;
+        reader.object(|reader, function| {
+            if request.is_some() {
+                return reader.malformed();
             }
-            "changes" => {
-                let (expected, published) = changes(reader)?;
-                Request::Changes(expected, published)
-            }
-            "generate" => Request::Generate(generate(reader)?),
-            _ => return Err(reader.malformed()),
-        });
-        Ok(())
-    })?;
-    reader.end()?;
-    Ok(request.ok_or(reader.malformed())?)
+            request = Some(match function.as_str() {
+                "parse_metadata" => Request::ParseMetadata(Wire::read(reader)?),
+                "check_tools" => Request::CheckTools(Wire::read(reader)?),
+                "same_contract" => match <[Contract; 2]>::try_from(Vec::read(reader)?) {
+                    Ok([a, b]) => Request::SameContract(a, b),
+                    Err(_) => return reader.malformed(),
+                },
+                "changes" => changes(reader)?,
+                "generate" => Request::Generate(Wire::read(reader)?),
+                _ => return reader.malformed(),
+            });
+            Ok(())
+        })?;
+        reader.end()?;
+        request.map_or_else(|| reader.malformed(), Ok)
+    }
 }
 
-fn changes(reader: &mut Reader) -> Read<(Metadata, Option<Metadata>)> {
+fn changes(reader: &mut Reader) -> Read<Request> {
     let (mut expected, mut published) = (None, None);
     reader.object(|reader, key| {
         match key.as_str() {
-            "expected" => expected = Some(metadata(reader)?),
-            "published" => published = nullable(reader, metadata)?,
-            _ => return Err(reader.malformed()),
+            "expected" => expected = Some(Wire::read(reader)?),
+            "published" => published = Wire::read(reader)?,
+            _ => return reader.malformed(),
         }
         Ok(())
     })?;
-    Ok((expected.ok_or(reader.malformed())?, published))
-}
-
-fn list<T>(reader: &mut Reader, item: impl Fn(&mut Reader) -> Read<T>) -> Read<Vec<T>> {
-    let mut items = Vec::new();
-    if !reader.null() {
-        reader.array(|reader| {
-            items.push(item(reader)?);
-            Ok(())
-        })?;
-    }
-    Ok(items)
-}
-
-fn map<T>(reader: &mut Reader, item: impl Fn(&mut Reader) -> Read<T>) -> Read<BTreeMap<String, T>> {
-    let mut entries = BTreeMap::new();
-    if !reader.null() {
-        reader.object(|reader, key| {
-            entries.insert(key, item(reader)?);
-            Ok(())
-        })?;
-    }
-    Ok(entries)
-}
-
-fn nullable<T>(reader: &mut Reader, item: impl Fn(&mut Reader) -> Read<T>) -> Read<Option<T>> {
-    if reader.null() {
-        Ok(None)
-    } else {
-        item(reader).map(Some)
-    }
-}
-
-fn string(reader: &mut Reader) -> Read<String> {
-    reader.string()
-}
-
-fn identity(reader: &mut Reader) -> Read<Identity> {
-    let mut identity = Identity::default();
-    reader.object(|reader, key| {
-        match key.as_str() {
-            "name" => identity.name = reader.string()?,
-            "version" => identity.version = reader.string()?,
-            _ => return Err(reader.malformed()),
-        }
-        Ok(())
-    })?;
-    Ok(identity)
-}
-
-pub fn object_type(value: &Value) -> bool {
-    matches!(value, Value::String(kind) if kind == "object")
-}
-
-fn kept(reader: &mut Reader) -> Read<Shape<Object>> {
-    if !reader.at_object() {
-        reader.skip()?;
-        return Ok(Shape::Other);
-    }
-    let mut value = Object::new();
-    let mut typed = false;
-    reader.object(|reader, key| {
-        let member = reader.value()?;
-        if key.eq_ignore_ascii_case("type") {
-            typed = object_type(&member);
-        }
-        value.insert(key, member);
-        Ok(())
-    })?;
-    Ok(Shape::Object { typed, value })
-}
-
-fn skipped(reader: &mut Reader) -> Read<Shape<()>> {
-    if !reader.at_object() {
-        reader.skip()?;
-        return Ok(Shape::Other);
-    }
-    let mut typed = false;
-    reader.object(|reader, key| {
-        if key.eq_ignore_ascii_case("type") {
-            typed = object_type(&reader.value()?);
-        } else {
-            reader.skip()?;
-        }
-        Ok(())
-    })?;
-    Ok(Shape::Object { typed, value: () })
-}
-
-fn tool<T>(reader: &mut Reader, schema: fn(&mut Reader) -> Read<Shape<T>>) -> Read<Tool<T>> {
-    let (mut name, mut input, mut output) = (String::new(), None, None);
-    reader.object(|reader, key| {
-        match key.as_str() {
-            "name" => name = reader.string()?,
-            "inputSchema" => input = Some(schema(reader)?),
-            "outputSchema" => output = Some(schema(reader)?),
-            _ => return Err(reader.malformed()),
-        }
-        Ok(())
-    })?;
-    Ok(Tool {
-        name,
-        input,
-        output,
-    })
-}
-
-fn resource(reader: &mut Reader) -> Read<Resource> {
-    let mut resource = Resource::default();
-    reader.object(|reader, key| {
-        match key.as_str() {
-            "uri" => resource.uri = reader.string()?,
-            "outputSchema" => resource.output = Some(reader.value()?),
-            _ => return Err(reader.malformed()),
-        }
-        Ok(())
-    })?;
-    Ok(resource)
-}
-
-fn event(reader: &mut Reader) -> Read<Event> {
-    let mut event = Event::default();
-    reader.object(|reader, key| {
-        match key.as_str() {
-            "name" => event.name = reader.string()?,
-            "inputSchema" => event.input = Some(reader.value()?),
-            "payloadSchema" => event.payload = Some(reader.value()?),
-            _ => return Err(reader.malformed()),
-        }
-        Ok(())
-    })?;
-    Ok(event)
-}
-
-fn contract(reader: &mut Reader) -> Read<Contract> {
-    let mut contract = Contract::default();
-    reader.object(|reader, key| {
-        match key.as_str() {
-            "tools" => contract.tools = list(reader, |reader| tool(reader, kept))?,
-            "resources" => contract.resources = list(reader, resource)?,
-            "events" => contract.events = list(reader, event)?,
-            _ => return Err(reader.malformed()),
-        }
-        Ok(())
-    })?;
-    Ok(contract)
-}
-
-fn metadata(reader: &mut Reader) -> Read<Metadata> {
-    let mut metadata = Metadata::default();
-    reader.object(|reader, key| {
-        match key.as_str() {
-            "identity" => metadata.identity = identity(reader)?,
-            "schema" => metadata.schema = nullable(reader, contract)?,
-            "requires" => metadata.requires = map(reader, string)?,
-            _ => return Err(reader.malformed()),
-        }
-        Ok(())
-    })?;
-    Ok(metadata)
-}
-
-fn generate(reader: &mut Reader) -> Read<Generate> {
-    let mut request = Generate::default();
-    reader.object(|reader, key| {
-        match key.as_str() {
-            "target" => request.target = reader.string()?,
-            "identity" => request.identity = identity(reader)?,
-            "requires" => request.requires = map(reader, identity)?,
-            "contracts" => request.contracts = map(reader, |reader| nullable(reader, contract))?,
-            "own" => request.own = reader.string()?,
-            "own_tools" => request.own_tools = nullable(reader, contract)?,
-            "app" => request.app = reader.string()?,
-            "endpoint" => request.endpoint = reader.string()?,
-            _ => return Err(reader.malformed()),
-        }
-        Ok(())
-    })?;
-    Ok(request)
+    let expected = expected.map_or_else(|| reader.malformed(), Ok)?;
+    Ok(Request::Changes(expected, published))
 }
 
 #[cfg(test)]
@@ -312,13 +225,8 @@ mod tests {
             (r#"{"check_tools": [], "changes": {}}"#, 30),
             (r#"{"check_tools": []} {}"#, 20),
         ] {
-            assert_eq!(
-                request(input.as_bytes())
-                    .err()
-                    .map(|Refusal(message)| message),
-                Some(format!("malformed request at byte {at}")),
-                "{input}"
-            );
+            let found = Request::read(&mut Reader::new(input.as_bytes()));
+            assert_eq!(found.err().map(|Malformed(at)| at), Some(at), "{input}");
         }
     }
 }

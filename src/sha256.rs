@@ -18,6 +18,11 @@ pub fn sum(message: &[u8]) -> [u8; 32] {
     padded.push(0x80);
     padded.resize((message.len() + 9).next_multiple_of(64) - 8, 0);
     padded.extend_from_slice(&(message.len() as u64 * 8).to_be_bytes());
+    let add = |terms: &[u32]| {
+        terms
+            .iter()
+            .fold(0, |sum: u32, term| sum.wrapping_add(*term))
+    };
     for block in padded.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
         for (i, word) in block.as_chunks::<4>().0.iter().enumerate() {
@@ -26,35 +31,18 @@ pub fn sum(message: &[u8]) -> [u8; 32] {
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
             let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
-                .wrapping_add(s1);
+            w[i] = add(&[w[i - 16], s0, w[i - 7], s1]);
         }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
+        let mut round = state;
         for i in 0..64 {
+            let [a, b, c, d, e, f, g, h] = round;
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let choice = (e & f) ^ (!e & g);
-            let t1 = h
-                .wrapping_add(s1)
-                .wrapping_add(choice)
-                .wrapping_add(K[i])
-                .wrapping_add(w[i]);
+            let t1 = add(&[h, s1, (e & f) ^ (!e & g), K[i], w[i]]);
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let majority = (a & b) ^ (a & c) ^ (b & c);
-            let t2 = s0.wrapping_add(majority);
-            h = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(t1);
-            d = c;
-            c = b;
-            b = a;
-            a = t1.wrapping_add(t2);
+            let t2 = add(&[s0, (a & b) ^ (a & c) ^ (b & c)]);
+            round = [add(&[t1, t2]), a, b, c, add(&[d, t1]), e, f, g];
         }
-        for (word, value) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
-            *word = word.wrapping_add(value);
-        }
+        state = std::array::from_fn(|i| add(&[state[i], round[i]]));
     }
     let mut digest = [0u8; 32];
     for (bytes, word) in digest.as_chunks_mut::<4>().0.iter_mut().zip(state) {

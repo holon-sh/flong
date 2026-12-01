@@ -1,186 +1,107 @@
 use std::collections::BTreeMap;
 
 use crate::contract::{
-    Contract, Entry, Refusal, check_identity, decode_contract, refuse, write_contract,
+    Contract, EVENTS, RESOURCES, Refusal, TOOLS, check_identity, decode_contract, encodable, refuse,
 };
-use crate::json::{write_members, write_string};
+use crate::json::{Value, encode, object};
 use crate::quote::quote;
-use crate::share::{Catalog, Declarations, Declares, entries, parse_catalog};
+use crate::share::{Declares, parse_catalog};
 use crate::typescript::Runtime;
 use crate::{golang, python, typescript, wire};
 
 const MARKER: &str = "holon-generated-apps-v1";
 
-#[derive(Clone, Copy, PartialEq)]
-enum Target {
-    Node,
-    Browser,
-    Python,
-    Go,
+fn members(identity: wire::Identity) -> [(&'static str, Value); 2] {
+    let wire::Identity { name, version } = identity;
+    [
+        ("name", Value::String(name)),
+        ("version", Value::String(version)),
+    ]
 }
 
-fn compile(
-    contracts: &BTreeMap<String, Contract>,
-    part: fn(&Contract) -> Vec<(&String, &dyn Entry)>,
-    files: bool,
-    declares: Declares,
-    declarations: &mut Declarations,
-) -> Result<BTreeMap<String, Catalog>, Refusal> {
-    contracts
-        .iter()
-        .map(|(alias, contract)| {
-            Ok((
-                alias.clone(),
-                parse_catalog(&part(contract), files, declares, declarations)?,
-            ))
-        })
-        .collect()
-}
-
-fn caller(request: &wire::Generate) -> String {
-    let mut out = String::from("{\"name\":");
-    write_string(&mut out, &request.identity.name);
-    out.push_str(",\"requires\":");
-    write_members(&mut out, &request.requires, |out, identity| {
-        out.push_str("{\"name\":");
-        write_string(out, &identity.name);
-        out.push_str(",\"version\":");
-        write_string(out, &identity.version);
-        out.push('}');
-    });
-    out.push_str(",\"version\":");
-    write_string(&mut out, &request.identity.version);
-    out.push('}');
-    out
-}
-
-fn encoded(contracts: BTreeMap<String, Contract>) -> String {
-    let mut out = String::new();
-    write_members(&mut out, &contracts, write_contract);
-    out
-}
-
-pub fn generate(mut request: wire::Generate) -> Result<BTreeMap<String, String>, Refusal> {
-    let target = match request.target.as_str() {
-        "node" => Target::Node,
-        "browser" => Target::Browser,
-        "python" => Target::Python,
-        "go" => Target::Go,
-        _ => refuse!("unknown target {}", quote(&request.target)),
+pub fn generate(request: wire::Generate) -> Result<Value, Refusal> {
+    let target = request.target.as_str();
+    let declares: Declares = match target {
+        "node" | "browser" => |_| true,
+        "python" => python::typed_dict,
+        "go" => golang::go_struct,
+        _ => refuse!("unknown target {}", quote(target)),
     };
-    let owns = request.own_tools.is_some();
-    if owns && (request.own.is_empty() || !matches!(target, Target::Node | Target::Python)) {
+    let wire::Generate {
+        own,
+        app,
+        endpoint,
+        own_tools,
+        ..
+    } = request;
+    if own_tools.is_some() && (own.is_empty() || !matches!(target, "node" | "python")) {
         refuse!("own_tools needs own, for a node or python client");
     }
-    if owns && request.contracts.contains_key(&request.own) {
-        refuse!("own app {} is also a dependency", request.own);
+    if own_tools.is_some() && request.contracts.contains_key(&own) {
+        refuse!("own app {own} is also a dependency");
     }
     check_identity(&request.identity)?;
     request.requires.values().try_for_each(check_identity)?;
-    if request.app.trim().is_empty()
-        || request
-            .app
-            .contains(|rune: char| rune.is_control() || rune == '\u{2028}' || rune == '\u{2029}')
-    {
+    let breaks = |rune: char| rune.is_control() || matches!(rune, '\u{2028}' | '\u{2029}');
+    if app.trim().is_empty() || app.contains(breaks) {
         refuse!("app must be nonempty and contain no line breaks or control characters");
     }
     if request.contracts.contains_key("") {
         refuse!("binding names must be nonempty");
     }
     let mut contracts = BTreeMap::new();
-    for (alias, source) in std::mem::take(&mut request.contracts) {
+    for (alias, source) in request.contracts {
         let Some(source) = source else {
             refuse!("contract {alias} must be an object");
         };
-        let contract = decode_contract(source)?;
-        contracts.insert(alias, contract);
+        contracts.insert(alias, decode_contract(source)?);
     }
-    let declares = match target {
-        Target::Node | Target::Browser => Declares::Candidate,
-        Target::Python => Declares::TypedDict,
-        Target::Go => Declares::Struct,
+    let mut all = Vec::new();
+    let parse_own =
+        |source| parse_catalog(&decode_contract(source)?[TOOLS], true, declares, &mut all);
+    let own_tools = own_tools.map(parse_own).transpose()?;
+    let own_tools = own_tools.as_ref().map(|tools| (&own, tools));
+    let mut compile = |section: usize, files, targets: &[&str]| {
+        let contracts = contracts.iter().filter(|_| targets.contains(&target));
+        let catalogs = contracts.map(|(alias, contract): (&String, &Contract)| {
+            let catalog = parse_catalog(&contract[section], files, declares, &mut all)?;
+            Ok((alias.clone(), catalog))
+        });
+        catalogs.collect::<Result<BTreeMap<_, _>, Refusal>>()
     };
-    let mut declarations = Declarations::default();
-    let own = match request.own_tools.take() {
-        Some(source) => Some(parse_catalog(
-            &entries(&decode_contract(source)?.tools),
-            true,
-            declares,
-            &mut declarations,
-        )?),
-        None => None,
-    };
-    let tools = compile(
-        &contracts,
-        |contract| entries(&contract.tools),
-        target != Target::Go,
-        declares,
-        &mut declarations,
-    )?;
-    let own = own.as_ref().map(|catalog| (&request.own, catalog));
-    let generated = match target {
-        Target::Go => golang::package(&tools, &contracts, &declarations),
-        Target::Node | Target::Browser => {
-            let resources = compile(
-                &contracts,
-                |contract| entries(&contract.resources),
-                false,
-                declares,
-                &mut declarations,
-            )?;
-            let events = compile(
-                &contracts,
-                |contract| entries(&contract.events),
-                false,
-                declares,
-                &mut declarations,
-            )?;
-            let (caller, contracts_json) = (caller(&request), encoded(contracts));
-            let runtime = if target == Target::Node {
-                Runtime::Node { own }
-            } else {
-                Runtime::Browser {
-                    own: (!request.own.is_empty()).then_some(&request.own),
-                    endpoint: &request.endpoint,
-                }
-            };
-            typescript::package(
-                runtime,
-                &tools,
-                &resources,
-                &events,
-                &caller,
-                &contracts_json,
-                &declarations,
-            )
-        }
-        Target::Python => {
-            let events = compile(
-                &contracts,
-                |contract| entries(&contract.events),
-                false,
-                declares,
-                &mut declarations,
-            )?;
-            let (caller, contracts_json) = (caller(&request), encoded(contracts));
-            python::package(
-                &tools,
-                &events,
-                own,
-                &caller,
-                &contracts_json,
-                &declarations,
-            )
+    let tools = compile(TOOLS, target != "go", &[target])?;
+    let resources = compile(RESOURCES, false, &["node", "browser"])?;
+    let events = compile(EVENTS, false, &["node", "browser", "python"])?;
+    let generated = if target == "go" {
+        golang::package(&tools, &contracts, &all)
+    } else {
+        let requires = request.requires.into_iter();
+        let requires = object(requires.map(|(alias, identity)| (alias, object(members(identity)))));
+        let [name, version] = members(request.identity);
+        let caller = encode(&object([name, version, ("requires", requires)]));
+        let contracts = contracts
+            .into_iter()
+            .map(|(alias, it)| (alias, encodable(it)));
+        let contracts = encode(&object(contracts));
+        let own_app = (!own.is_empty()).then_some(&own);
+        let catalogs = [&tools, &resources, &events];
+        let runtime = match target {
+            "node" => Runtime::Node { own: own_tools },
+            _ => Runtime::Browser {
+                own: own_app,
+                endpoint: &endpoint,
+            },
+        };
+        match target {
+            "python" => python::package(&tools, &events, own_tools, &caller, &contracts, &all),
+            _ => typescript::package(runtime, catalogs, &caller, &contracts, &all),
         }
     };
-    Ok(generated
-        .into_iter()
-        .map(|(path, text)| {
-            let comment = if path.ends_with(".py") { "#" } else { "//" };
-            (
-                path.to_string(),
-                format!("{comment} {MARKER} app={}\n{text}", request.app),
-            )
-        })
-        .collect())
+    Ok(object(generated.into_iter().map(|(path, text)| {
+        let comment = if path.ends_with(".py") { "#" } else { "//" };
+        (
+            path,
+            Value::String(format!("{comment} {MARKER} app={app}\n{text}")),
+        )
+    })))
 }

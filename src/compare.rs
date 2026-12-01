@@ -1,77 +1,59 @@
-use std::collections::BTreeMap;
-
-use crate::contract::{Contract, Refusal, Schema, decode_contract, decode_metadata, refuse};
+use crate::contract::{Contract, Refusal, decode_contract, decode_metadata, refuse};
 use crate::json::{Value, encode};
-use crate::wire;
+use crate::wire::{self, Metadata};
 
-const ANNOTATIONS: [&str; 4] = ["description", "title", "$comment", "examples"];
-const UNORDERED: [&str; 3] = ["required", "enum", "type"];
-const SCHEMA_MAPS: [&str; 6] = [
-    "properties",
-    "$defs",
-    "definitions",
-    "patternProperties",
-    "dependentSchemas",
-    "dependencies",
-];
-const SCHEMA_VALUES: [&str; 16] = [
-    "additionalProperties",
-    "unevaluatedProperties",
-    "propertyNames",
-    "contains",
-    "items",
-    "prefixItems",
-    "additionalItems",
-    "unevaluatedItems",
-    "not",
-    "if",
-    "then",
-    "else",
-    "contentSchema",
-    "allOf",
-    "anyOf",
-    "oneOf",
-];
-
-pub fn normalize(value: &mut Value) {
+fn normalize(value: &mut Value) {
     let mut pending = vec![value];
     while let Some(value) = pending.pop() {
         match value {
             Value::Object(object) => {
-                for key in ANNOTATIONS {
+                for key in ["description", "title", "$comment", "examples"] {
                     object.remove(key);
                 }
-                for (key, item) in object.iter_mut() {
-                    let key = key.as_str();
-                    if UNORDERED.contains(&key) {
-                        if let Value::Array(items) = item {
+                for (key, value) in object {
+                    match (key.as_str(), value) {
+                        ("required" | "enum" | "type", Value::Array(items)) => {
                             items.sort_by_cached_key(encode);
                         }
-                    } else if SCHEMA_MAPS.contains(&key) {
-                        if let Value::Object(schemas) = item {
-                            pending.extend(schemas.values_mut());
-                        }
-                    } else if SCHEMA_VALUES.contains(&key) {
-                        pending.push(item);
+                        (
+                            "properties" | "$defs" | "definitions" | "patternProperties"
+                            | "dependentSchemas" | "dependencies",
+                            Value::Object(schemas),
+                        ) => pending.extend(schemas.values_mut()),
+                        (
+                            "additionalProperties"
+                            | "unevaluatedProperties"
+                            | "propertyNames"
+                            | "contains"
+                            | "items"
+                            | "prefixItems"
+                            | "additionalItems"
+                            | "unevaluatedItems"
+                            | "not"
+                            | "if"
+                            | "then"
+                            | "else"
+                            | "contentSchema"
+                            | "allOf"
+                            | "anyOf"
+                            | "oneOf",
+                            schema,
+                        ) => pending.push(schema),
+                        _ => {}
                     }
                 }
             }
-            Value::Array(items) => pending.extend(items.iter_mut()),
+            Value::Array(items) => pending.extend(items),
             _ => {}
         }
     }
 }
 
 fn normalized(mut contract: Contract) -> Contract {
-    for tool in contract.tools.values_mut() {
-        tool.input.normalize();
-        tool.output.iter_mut().for_each(Schema::normalize);
-    }
-    contract.resources.values_mut().for_each(Schema::normalize);
-    for event in contract.events.values_mut() {
-        event.input.normalize();
-        event.payload.normalize();
-    }
+    let schemas = contract
+        .iter_mut()
+        .flat_map(|entries| entries.values_mut().flatten());
+    schemas.flatten().for_each(normalize);
     contract
 }
 
@@ -80,80 +62,45 @@ pub fn same_contract(a: wire::Contract, b: wire::Contract) -> Result<bool, Refus
     Ok(a == normalized(decode_contract(b)?))
 }
 
-fn changed<T>(
-    lines: &mut Vec<String>,
-    kind: &str,
-    want: &BTreeMap<String, T>,
-    have: &BTreeMap<String, T>,
-    difference: fn(&T, &T) -> Option<&'static str>,
-) {
-    for (name, wanted) in want {
-        match have.get(name) {
-            None => lines.push(format!("{kind} {name} removed")),
-            Some(got) => {
-                if let Some(part) = difference(wanted, got) {
-                    lines.push(format!("{kind} {name} {part} changed"));
+pub fn changes(expected: Metadata, published: Option<Metadata>) -> Result<Value, Refusal> {
+    let (wanted, Some(want)) = decode_metadata(expected)? else {
+        refuse!("expected document has no schema");
+    };
+    let Some((found, Some(have))) = published.map(decode_metadata).transpose()? else {
+        return Ok(Value::Array(vec![Value::String(
+            "no published contract".into(),
+        )]));
+    };
+    let mut lines = Vec::new();
+    if (&wanted.name, &wanted.version) != (&found.name, &found.version) {
+        let wanted = format!("{}@{} expected", wanted.name, wanted.version);
+        lines.push(format!(
+            "identity {wanted}, {}@{} published",
+            found.name, found.version
+        ));
+    }
+    let labels = [
+        ["tool", "input", "output"],
+        ["resource", "", "contents"],
+        ["event", "arguments", "data"],
+    ];
+    let sections = labels
+        .into_iter()
+        .zip(normalized(want))
+        .zip(normalized(have));
+    for (([kind, input, output], want), have) in sections {
+        for (name, want) in want {
+            match have.get(&name) {
+                None => lines.push(format!("{kind} {name} removed")),
+                Some(have) if want[0] != have[0] => {
+                    lines.push(format!("{kind} {name} {input} changed"));
                 }
+                Some(have) if want[1] != have[1] => {
+                    lines.push(format!("{kind} {name} {output} changed"));
+                }
+                Some(_) => {}
             }
         }
     }
-}
-
-pub fn changes(
-    expected: wire::Metadata,
-    published: Option<wire::Metadata>,
-) -> Result<Vec<String>, Refusal> {
-    let identity = expected.identity.clone();
-    let Some(want) = decode_metadata(expected)? else {
-        refuse!("expected document has no schema");
-    };
-    let published_identity = published.as_ref().map(|document| document.identity.clone());
-    let (Some(have), Some(published_identity)) = (
-        published.map(decode_metadata).transpose()?.flatten(),
-        published_identity,
-    ) else {
-        return Ok(vec!["no published contract".into()]);
-    };
-    let mut lines = Vec::new();
-    if identity != published_identity {
-        lines.push(format!(
-            "identity {}@{} expected, {}@{} published",
-            identity.name, identity.version, published_identity.name, published_identity.version
-        ));
-    }
-    let (want, have) = (normalized(want), normalized(have));
-    changed(
-        &mut lines,
-        "tool",
-        &want.tools,
-        &have.tools,
-        |want, have| {
-            if want.input != have.input {
-                Some("input")
-            } else {
-                (want.output != have.output).then_some("output")
-            }
-        },
-    );
-    changed(
-        &mut lines,
-        "resource",
-        &want.resources,
-        &have.resources,
-        |want, have| (want != have).then_some("contents"),
-    );
-    changed(
-        &mut lines,
-        "event",
-        &want.events,
-        &have.events,
-        |want, have| {
-            if want.input != have.input {
-                Some("arguments")
-            } else {
-                (want.payload != have.payload).then_some("data")
-            }
-        },
-    );
-    Ok(lines)
+    Ok(Value::Array(lines.into_iter().map(Value::String).collect()))
 }

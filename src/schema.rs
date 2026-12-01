@@ -3,37 +3,39 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ptr;
 use std::rc::Rc;
 
-use crate::contract::{Refusal, Schema, refuse};
+use crate::contract::{Refusal, refuse};
 use crate::json::{Object, Value, encode};
 use crate::names::Map;
 use crate::sha256;
 
 const DEPTH_LIMIT: usize = 128;
+const DECLARED: u8 = 13;
 
 static TRUE: Value = Value::Bool(true);
 static NO_PROPERTIES: Object = Object::new();
 
-#[derive(Clone, Debug)]
-pub struct Parsed {
-    pub definition: String,
-    node: Rc<Node>,
+#[derive(PartialEq)]
+pub enum Kind<T> {
+    Basic(Basic),
+    Literal(String),
+    Array(Box<T>),
+
+    Tuple {
+        prefix: Vec<T>,
+        min: i64,
+        rest: Rest<T>,
+    },
+    Object {
+        fields: Vec<Field<T>>,
+        rest: Rest<T>,
+    },
+    Union(Vec<T>),
+    Intersection(Vec<T>),
+    Declared(usize),
 }
 
-#[derive(Debug)]
-struct Node {
-    kind: Kind,
-    key: RefCell<Key>,
-}
-
-#[derive(Debug)]
-struct Key {
-    digest: Option<[u8; 32]>,
-    unkeyed: Vec<usize>,
-    recursive: bool,
-}
-
-#[derive(Debug)]
-pub enum Kind {
+#[derive(Clone, Copy, PartialEq)]
+pub enum Basic {
     Unknown,
     Never,
     String,
@@ -41,266 +43,236 @@ pub enum Kind {
     Number,
     Boolean,
     Null,
-    Literal(Literal),
-    Array(Parsed),
-    Tuple {
-        prefix: Vec<Parsed>,
-        min: i64,
-        rest: Rest,
-    },
-    Object {
-        fields: Vec<Field>,
-        rest: Rest,
-    },
-    Union(Vec<Parsed>),
-    Intersection(Vec<Parsed>),
-    Declared(CyclicId),
-    File,
+    File = 14,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum LiteralKind {
-    Null,
-    Bool(bool),
-    Number,
-    String,
-    Composite,
+#[derive(PartialEq)]
+pub enum Rest<T> {
+    Implicit,
+    Closed,
+    Open(Box<T>),
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Literal {
-    pub kind: LiteralKind,
-    pub json: String,
+#[derive(PartialEq)]
+pub struct Field<T> {
+    pub name: String,
+    pub value: T,
+    pub required: bool,
 }
 
-impl Literal {
-    fn of(value: &Value) -> Literal {
-        let kind = match value {
-            Value::Null => LiteralKind::Null,
-            Value::Bool(value) => LiteralKind::Bool(*value),
-            Value::Number(_) => LiteralKind::Number,
-            Value::String(_) => LiteralKind::String,
-            Value::Array(_) | Value::Object(_) => LiteralKind::Composite,
-        };
-        Literal {
-            kind,
-            json: encode(value),
+impl<T> Kind<T> {
+    pub fn members(&self) -> (&[T], &[Field<T>], Option<&Rest<T>>) {
+        match self {
+            Kind::Basic(_) | Kind::Literal(_) | Kind::Declared(_) => (&[], &[], None),
+            Kind::Array(item) => (std::slice::from_ref(&**item), &[], None),
+            Kind::Tuple { prefix, rest, .. } => (prefix, &[], Some(rest)),
+            Kind::Object { fields, rest } => (&[], fields, Some(rest)),
+            Kind::Union(items) | Kind::Intersection(items) => (items, &[], None),
+        }
+    }
+
+    pub fn map<U>(&self, mut each: impl FnMut(&T) -> U) -> Kind<U> {
+        match self {
+            Kind::Basic(basic) => Kind::Basic(*basic),
+            Kind::Literal(literal) => Kind::Literal(literal.clone()),
+            Kind::Declared(id) => Kind::Declared(*id),
+            Kind::Array(item) => Kind::Array(Box::new(each(item))),
+            Kind::Tuple { prefix, min, rest } => {
+                let prefix = prefix.iter().map(&mut each).collect();
+                Kind::Tuple {
+                    prefix,
+                    min: *min,
+                    rest: rest.map(each),
+                }
+            }
+            Kind::Object { fields, rest } => {
+                let mut mapped = Vec::with_capacity(fields.len());
+                for Field {
+                    name,
+                    value,
+                    required,
+                } in fields
+                {
+                    let (name, value) = (name.clone(), each(value));
+                    mapped.push(Field {
+                        name,
+                        value,
+                        required: *required,
+                    });
+                }
+                Kind::Object {
+                    fields: mapped,
+                    rest: rest.map(each),
+                }
+            }
+            Kind::Union(items) => Kind::Union(items.iter().map(each).collect()),
+            Kind::Intersection(items) => Kind::Intersection(items.iter().map(each).collect()),
         }
     }
 }
 
-#[derive(Debug)]
-pub enum Rest {
-    Implicit,
-    Closed,
-    Open(Parsed),
+impl<T> Rest<T> {
+    fn map<U>(&self, each: impl FnOnce(&T) -> U) -> Rest<U> {
+        match self {
+            Rest::Implicit => Rest::Implicit,
+            Rest::Closed => Rest::Closed,
+            Rest::Open(value) => Rest::Open(Box::new(each(value))),
+        }
+    }
 }
 
-#[derive(Debug)]
-pub struct Field {
-    pub name: String,
-    pub value: Parsed,
-    pub required: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct CyclicId(pub usize);
-
-pub struct Cyclic {
+#[derive(Clone)]
+pub struct Parsed {
     pub definition: String,
-    pub value: Parsed,
+    node: Rc<(Kind<Parsed>, RefCell<Key>)>,
 }
 
-pub struct ParsedShape {
-    pub value: Parsed,
-    pub named: Vec<(String, Parsed)>,
-    pub declared: Vec<Parsed>,
+struct Key {
+    digest: Option<[u8; 32]>,
+    unkeyed: Vec<usize>,
+    recursive: bool,
 }
 
 impl Parsed {
-    fn new(kind: Kind) -> Parsed {
+    fn new(kind: Kind<Parsed>) -> Parsed {
         let key = key_of(&kind);
         Parsed::keyed(kind, key)
     }
 
-    fn keyed(kind: Kind, key: Key) -> Parsed {
+    fn keyed(kind: Kind<Parsed>, key: Key) -> Parsed {
+        let node = Rc::new((kind, RefCell::new(key)));
         Parsed {
             definition: String::new(),
-            node: Rc::new(Node {
-                kind,
-                key: RefCell::new(key),
-            }),
+            node,
         }
     }
 
-    pub fn kind(&self) -> &Kind {
-        &self.node.kind
+    fn literal(value: &Value) -> Parsed {
+        Parsed::new(Kind::Literal(encode(value)))
+    }
+
+    pub fn kind(&self) -> &Kind<Parsed> {
+        &self.node.0
     }
 
     pub fn key(&self) -> Vec<u8> {
-        let mut key = self.definition.clone().into_bytes();
-        key.extend_from_slice(digest(&self.node.key.borrow()));
-        key
+        let digest = self.node.1.borrow().digest;
+        [self.definition.as_bytes(), digest.as_slice().as_flattened()].concat()
     }
 
     pub fn recursive(&self) -> bool {
-        self.node.key.borrow().recursive
-    }
-
-    fn unkeyed(&self) -> bool {
-        !self.node.key.borrow().unkeyed.is_empty()
+        self.node.1.borrow().recursive
     }
 }
 
-fn digest(key: &Key) -> &[u8] {
-    key.digest.as_ref().map_or(&[], |digest| digest.as_slice())
+#[derive(Default)]
+struct Encoding {
+    bytes: Vec<u8>,
+    unkeyed: Vec<usize>,
+    numbers: Map<usize, usize>,
+    recursive: bool,
 }
 
-const DECLARED: u8 = 13;
+impl Encoding {
+    fn number(&mut self, mut value: u64) {
+        while value >= 0x80 {
+            self.bytes.push(value as u8 | 0x80);
+            value >>= 7;
+        }
+        self.bytes.push(value as u8);
+    }
 
-fn key_of(kind: &Kind) -> Key {
-    let mut encoding = vec![kind.code()];
-    let (mut unkeyed, mut recursive) = (Vec::new(), false);
-    let mut member = |encoding: &mut Vec<u8>, member: &Parsed| {
-        let key = member.node.key.borrow();
-        recursive |= key.recursive;
-        append_string(encoding, member.definition.as_bytes());
-        append_key(encoding, &key, |reference| {
-            unkeyed
-                .iter()
-                .position(|&known| known == reference)
-                .unwrap_or_else(|| {
-                    unkeyed.push(reference);
-                    unkeyed.len() - 1
-                })
-        });
-    };
+    fn text(&mut self, text: &[u8]) {
+        self.number(text.len() as u64);
+        self.bytes.extend_from_slice(text);
+    }
+
+    fn member(&mut self, definition: &str, value: &Parsed) {
+        let key = value.node.1.borrow();
+        self.recursive |= key.recursive;
+        self.text(definition.as_bytes());
+        self.text(key.digest.as_slice().as_flattened());
+        self.number(key.unkeyed.len() as u64);
+        for &reference in &key.unkeyed {
+            let number = *self.numbers.entry(reference).or_insert_with(|| {
+                self.unkeyed.push(reference);
+                self.unkeyed.len() - 1
+            });
+            self.number(number as u64);
+        }
+    }
+
+    fn key(self) -> Key {
+        let digest = Some(sha256::sum(&self.bytes));
+        Key {
+            digest,
+            unkeyed: self.unkeyed,
+            recursive: self.recursive,
+        }
+    }
+}
+
+fn key_of(kind: &Kind<Parsed>) -> Key {
+    let mut encoding = Encoding::default();
+    encoding.bytes.push(match kind {
+        Kind::Basic(basic) => *basic as u8,
+        Kind::Literal(_) => 7,
+        Kind::Array(_) => 8,
+        Kind::Tuple { .. } => 9,
+        Kind::Object { .. } => 10,
+        Kind::Union(_) => 11,
+        Kind::Intersection(_) => 12,
+        Kind::Declared(_) => DECLARED,
+    });
     match kind {
-        Kind::Literal(literal) => append_string(&mut encoding, literal.json.as_bytes()),
-        Kind::Tuple { min, .. } => append_uvarint(&mut encoding, *min as u64),
+        Kind::Literal(json) => encoding.text(json.as_bytes()),
+        Kind::Tuple { min, .. } => encoding.number(*min as u64),
         _ => {}
     }
     let (items, fields, rest) = kind.members();
-    append_uvarint(&mut encoding, items.len() as u64);
-    for item in items {
-        member(&mut encoding, item);
-    }
-    append_uvarint(&mut encoding, fields.len() as u64);
+    encoding.number(items.len() as u64);
+    items
+        .iter()
+        .for_each(|item| encoding.member(&item.definition, item));
+    encoding.number(fields.len() as u64);
     for field in fields {
-        append_string(&mut encoding, field.name.as_bytes());
-        encoding.extend_from_slice(if field.required { b"true" } else { b"false" });
-        member(&mut encoding, &field.value);
+        encoding.text(field.name.as_bytes());
+        encoding
+            .bytes
+            .extend_from_slice(field.required.to_string().as_bytes());
+        encoding.member(&field.value.definition, &field.value);
     }
-    encoding.push(rest.map_or(0, Rest::code));
-    if let Some(Rest::Open(value)) = rest {
-        member(&mut encoding, value);
-    }
-    Key {
-        digest: Some(sha256::sum(&encoding)),
-        unkeyed,
-        recursive,
-    }
-}
-
-fn append_key(encoding: &mut Vec<u8>, key: &Key, mut number: impl FnMut(usize) -> usize) {
-    append_string(encoding, digest(key));
-    append_uvarint(encoding, key.unkeyed.len() as u64);
-    for &reference in &key.unkeyed {
-        append_uvarint(encoding, number(reference) as u64);
-    }
-}
-
-fn append_string(encoding: &mut Vec<u8>, text: &[u8]) {
-    append_uvarint(encoding, text.len() as u64);
-    encoding.extend_from_slice(text);
-}
-
-fn append_uvarint(encoding: &mut Vec<u8>, mut value: u64) {
-    while value >= 0x80 {
-        encoding.push(value as u8 | 0x80);
-        value >>= 7;
-    }
-    encoding.push(value as u8);
-}
-
-impl Kind {
-    pub fn code(&self) -> u8 {
-        match self {
-            Kind::Unknown => 0,
-            Kind::Never => 1,
-            Kind::String => 2,
-            Kind::Integer => 3,
-            Kind::Number => 4,
-            Kind::Boolean => 5,
-            Kind::Null => 6,
-            Kind::Literal(_) => 7,
-            Kind::Array(_) => 8,
-            Kind::Tuple { .. } => 9,
-            Kind::Object { .. } => 10,
-            Kind::Union(_) => 11,
-            Kind::Intersection(_) => 12,
-            Kind::Declared(_) => DECLARED,
-            Kind::File => 14,
+    match rest {
+        None | Some(Rest::Implicit) => encoding.bytes.push(0),
+        Some(Rest::Closed) => encoding.bytes.push(1),
+        Some(Rest::Open(value)) => {
+            encoding.bytes.push(2);
+            encoding.member(&value.definition, value);
         }
     }
-
-    pub fn members(&self) -> (&[Parsed], &[Field], Option<&Rest>) {
-        match self {
-            Kind::Array(item) => (std::slice::from_ref(item), &[], None),
-            Kind::Tuple { prefix, rest, .. } => (prefix, &[], Some(rest)),
-            Kind::Object { fields, rest } => (&[], fields, Some(rest)),
-            Kind::Union(items) | Kind::Intersection(items) => (items, &[], None),
-            Kind::Unknown
-            | Kind::Never
-            | Kind::String
-            | Kind::Integer
-            | Kind::Number
-            | Kind::Boolean
-            | Kind::Null
-            | Kind::Literal(_)
-            | Kind::Declared(_)
-            | Kind::File => (&[], &[], None),
-        }
-    }
-
-    fn object(fields: Vec<Field>, rest: Rest) -> Kind {
-        let rest = match rest {
-            Rest::Implicit if !fields.is_empty() => Rest::Closed,
-            rest => rest,
-        };
-        Kind::Object { fields, rest }
-    }
+    encoding.key()
 }
 
-impl Rest {
-    pub fn code(&self) -> u8 {
-        match self {
-            Rest::Implicit => 0,
-            Rest::Closed => 1,
-            Rest::Open(_) => 2,
-        }
-    }
+pub struct Cyclic {
+    pub definition: String,
+    pub value: Parsed,
+    mention: Parsed,
+    low: usize,
 }
 
-impl ParsedShape {
-    pub fn unknown() -> ParsedShape {
-        ParsedShape {
-            value: Parsed::new(Kind::Unknown),
-            named: Vec::new(),
-            declared: Vec::new(),
-        }
-    }
+pub struct Shape<T, D> {
+    pub value: T,
+    pub named: Vec<(String, T)>,
+    pub declared: Vec<D>,
 }
 
 pub fn parse_shape(
-    schema: Option<&Schema>,
+    schema: Option<&Value>,
     files: bool,
     cyclic: &mut Vec<Cyclic>,
-) -> Result<ParsedShape, Refusal> {
-    let Some(schema) = schema else {
-        return Ok(ParsedShape::unknown());
-    };
-    let root = schema.value();
+) -> Result<Shape<Parsed, Parsed>, Refusal> {
+    let root = schema.unwrap_or(&TRUE);
+
     let mut parser = Parser {
         root,
         files,
@@ -310,18 +282,17 @@ pub fn parse_shape(
         deepest: 0,
         expansions: 0,
         waiting: Vec::new(),
-        recursive: Vec::new(),
         cyclic,
     };
     let whole = parser.place(root, "", "#".into());
     let mut definitions = Vec::new();
-    if let Value::Object(object) = root {
-        for section in ["definitions", "$defs"] {
-            if let Some(Value::Object(defined)) = object.get(section) {
-                for (name, definition) in defined {
-                    let pointer = format!("#/{section}/{}", escape_pointer_token(name));
-                    definitions.push((name, parser.place(definition, name, pointer)));
-                }
+    for section in ["definitions", "$defs"] {
+        if let Value::Object(object) = root
+            && let Some(Value::Object(defined)) = object.get(section)
+        {
+            for (name, definition) in defined {
+                let pointer = format!("#/{section}/{}", escape_pointer_token(name));
+                definitions.push((name, parser.place(definition, name, pointer)));
             }
         }
     }
@@ -335,7 +306,12 @@ pub fn parse_shape(
                 pending.extend(object.values());
             }
             Value::Array(items) => pending.extend(items),
-            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+            _ => {}
+        }
+    }
+    for reference in 0..parser.references.len() {
+        if let State::Unconnected = parser.references[reference].state {
+            parser.connect(reference);
         }
     }
     let value = parser.expand(whole, 0)?;
@@ -343,22 +319,17 @@ pub fn parse_shape(
     for (name, definition) in definitions {
         named.insert(name.clone(), parser.expand(definition, 0)?);
     }
-    let mut recursive: Vec<(&str, usize)> = parser
-        .references
-        .iter()
-        .filter_map(|reference| match reference.cached {
-            Cached::Declared(recursive) => Some((reference.pointer.as_str(), recursive)),
-            Cached::Empty | Cached::Inline { .. } => None,
-        })
-        .collect();
-    recursive.sort_unstable();
-    let declared = recursive
-        .into_iter()
-        .map(|(_, recursive)| parser.recursive[recursive].mention.clone())
-        .collect();
-    Ok(ParsedShape {
+    let mut declared = BTreeMap::new();
+    for reference in &parser.references {
+        if let State::Declared(id) = reference.state {
+            declared.insert(&reference.pointer, parser.cyclic[id].mention.clone());
+        }
+    }
+    let named = named.into_iter().collect();
+    let declared = declared.into_values().collect();
+    Ok(Shape {
         value,
-        named: named.into_iter().collect(),
+        named,
         declared,
     })
 }
@@ -368,25 +339,14 @@ fn escape_pointer_token(token: &str) -> String {
 }
 
 fn decode_fragment(fragment: &str) -> Option<String> {
-    let mut pieces = fragment.split('%');
-    let mut decoded = pieces.next()?.as_bytes().to_vec();
-    for piece in pieces {
-        let hex = |digit: &u8| (*digit as char).to_digit(16);
-        let escape = match piece.as_bytes() {
-            [high, low, rest @ ..] => hex(high)
-                .zip(hex(low))
-                .map(|(high, low)| ((high << 4 | low) as u8, rest)),
-            _ => None,
-        };
-        let (byte, rest) = escape.unwrap_or((b'%', piece.as_bytes()));
-        decoded.push(byte);
-        decoded.extend_from_slice(rest);
+    let (mut bytes, mut decoded) = (fragment.as_bytes(), Vec::new());
+    while let [byte, rest @ ..] = bytes {
+        let hex = |at: usize| char::from(*rest.get(at)?).to_digit(16);
+        let escape = hex(0).zip(hex(1)).filter(|_| *byte == b'%');
+        decoded.push(escape.map_or(*byte, |(high, low)| (high << 4 | low) as u8));
+        bytes = if escape.is_some() { &rest[2..] } else { rest };
     }
     String::from_utf8(decoded).ok()
-}
-
-fn unescape_pointer_token(token: &str) -> String {
-    token.replace("~1", "/").replace("~0", "~")
 }
 
 fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)> {
@@ -396,51 +356,38 @@ fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)> {
         return Some((target, pointer));
     }
     for token in path.strip_prefix('/')?.split('/') {
-        let token = unescape_pointer_token(token);
-        let step = match target {
-            Value::Object(object) => {
-                target = object.get(&token)?;
-                escape_pointer_token(&token)
-            }
+        let token = token.replace("~1", "/").replace("~0", "~");
+        let (found, step) = match target {
+            Value::Object(object) => (object.get(&token)?, escape_pointer_token(&token)),
             Value::Array(items) => {
                 if token.starts_with('+') || (token.starts_with('0') && token.len() != 1) {
                     return None;
                 }
                 let index = usize::try_from(token.parse::<i64>().ok()?).ok()?;
-                target = items.get(index)?;
-                index.to_string()
+                (items.get(index)?, index.to_string())
             }
             _ => return None,
         };
-        pointer.push('/');
-        pointer.push_str(&step);
+        target = found;
+        pointer = pointer + "/" + &step;
     }
     Some((target, pointer))
 }
 
-fn combinator(object: &Object) -> Option<(bool, &[Value])> {
-    [("anyOf", true), ("oneOf", true), ("allOf", false)]
+type Combined = fn(Vec<Parsed>) -> Kind<Parsed>;
+
+fn combinator(object: &Object) -> Option<(Combined, &[Value])> {
+    let combinators: [(&str, Combined); 3] = [
+        ("anyOf", Kind::Union),
+        ("oneOf", Kind::Union),
+        ("allOf", Kind::Intersection),
+    ];
+    combinators
         .into_iter()
-        .find_map(|(key, union)| match object.get(key) {
-            Some(Value::Array(items)) => Some((union, items.as_slice())),
+        .find_map(|(key, combined)| match object.get(key) {
+            Some(Value::Array(items)) => Some((combined, items.as_slice())),
             _ => None,
         })
-}
-
-fn transparent_references(schema: &Value) -> Vec<&str> {
-    let mut names = Vec::new();
-    let mut pending = vec![schema];
-    while let Some(schema) = pending.pop() {
-        let Value::Object(object) = schema else {
-            continue;
-        };
-        if let Some(Value::String(next)) = object.get("$ref") {
-            names.push(next.as_str());
-        } else if let Some((_, items)) = combinator(object) {
-            pending.extend(items.iter().rev());
-        }
-    }
-    names
 }
 
 fn count(text: &str) -> i64 {
@@ -464,30 +411,20 @@ fn count(text: &str) -> i64 {
     if digits.bytes().skip(kept).any(|b| b != b'0') {
         return 0;
     }
-    format!("{:0<kept$}", &digits[..kept.min(digits.len())])
-        .parse()
-        .unwrap_or(i64::MAX)
+    let whole = format!("{:0<kept$}", &digits[..kept.min(digits.len())]);
+    whole.parse().unwrap_or(i64::MAX)
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone)]
 enum State {
-    Unchecked,
-    Target,
-    Alias,
+    Unconnected,
+    Open(usize),
     SelfDefined,
+    Alias,
+    Target,
     Expanding(usize),
-}
-
-enum Cached {
-    Empty,
     Declared(usize),
-    Inline { value: Parsed, span: usize },
-}
-
-struct Recursive {
-    cyclic: CyclicId,
-    mention: Parsed,
-    low: usize,
+    Inline(Parsed, usize),
 }
 
 struct Reference<'a> {
@@ -495,16 +432,6 @@ struct Reference<'a> {
     definition: String,
     pointer: String,
     state: State,
-    stack_index: usize,
-    cached: Cached,
-}
-
-struct Frame<'a> {
-    index: usize,
-    names: Vec<&'a str>,
-    next: usize,
-    low: usize,
-    alias: bool,
 }
 
 struct Parser<'a, 'c> {
@@ -516,20 +443,18 @@ struct Parser<'a, 'c> {
     deepest: usize,
     expansions: usize,
     waiting: Vec<Parsed>,
-    recursive: Vec<Recursive>,
     cyclic: &'c mut Vec<Cyclic>,
 }
 
 impl<'a> Parser<'a, '_> {
     fn place(&mut self, target: &'a Value, definition: &str, pointer: String) -> usize {
         *self.located.entry(target).or_insert_with(|| {
+            let (definition, state) = (definition.to_string(), State::Unconnected);
             self.references.push(Reference {
                 target,
-                definition: definition.to_string(),
+                definition,
                 pointer,
-                state: State::Unchecked,
-                stack_index: 0,
-                cached: Cached::Empty,
+                state,
             });
             self.references.len() - 1
         })
@@ -551,228 +476,172 @@ impl<'a> Parser<'a, '_> {
     }
 
     fn alias(&self, mut schema: &Value) -> bool {
-        loop {
-            let Value::Object(object) = schema else {
-                return false;
-            };
-            if let Some(Value::String(_)) = object.get("$ref") {
-                return true;
-            }
-            match combinator(object) {
-                Some((_, [only])) if self.located.contains_key(&ptr::from_ref(only)) => {
+        while let Value::Object(object) = schema {
+            match (object.get("$ref"), combinator(object)) {
+                (Some(Value::String(_)), _) => return true,
+                (_, Some((_, [only]))) if self.located.contains_key(&ptr::from_ref(only)) => {
                     return true;
                 }
-                Some((_, [only])) => schema = only,
+                (_, Some((_, [only]))) => schema = only,
                 _ => return false,
             }
         }
+        false
     }
 
-    fn reference(&mut self, name: &str, depth: usize) -> Result<Parsed, Refusal> {
-        let id = self.resolve(name)?;
-        self.expand(id, depth)
+    fn transparent(&mut self, schema: &'a Value) -> Vec<usize> {
+        let (mut pending, mut found) = (vec![schema], Vec::new());
+        while let Some(schema) = pending.pop() {
+            let Value::Object(object) = schema else {
+                continue;
+            };
+            if let Some(Value::String(name)) = object.get("$ref") {
+                found.extend(self.resolve(name));
+            } else if let Some((_, items)) = combinator(object) {
+                pending.extend(items);
+            }
+        }
+        found
+    }
+
+    fn frame(&mut self, id: usize) -> (usize, usize, usize, Vec<usize>) {
+        self.open.push(id);
+        self.references[id].state = State::Open(self.open.len());
+        (
+            id,
+            self.open.len(),
+            usize::MAX,
+            self.transparent(self.references[id].target),
+        )
+    }
+
+    fn connect(&mut self, first: usize) {
+        let mut frames = vec![self.frame(first)];
+        while let Some((id, index, low, references)) = frames.last_mut() {
+            if let Some(next) = references.pop() {
+                match self.references[next].state {
+                    State::Unconnected => frames.push(self.frame(next)),
+                    State::Open(index) => *low = index.min(*low),
+                    _ => {}
+                }
+                continue;
+            }
+            let (id, index, low) = (*id, *index, *low);
+            frames.pop();
+            if low >= index {
+                let state = if low == index {
+                    State::SelfDefined
+                } else if self.alias(self.references[id].target) {
+                    State::Alias
+                } else {
+                    State::Target
+                };
+                for member in self.open.split_off(index - 1) {
+                    self.references[member].state = state.clone();
+                }
+            }
+            if let Some((_, _, parent, _)) = frames.last_mut() {
+                *parent = low.min(*parent);
+            }
+        }
     }
 
     fn expand(&mut self, id: usize, depth: usize) -> Result<Parsed, Refusal> {
-        let target = self.references[id].target;
-        if let State::Expanding(index) = self.references[id].state
-            && !matches!(self.references[id].cached, Cached::Declared(_))
-        {
-            let cyclic = CyclicId(self.cyclic.len());
-            self.cyclic.push(Cyclic {
-                definition: String::new(),
-                value: Parsed::new(Kind::Unknown),
-            });
-            let recursive = self.recursive.len();
-            self.recursive.push(Recursive {
-                cyclic,
-                mention: Parsed::keyed(
-                    Kind::Declared(cyclic),
-                    Key {
-                        digest: None,
-                        unkeyed: vec![recursive],
-                        recursive: true,
-                    },
-                ),
-                low: index,
-            });
-            self.references[id].cached = Cached::Declared(recursive);
+        let state = self.references[id].state.clone();
+        match &state {
+            State::Declared(cyclic) => return Ok(self.cyclic[*cyclic].mention.clone()),
+            State::Inline(value, span) => {
+                self.enter(depth + span - 1)?;
+                return Ok(value.clone());
+            }
+            State::SelfDefined => return Ok(self.fresh(Kind::Basic(Basic::Unknown))),
+            State::Expanding(low) => {
+                let cyclic = self.cyclic.len();
+                let key = Key {
+                    digest: None,
+                    unkeyed: vec![cyclic],
+                    recursive: true,
+                };
+                let mention = Parsed::keyed(Kind::Declared(cyclic), key);
+                let (definition, value) = (String::new(), Parsed::new(Kind::Basic(Basic::Unknown)));
+                self.cyclic.push(Cyclic {
+                    definition,
+                    value,
+                    mention: mention.clone(),
+                    low: *low,
+                });
+                self.references[id].state = State::Declared(cyclic);
+                return Ok(mention);
+            }
+            State::Unconnected | State::Open(_) | State::Alias | State::Target => {}
         }
-        if let Cached::Declared(recursive) = self.references[id].cached {
-            return Ok(self.recursive[recursive].mention.clone());
-        }
-        if self.references[id].state == State::Unchecked {
-            self.connect(id, target);
-        }
-        if self.references[id].state == State::SelfDefined {
-            return Ok(self.fresh(Kind::Unknown));
-        }
-        if let Cached::Inline { value, span } = &self.references[id].cached {
-            let (value, peak) = (value.clone(), depth + span - 1);
-            self.enter(peak)?;
-            return Ok(value);
-        }
-        let state = self.references[id].state;
         self.expansions += 1;
         let (index, mark) = (self.expansions, self.waiting.len());
-        if state == State::Target {
+        let is_target = matches!(state, State::Target);
+        if is_target {
             self.references[id].state = State::Expanding(index);
         }
-        let outer = self.deepest;
-        self.deepest = depth;
-        let parsed = self.read(target, depth);
-        let peak = self.deepest;
+        let outer = std::mem::replace(&mut self.deepest, depth);
+        let mut value = self.read(self.references[id].target, depth)?;
+        let peak = std::mem::replace(&mut self.deepest, outer);
+        let reference = &mut self.references[id];
+        if is_target && !reference.definition.is_empty() {
+            value.definition.clone_from(&reference.definition);
+        }
+        if let State::Declared(cyclic) = reference.state {
+            self.cyclic[cyclic].definition = std::mem::take(&mut value.definition);
+            self.cyclic[cyclic].value = value;
+            self.settle(cyclic, index, mark);
+            return Ok(self.cyclic[cyclic].mention.clone());
+        }
+        reference.state = State::Inline(value.clone(), peak - depth + 1);
         self.deepest = outer.max(peak);
-        self.references[id].state = state;
-        let mut value = parsed?;
-        let definition = &self.references[id].definition;
-        if state == State::Target && !definition.is_empty() {
-            value.definition = definition.clone();
-        }
-        if let Cached::Declared(recursive) = self.references[id].cached {
-            let definition = std::mem::take(&mut value.definition);
-            self.cyclic[self.recursive[recursive].cyclic.0] = Cyclic { definition, value };
-            self.deepest = outer;
-            self.settle(recursive, index, mark);
-            return Ok(self.recursive[recursive].mention.clone());
-        }
-        self.references[id].cached = Cached::Inline {
-            value: value.clone(),
-            span: peak - depth + 1,
-        };
         Ok(value)
     }
 
     fn settle(&mut self, root: usize, index: usize, mark: usize) {
-        let body = &self.cyclic[self.recursive[root].cyclic.0].value;
-        let low = body
-            .node
-            .key
-            .borrow()
-            .unkeyed
-            .iter()
-            .map(|&member| self.recursive[member].low)
-            .fold(self.recursive[root].low, usize::min);
-        self.recursive[root].low = low;
+        let mut low = self.cyclic[root].low;
+        for &member in &self.cyclic[root].value.node.1.borrow().unkeyed {
+            low = low.min(self.cyclic[member].low);
+        }
+        self.cyclic[root].low = low;
         if low < index {
             return;
         }
-        let (digest, members) = self.declaration_key(root);
-        for (i, &member) in members.iter().enumerate() {
-            let digest = if i == 0 {
-                digest
-            } else {
-                self.declaration_key(member).0
-            };
-            *self.recursive[member].mention.node.key.borrow_mut() = Key {
-                digest: Some(digest),
-                unkeyed: Vec::new(),
-                recursive: true,
-            };
+        for member in self.declaration_key(root).unkeyed {
+            let mut key = self.declaration_key(member);
+            key.unkeyed.clear();
+            *self.cyclic[member].mention.node.1.borrow_mut() = key;
         }
         for value in self.waiting.split_off(mark) {
             let key = key_of(value.kind());
-            *value.node.key.borrow_mut() = key;
+            *value.node.1.borrow_mut() = key;
         }
     }
 
-    fn declaration_key(&self, root: usize) -> ([u8; 32], Vec<usize>) {
-        let mut members = vec![root];
-        let mut numbers: Map<usize, usize> = Map::default();
-        numbers.insert(root, 0);
-        let mut encoding = vec![DECLARED];
-        let mut i = 0;
-        while let Some(&member) = members.get(i) {
-            let declared = &self.cyclic[self.recursive[member].cyclic.0];
-            append_string(&mut encoding, declared.definition.as_bytes());
-            append_key(
-                &mut encoding,
-                &declared.value.node.key.borrow(),
-                |reference| {
-                    *numbers.entry(reference).or_insert_with(|| {
-                        members.push(reference);
-                        members.len() - 1
-                    })
-                },
-            );
-            i += 1;
+    fn declaration_key(&self, root: usize) -> Key {
+        let mut encoding = Encoding {
+            bytes: vec![DECLARED],
+            recursive: true,
+            ..Encoding::default()
+        };
+        encoding.unkeyed.push(root);
+        encoding.numbers.insert(root, 0);
+        let mut next = 0;
+        while let Some(&member) = encoding.unkeyed.get(next) {
+            let cyclic = &self.cyclic[member];
+            encoding.member(&cyclic.definition, &cyclic.value);
+            next += 1;
         }
-        (sha256::sum(&encoding), members)
+        encoding.key()
     }
 
-    fn fresh(&mut self, kind: Kind) -> Parsed {
+    fn fresh(&mut self, kind: Kind<Parsed>) -> Parsed {
         let value = Parsed::new(kind);
-        if value.unkeyed() {
+        if !value.node.1.borrow().unkeyed.is_empty() {
             self.waiting.push(value.clone());
         }
         value
-    }
-
-    fn frame(&mut self, reference: usize, target: &'a Value) -> Frame<'a> {
-        self.open.push(reference);
-        let index = self.open.len();
-        self.references[reference].stack_index = index;
-        Frame {
-            index,
-            names: transparent_references(target),
-            next: 0,
-            low: usize::MAX,
-            alias: self.alias(target),
-        }
-    }
-
-    fn connect(&mut self, reference: usize, target: &'a Value) {
-        let mut frames = vec![self.frame(reference, target)];
-        while let Some(frame) = frames.last_mut() {
-            if let Some(&name) = frame.names.get(frame.next) {
-                frame.next += 1;
-                if let Ok(next) = self.resolve(name) {
-                    let found = &self.references[next];
-                    if found.stack_index != 0 {
-                        frame.low = frame.low.min(found.stack_index);
-                    } else if found.state == State::Unchecked {
-                        let child = self.frame(next, found.target);
-                        frames.push(child);
-                    }
-                }
-                continue;
-            }
-            let Frame {
-                index, low, alias, ..
-            } = *frame;
-            frames.pop();
-            if low >= index {
-                let state = match (low == index, alias) {
-                    (true, _) => State::SelfDefined,
-                    (false, true) => State::Alias,
-                    (false, false) => State::Target,
-                };
-                for member in self.open.drain(index - 1..) {
-                    self.references[member].state = state;
-                    self.references[member].stack_index = 0;
-                }
-            }
-            if let Some(parent) = frames.last_mut() {
-                parent.low = parent.low.min(low);
-            }
-        }
-    }
-
-    fn parse(&mut self, schema: &Value, depth: usize) -> Result<Parsed, Refusal> {
-        match self.located.get(&ptr::from_ref(schema)) {
-            Some(&place) => self.expand(place, depth),
-            None => self.read(schema, depth),
-        }
-    }
-
-    fn read(&mut self, schema: &Value, depth: usize) -> Result<Parsed, Refusal> {
-        self.enter(depth)?;
-        match schema {
-            Value::Object(object) => self.object(object, depth),
-            Value::Bool(false) => Ok(self.fresh(Kind::Never)),
-            Value::Bool(true) => Ok(self.fresh(Kind::Unknown)),
-            _ => refuse!("schema must be an object or boolean"),
-        }
     }
 
     fn enter(&mut self, depth: usize) -> Result<(), Refusal> {
@@ -783,6 +652,13 @@ impl<'a> Parser<'a, '_> {
         Ok(())
     }
 
+    fn parse(&mut self, schema: &Value, depth: usize) -> Result<Parsed, Refusal> {
+        match self.located.get(&ptr::from_ref(schema)) {
+            Some(&place) => self.expand(place, depth),
+            None => self.read(schema, depth),
+        }
+    }
+
     fn parse_all(&mut self, items: &[Value], depth: usize) -> Result<Vec<Parsed>, Refusal> {
         items
             .iter()
@@ -790,44 +666,45 @@ impl<'a> Parser<'a, '_> {
             .collect()
     }
 
+    fn read(&mut self, schema: &Value, depth: usize) -> Result<Parsed, Refusal> {
+        self.enter(depth)?;
+        match schema {
+            Value::Object(object) => self.object(object, depth),
+            Value::Bool(false) => Ok(self.fresh(Kind::Basic(Basic::Never))),
+            Value::Bool(true) => Ok(self.fresh(Kind::Basic(Basic::Unknown))),
+            _ => refuse!("schema must be an object or boolean"),
+        }
+    }
+
     fn object(&mut self, object: &Object, depth: usize) -> Result<Parsed, Refusal> {
         if self.files && object.contains_key("x-mcp-file") {
-            return Ok(self.fresh(Kind::File));
+            return Ok(self.fresh(Kind::Basic(Basic::File)));
         }
         if let Some(Value::String(reference)) = object.get("$ref") {
-            return self.reference(reference, depth + 1);
+            let place = self.resolve(reference)?;
+            return self.expand(place, depth + 1);
         }
-        if let Some((union, items)) = combinator(object) {
+        if let Some((combined, items)) = combinator(object) {
             let types = self.parse_all(items, depth)?;
             if let [only] = types.as_slice()
                 && matches!(only.kind(), Kind::Declared(_))
             {
                 return Ok(only.clone());
             }
-            return Ok(self.fresh(if union {
-                Kind::Union(types)
-            } else {
-                Kind::Intersection(types)
-            }));
+            return Ok(self.fresh(combined(types)));
         }
         if let Some(value) = object.get("const") {
-            return Ok(self.fresh(Kind::Literal(Literal::of(value))));
+            return Ok(Parsed::literal(value));
         }
         if let Some(Value::Array(values)) = object.get("enum") {
-            let literals = values
-                .iter()
-                .map(|value| Parsed::new(Kind::Literal(Literal::of(value))))
-                .collect();
-            return Ok(self.fresh(Kind::Union(literals)));
+            return Ok(self.fresh(Kind::Union(values.iter().map(Parsed::literal).collect())));
         }
         let names = match object.get("type") {
             Some(Value::Array(names)) => names,
             name => return self.named(object, type_name(object, name), depth),
         };
-        let mut seen = BTreeSet::new();
-        let mut types = Vec::new();
-        for name in names {
-            let name = type_name(object, Some(name));
+        let (mut seen, mut types) = (BTreeSet::new(), Vec::new());
+        for name in names.iter().map(|name| type_name(object, Some(name))) {
             if seen.insert(name) {
                 self.enter(depth + 1)?;
                 types.push(self.named(object, name, depth + 1)?);
@@ -842,28 +719,27 @@ impl<'a> Parser<'a, '_> {
         name: Option<&str>,
         depth: usize,
     ) -> Result<Parsed, Refusal> {
-        Ok(self.fresh(match name {
-            Some("string") => Kind::String,
-            Some("integer") => Kind::Integer,
-            Some("number") => Kind::Number,
-            Some("boolean") => Kind::Boolean,
-            Some("null") => Kind::Null,
+        Ok(self.fresh(Kind::Basic(match name {
+            Some("string") => Basic::String,
+            Some("integer") => Basic::Integer,
+            Some("number") => Basic::Number,
+            Some("boolean") => Basic::Boolean,
+            Some("null") => Basic::Null,
             Some("array") => return self.array(object, depth),
             Some("object") => return self.fields(object, depth),
-            _ => Kind::Unknown,
-        }))
+            _ => Basic::Unknown,
+        })))
     }
 
     fn array(&mut self, object: &Object, depth: usize) -> Result<Parsed, Refusal> {
-        let declared = object.contains_key("prefixItems");
-        if let Some(Value::Array(prefix)) =
-            object.get(if declared { "prefixItems" } else { "items" })
-        {
+        let [prefix, rest] = if object.contains_key("prefixItems") {
+            ["prefixItems", "items"]
+        } else {
+            ["items", "additionalItems"]
+        };
+        if let Some(Value::Array(prefix)) = object.get(prefix) {
             let prefix = self.parse_all(prefix, depth)?;
-            let rest = self.rest(
-                object.get(if declared { "items" } else { "additionalItems" }),
-                depth,
-            )?;
+            let rest = self.rest(object.get(rest), depth)?;
             let min = match object.get("minItems") {
                 Some(Value::Number(text)) => count(text),
                 _ => 0,
@@ -871,7 +747,7 @@ impl<'a> Parser<'a, '_> {
             return Ok(self.fresh(Kind::Tuple { prefix, min, rest }));
         }
         let item = self.parse(object.get("items").unwrap_or(&TRUE), depth + 1)?;
-        Ok(self.fresh(Kind::Array(item)))
+        Ok(self.fresh(Kind::Array(Box::new(item))))
     }
 
     fn fields(&mut self, object: &Object, depth: usize) -> Result<Parsed, Refusal> {
@@ -879,49 +755,40 @@ impl<'a> Parser<'a, '_> {
             Some(Value::Object(properties)) => properties,
             _ => &NO_PROPERTIES,
         };
+        let required: BTreeSet<&str> = match object.get("required") {
+            Some(Value::Array(names)) => names.iter().filter_map(Value::text).collect(),
+            _ => BTreeSet::new(),
+        };
         let mut fields = Vec::with_capacity(properties.len());
         for (name, schema) in properties {
+            let (value, required) = (self.parse(schema, depth + 1)?, required.contains(&**name));
             fields.push(Field {
                 name: name.clone(),
-                value: self.parse(schema, depth + 1)?,
-                required: false,
+                value,
+                required,
             });
         }
-        if !fields.is_empty()
-            && let Some(Value::Array(required)) = object.get("required")
-        {
-            for entry in required {
-                if let Value::String(name) = entry
-                    && let Ok(i) = fields.binary_search_by(|field| field.name.as_str().cmp(name))
-                {
-                    fields[i].required = true;
-                }
-            }
-        }
-        let rest = self.rest(object.get("additionalProperties"), depth)?;
         let titled = !fields.is_empty();
-        let mut value = self.fresh(Kind::object(fields, rest));
-        if let Some(Value::String(title)) = object.get("title")
-            && titled
-        {
-            value.definition = title.clone();
-        }
+        let rest = match self.rest(object.get("additionalProperties"), depth)? {
+            Rest::Implicit if titled => Rest::Closed,
+            rest => rest,
+        };
+        let mut value = self.fresh(Kind::Object { fields, rest });
+        let title = object.get("title").and_then(Value::text).filter(|_| titled);
+        value.definition = title.unwrap_or_default().to_string();
         Ok(value)
     }
 
-    fn rest(&mut self, value: Option<&Value>, depth: usize) -> Result<Rest, Refusal> {
-        match value {
-            None => Ok(Rest::Implicit),
-            Some(Value::Bool(false)) => Ok(Rest::Closed),
-            Some(value) => Ok(Rest::Open(self.parse(value, depth + 1)?)),
-        }
+    fn rest(&mut self, value: Option<&Value>, depth: usize) -> Result<Rest<Parsed>, Refusal> {
+        Ok(match value {
+            None => Rest::Implicit,
+            Some(Value::Bool(false)) => Rest::Closed,
+            Some(value) => Rest::Open(Box::new(self.parse(value, depth + 1)?)),
+        })
     }
 }
 
 fn type_name<'a>(object: &Object, name: Option<&'a Value>) -> Option<&'a str> {
-    match name {
-        Some(Value::String(name)) => Some(name),
-        _ if object.contains_key("properties") => Some("object"),
-        _ => None,
-    }
+    let implied = object.contains_key("properties").then_some("object");
+    name.and_then(Value::text).or(implied)
 }

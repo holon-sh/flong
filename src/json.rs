@@ -13,6 +13,23 @@ pub enum Value {
 
 pub type Object = BTreeMap<String, Value>;
 
+impl Value {
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            Value::String(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    fn take(&mut self) -> Vec<Value> {
+        match self {
+            Value::Array(items) => std::mem::take(items),
+            Value::Object(object) => std::mem::take(object).into_values().collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
 impl PartialEq for Value {
     fn eq(&self, other: &Value) -> bool {
         encode(self) == encode(other)
@@ -21,17 +38,9 @@ impl PartialEq for Value {
 
 impl Drop for Value {
     fn drop(&mut self) {
-        let mut pending = match self {
-            Value::Array(items) => std::mem::take(items),
-            Value::Object(object) => std::mem::take(object).into_values().collect(),
-            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => return,
-        };
+        let mut pending = self.take();
         while let Some(mut value) = pending.pop() {
-            match &mut value {
-                Value::Array(items) => pending.append(items),
-                Value::Object(object) => pending.extend(std::mem::take(object).into_values()),
-                Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
-            }
+            pending.append(&mut value.take());
         }
     }
 }
@@ -39,10 +48,7 @@ impl Drop for Value {
 #[derive(Debug)]
 pub struct Malformed(pub usize);
 
-enum Open {
-    Array(Vec<Value>),
-    Object(Object, String),
-}
+pub type Read<T> = Result<T, Malformed>;
 
 pub struct Reader<'a> {
     bytes: &'a [u8],
@@ -54,172 +60,141 @@ impl<'a> Reader<'a> {
         Reader { bytes, at: 0 }
     }
 
-    pub fn malformed(&self) -> Malformed {
-        Malformed(self.at)
+    pub fn malformed<T>(&self) -> Read<T> {
+        Err(Malformed(self.at))
     }
 
-    fn peek(&mut self) -> Option<u8> {
+    pub fn peek(&mut self) -> Option<u8> {
         while let Some(b' ' | b'\t' | b'\n' | b'\r') = self.bytes.get(self.at) {
             self.at += 1;
         }
         self.bytes.get(self.at).copied()
     }
 
-    fn eat(&mut self, byte: u8) -> bool {
-        let found = self.peek() == Some(byte);
-        if found {
-            self.at += 1;
-        }
-        found
-    }
-
-    fn expect(&mut self, byte: u8) -> Result<(), Malformed> {
-        if self.eat(byte) {
-            Ok(())
-        } else {
-            Err(self.malformed())
-        }
-    }
-
-    fn literal(&mut self, text: &[u8]) -> bool {
-        let found = self.peek().is_some() && self.bytes[self.at..].starts_with(text);
+    pub fn eat(&mut self, text: &str) -> bool {
+        self.peek();
+        let found = self.bytes[self.at..].starts_with(text.as_bytes());
         if found {
             self.at += text.len();
         }
         found
     }
 
-    pub fn end(&mut self) -> Result<(), Malformed> {
+    fn expect(&mut self, text: &str) -> Read<()> {
+        if self.eat(text) {
+            Ok(())
+        } else {
+            self.malformed()
+        }
+    }
+
+    pub fn end(&mut self) -> Read<()> {
         match self.peek() {
             None => Ok(()),
-            Some(_) => Err(self.malformed()),
+            Some(_) => self.malformed(),
         }
     }
 
-    pub fn null(&mut self) -> bool {
-        self.literal(b"null")
-    }
-
-    pub fn object(
+    pub fn list(
         &mut self,
-        mut member: impl FnMut(&mut Self, String) -> Result<(), Malformed>,
-    ) -> Result<(), Malformed> {
-        self.expect(b'{')?;
-        if self.eat(b'}') {
+        [open, close]: [&str; 2],
+        mut item: impl FnMut(&mut Self) -> Read<()>,
+    ) -> Read<()> {
+        self.expect(open)?;
+        if self.eat(close) {
             return Ok(());
         }
         loop {
-            let key = self.key()?;
-            member(self, key)?;
-            if self.eat(b'}') {
+            item(self)?;
+            if self.eat(close) {
                 return Ok(());
             }
-            self.expect(b',')?;
+            self.expect(",")?;
         }
     }
 
-    pub fn array(
-        &mut self,
-        mut element: impl FnMut(&mut Self) -> Result<(), Malformed>,
-    ) -> Result<(), Malformed> {
-        self.expect(b'[')?;
-        if self.eat(b']') {
-            return Ok(());
-        }
-        loop {
-            element(self)?;
-            if self.eat(b']') {
-                return Ok(());
-            }
-            self.expect(b',')?;
-        }
+    pub fn object(&mut self, mut member: impl FnMut(&mut Self, String) -> Read<()>) -> Read<()> {
+        self.list(["{", "}"], |reader| {
+            let key = reader.key()?;
+            member(reader, key)
+        })
     }
 
-    fn key(&mut self) -> Result<String, Malformed> {
+    fn key(&mut self) -> Read<String> {
         let key = self.string()?;
-        self.expect(b':')?;
+        self.expect(":")?;
         Ok(key)
     }
 
-    pub fn value(&mut self) -> Result<Value, Malformed> {
+    pub fn value(&mut self) -> Read<Value> {
         let mut open = Vec::new();
         loop {
             let mut value = match self.peek() {
+                Some(b'"') => Value::String(self.string()?),
                 Some(b'{') => {
                     self.at += 1;
-                    if !self.eat(b'}') {
-                        open.push(Open::Object(Object::new(), self.key()?));
+                    if !self.eat("}") {
+                        open.push((Value::Object(Object::new()), self.key()?));
                         continue;
                     }
                     Value::Object(Object::new())
                 }
                 Some(b'[') => {
                     self.at += 1;
-                    if !self.eat(b']') {
-                        open.push(Open::Array(Vec::new()));
+                    if !self.eat("]") {
+                        open.push((Value::Array(Vec::new()), String::new()));
                         continue;
                     }
                     Value::Array(Vec::new())
                 }
-                Some(b'"') => Value::String(self.string()?),
-                Some(b'-' | b'0'..=b'9') => self.number()?,
-                _ if self.literal(b"true") => Value::Bool(true),
-                _ if self.literal(b"false") => Value::Bool(false),
-                _ if self.null() => Value::Null,
-                _ => return Err(self.malformed()),
+                _ if self.eat("true") => Value::Bool(true),
+                _ if self.eat("false") => Value::Bool(false),
+                _ if self.eat("null") => Value::Null,
+                _ => self.number()?,
             };
             loop {
-                match open.pop() {
-                    None => return Ok(value),
-                    Some(Open::Array(mut items)) => {
+                let Some((parent, key)) = open.last_mut() else {
+                    return Ok(value);
+                };
+                let close = match parent {
+                    Value::Object(object) => {
+                        object.insert(std::mem::take(key), value);
+                        "}"
+                    }
+                    Value::Array(items) => {
                         items.push(value);
-                        if self.eat(b',') {
-                            open.push(Open::Array(items));
-                            break;
-                        }
-                        self.expect(b']')?;
-                        value = Value::Array(items);
+                        "]"
                     }
-                    Some(Open::Object(mut object, key)) => {
-                        object.insert(key, value);
-                        if self.eat(b',') {
-                            let key = self.key()?;
-                            open.push(Open::Object(object, key));
-                            break;
-                        }
-                        self.expect(b'}')?;
-                        value = Value::Object(object);
+                    _ => unreachable!(),
+                };
+                if self.eat(",") {
+                    if close == "}" {
+                        *key = self.key()?;
                     }
+                    break;
                 }
+                self.expect(close)?;
+                value = open.pop().map_or(Value::Null, |(value, _)| value);
             }
         }
     }
 
-    pub fn at_object(&mut self) -> bool {
-        self.peek() == Some(b'{')
-    }
-
-    pub fn skip(&mut self) -> Result<(), Malformed> {
-        let mut depth = 0usize;
+    pub fn skip(&mut self) -> Read<()> {
+        let mut depth = 0;
         loop {
-            match self.peek() {
-                Some(b'{' | b'[') => {
-                    self.at += 1;
-                    depth += 1;
-                    continue;
-                }
-                Some(b'}' | b']') if depth > 0 => {
-                    self.at += 1;
-                    depth -= 1;
-                }
-                Some(b',' | b':') if depth > 0 => {
-                    self.at += 1;
-                    continue;
-                }
+            let byte = self.peek();
+            self.at += 1;
+            match byte {
+                Some(b'{' | b'[') => depth += 1,
+                Some(b'}' | b']') if depth > 0 => depth -= 1,
+                Some(b',' | b':') if depth > 0 => {}
                 Some(b'"') => self.skip_string()?,
-                Some(b'-' | b'0'..=b'9') => drop(self.number()?),
-                _ if self.literal(b"true") || self.literal(b"false") || self.null() => {}
-                _ => return Err(self.malformed()),
+                _ => {
+                    self.at -= 1;
+                    if !(self.eat("true") || self.eat("false") || self.eat("null")) {
+                        self.number()?;
+                    }
+                }
             }
             if depth == 0 {
                 return Ok(());
@@ -227,172 +202,118 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn skip_string(&mut self) -> Result<(), Malformed> {
-        self.at += 1;
-        loop {
-            match self.bytes.get(self.at) {
-                Some(b'"') => {
-                    self.at += 1;
-                    return Ok(());
-                }
-                Some(b'\\') => self.at += 2,
-                Some(_) => self.at += 1,
-                None => return Err(self.malformed()),
+    fn skip_string(&mut self) -> Read<()> {
+        while let Some(&byte) = self.bytes.get(self.at) {
+            self.at += if byte == b'\\' { 2 } else { 1 };
+            if byte == b'"' {
+                return Ok(());
             }
         }
+        self.malformed()
     }
 
-    fn number(&mut self) -> Result<Value, Malformed> {
+    fn number(&mut self) -> Read<Value> {
         let start = self.at;
-        let digits = |reader: &mut Self| {
-            let from = reader.at;
-            while reader.bytes.get(reader.at).is_some_and(u8::is_ascii_digit) {
-                reader.at += 1;
-            }
-            reader.at > from
+        let mut end = start;
+        let mut any = |accepted: &[u8], limit: usize| {
+            let rest = self.bytes[end..].iter().take(limit);
+            let taken = rest.take_while(|byte| accepted.contains(byte)).count();
+            end += taken;
+            taken > 0
         };
-        if self.bytes[self.at] == b'-' {
-            self.at += 1;
+        const DIGITS: &[u8] = b"0123456789";
+        any(b"-", 1);
+        let mut valid = any(DIGITS, usize::MAX);
+        if any(b".", 1) {
+            valid &= any(DIGITS, usize::MAX);
         }
-        let mut valid = digits(self);
-        if self.bytes.get(self.at) == Some(&b'.') {
-            self.at += 1;
-            valid &= digits(self);
+        if any(b"eE", 1) {
+            any(b"+-", 1);
+            valid &= any(DIGITS, usize::MAX);
         }
-        if let Some(b'e' | b'E') = self.bytes.get(self.at) {
-            self.at += 1;
-            if let Some(b'+' | b'-') = self.bytes.get(self.at) {
-                self.at += 1;
+        match std::str::from_utf8(&self.bytes[start..end]) {
+            Ok(text) if valid => {
+                self.at = end;
+                Ok(Value::Number(text.to_string()))
             }
-            valid &= digits(self);
-        }
-        match std::str::from_utf8(&self.bytes[start..self.at]) {
-            Ok(text) if valid => Ok(Value::Number(text.to_string())),
-            _ => Err(Malformed(start)),
+            _ => self.malformed(),
         }
     }
 
-    pub fn string(&mut self) -> Result<String, Malformed> {
-        self.expect(b'"')?;
+    pub fn string(&mut self) -> Read<String> {
+        self.expect("\"")?;
         let mut out = String::new();
         loop {
             let rest = &self.bytes[self.at..];
-            let run = rest
-                .iter()
-                .position(|&b| b == b'"' || b == b'\\' || !(0x20..0x80).contains(&b))
-                .ok_or(self.malformed())?;
-            out.push_str(std::str::from_utf8(&rest[..run]).map_err(|_| self.malformed())?);
+            let ends = |&byte: &u8| byte < 0x20 || byte == b'"' || byte == b'\\';
+            let Some(run) = rest.iter().position(ends) else {
+                let last = rest.iter().rposition(|byte| !byte.is_ascii());
+                self.at += last.map_or(0, |last| last + 1);
+                return self.malformed();
+            };
+            match std::str::from_utf8(&rest[..run]) {
+                Ok(text) => out.push_str(text),
+                Err(_) => rest[..run].utf8_chunks().for_each(|chunk| {
+                    out.push_str(chunk.valid());
+                    out.extend(chunk.invalid().iter().map(|_| char::REPLACEMENT_CHARACTER));
+                }),
+            }
             self.at += run;
-            match self.bytes[self.at] {
+            match rest[run] {
                 b'"' => {
                     self.at += 1;
                     return Ok(out);
                 }
-                b'\\' => self.escape(&mut out)?,
-                0x80.. => match decode_rune(&self.bytes[self.at..]) {
-                    Some((rune, width)) => {
-                        out.push(rune);
-                        self.at += width;
-                    }
-                    None => {
-                        out.push(char::REPLACEMENT_CHARACTER);
-                        self.at += 1;
-                    }
-                },
-                _ => return Err(self.malformed()),
+                b'\\' => out.push(self.escape()?),
+                _ => return self.malformed(),
             }
         }
     }
 
-    fn escape(&mut self, out: &mut String) -> Result<(), Malformed> {
-        let escaped = *self.bytes.get(self.at + 1).ok_or(self.malformed())?;
+    fn escape(&mut self) -> Read<char> {
+        let Some(&escaped) = self.bytes.get(self.at + 1) else {
+            return self.malformed();
+        };
         self.at += 2;
-        let rune = match escaped {
-            b'"' | b'\\' | b'/' => char::from(escaped),
+        Ok(match escaped {
+            b'"' | b'\\' | b'/' => escaped.into(),
             b'b' => '\u{8}',
             b'f' => '\u{c}',
             b'n' => '\n',
             b'r' => '\r',
             b't' => '\t',
             b'u' => {
-                let first = self.hex4(self.at).ok_or(self.malformed())?;
+                let Some(unit) = self.unit(self.at) else {
+                    return self.malformed();
+                };
                 self.at += 4;
-                if !(0xD800..0xE000).contains(&first) {
-                    char::from_u32(first).ok_or(self.malformed())?
-                } else {
-                    match self.low_surrogate(first) {
-                        Some(rune) => {
-                            self.at += 6;
-                            rune
-                        }
-                        None => char::REPLACEMENT_CHARACTER,
-                    }
-                }
+                let escape = self.bytes[self.at..].starts_with(b"\\u");
+                let next = escape.then(|| self.unit(self.at + 2)).flatten();
+                let rune = char::decode_utf16([unit].into_iter().chain(next)).next();
+                let rune = rune
+                    .and_then(Result::ok)
+                    .unwrap_or(char::REPLACEMENT_CHARACTER);
+                self.at += 6 * (rune.len_utf16() - 1);
+                rune
             }
-            _ => return Err(self.malformed()),
-        };
-        out.push(rune);
-        Ok(())
+            _ => return self.malformed(),
+        })
     }
 
-    fn low_surrogate(&self, high: u32) -> Option<char> {
-        if !(0xD800..0xDC00).contains(&high)
-            || self.bytes.get(self.at..self.at + 2) != Some(&b"\\u"[..])
-        {
-            return None;
-        }
-        let low = self.hex4(self.at + 2)?;
-        if !(0xDC00..0xE000).contains(&low) {
-            return None;
-        }
-        char::from_u32(0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00))
-    }
-
-    fn hex4(&self, at: usize) -> Option<u32> {
-        let digits = std::str::from_utf8(self.bytes.get(at..at + 4)?).ok()?;
-        if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return None;
-        }
-        u32::from_str_radix(digits, 16).ok()
+    fn unit(&self, at: usize) -> Option<u16> {
+        let digits = self.bytes.get(at..at + 4)?;
+        digits.iter().try_fold(0, |unit, &digit| {
+            Some(unit << 4 | char::from(digit).to_digit(16)? as u16)
+        })
     }
 }
 
-fn decode_rune(bytes: &[u8]) -> Option<(char, usize)> {
-    let width = match bytes[0] {
-        0xC2..=0xDF => 2,
-        0xE0..=0xEF => 3,
-        0xF0..=0xF4 => 4,
-        _ => return None,
-    };
-    let text = std::str::from_utf8(bytes.get(..width)?).ok()?;
-    text.chars().next().map(|rune| (rune, width))
-}
-
-pub fn write_string(out: &mut String, text: &str) {
-    out.push('"');
-    let mut start = 0;
-    for (at, rune) in text.char_indices() {
-        let escape = match rune {
-            '"' => "\\\"",
-            '\\' => "\\\\",
-            '\u{8}' => "\\b",
-            '\u{c}' => "\\f",
-            '\n' => "\\n",
-            '\r' => "\\r",
-            '\t' => "\\t",
-            '<' | '>' | '&' | '\u{2028}' | '\u{2029}' | '\0'..='\u{1f}' => "",
-            _ => continue,
-        };
-        out.push_str(&text[start..at]);
-        if escape.is_empty() {
-            let _ = write!(out, "\\u{:04x}", u32::from(rune));
-        } else {
-            out.push_str(escape);
-        }
-        start = at + rune.len_utf8();
+pub fn object<K: Into<String>>(members: impl IntoIterator<Item = (K, Value)>) -> Value {
+    let mut object = Object::new();
+    for (key, value) in members {
+        object.insert(key.into(), value);
     }
-    out.push_str(&text[start..]);
-    out.push('"');
+    Value::Object(object)
 }
 
 pub fn quoted(text: &str) -> String {
@@ -401,91 +322,57 @@ pub fn quoted(text: &str) -> String {
     out
 }
 
-pub fn write_items<T>(
-    out: &mut String,
-    items: impl IntoIterator<Item = T>,
-    mut write: impl FnMut(&mut String, T),
-) {
-    out.push('[');
-    for (i, item) in items.into_iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        write(out, item);
-    }
-    out.push(']');
-}
-
-pub fn write_members<'k, T>(
-    out: &mut String,
-    members: impl IntoIterator<Item = (&'k String, T)>,
-    mut write: impl FnMut(&mut String, T),
-) {
-    out.push('{');
-    for (i, (key, member)) in members.into_iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        write_string(out, key);
-        out.push(':');
-        write(out, member);
-    }
-    out.push('}');
-}
-
-enum Pending<'a> {
-    Value(&'a Value),
-    Key(&'a str),
-    Text(&'static str),
-}
-
-pub fn write_value(out: &mut String, value: &Value) {
-    let mut pending = Vec::new();
-    let mut next = Pending::Value(value);
-    loop {
-        match next {
-            Pending::Key(key) => {
-                write_string(out, key);
-                out.push(':');
+fn write_string(out: &mut String, text: &str) {
+    out.push('"');
+    for rune in text.chars() {
+        match rune {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '<' | '>' | '&' | '\u{2028}' | '\u{2029}' | '\0'..='\u{1f}' => {
+                let _ = write!(out, "\\u{:04x}", u32::from(rune));
             }
-            Pending::Text(text) => out.push_str(text),
-            Pending::Value(Value::Null) => out.push_str("null"),
-            Pending::Value(Value::Bool(true)) => out.push_str("true"),
-            Pending::Value(Value::Bool(false)) => out.push_str("false"),
-            Pending::Value(Value::Number(text)) => out.push_str(text),
-            Pending::Value(Value::String(text)) => write_string(out, text),
-            Pending::Value(Value::Array(items)) => {
-                out.push('[');
-                pending.push(Pending::Text("]"));
-                for (i, item) in items.iter().enumerate().rev() {
-                    pending.push(Pending::Value(item));
-                    if i > 0 {
-                        pending.push(Pending::Text(","));
-                    }
-                }
-            }
-            Pending::Value(Value::Object(object)) => {
-                out.push('{');
-                pending.push(Pending::Text("}"));
-                for (i, (key, item)) in object.iter().enumerate().rev() {
-                    pending.push(Pending::Value(item));
-                    pending.push(Pending::Key(key));
-                    if i > 0 {
-                        pending.push(Pending::Text(","));
-                    }
-                }
-            }
-        }
-        match pending.pop() {
-            Some(token) => next = token,
-            None => return,
+            _ => out.push(rune),
         }
     }
+    out.push('"');
 }
 
 pub fn encode(value: &Value) -> String {
     let mut out = String::new();
-    write_value(&mut out, value);
+    let mut pending = vec![("", None::<&String>, Some(value))];
+    let comma = |i: usize| if i > 0 { "," } else { "" };
+    while let Some((text, key, value)) = pending.pop() {
+        out.push_str(text);
+        if let Some(key) = key {
+            write_string(&mut out, key);
+            out.push(':');
+        }
+        match value {
+            None => {}
+            Some(Value::Null) => out.push_str("null"),
+            Some(Value::Bool(true)) => out.push_str("true"),
+            Some(Value::Bool(false)) => out.push_str("false"),
+            Some(Value::Number(text)) => out.push_str(text),
+            Some(Value::String(text)) => write_string(&mut out, text),
+            Some(Value::Array(items)) => {
+                out.push('[');
+                pending.push(("]", None, None));
+                let items = items.iter().enumerate().rev();
+                pending.extend(items.map(|(i, item)| (comma(i), None, Some(item))));
+            }
+            Some(Value::Object(object)) => {
+                out.push('{');
+                pending.push(("}", None, None));
+                let members = object.iter().enumerate().rev();
+                pending.extend(members.map(|(i, (key, item))| (comma(i), Some(key), Some(item))));
+            }
+        }
+    }
     out
 }
 

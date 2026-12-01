@@ -19,12 +19,9 @@ impl Allocator {
         let mut name = preferred.to_string();
         if let Some(&next) = self.0.get(preferred) {
             let mut suffix = next;
-            loop {
+            while self.taken(&name) {
                 name = format!("{preferred}{suffix}");
                 suffix += 1;
-                if !self.0.contains_key(&name) {
-                    break;
-                }
             }
             self.0.insert(preferred.to_string(), suffix);
         }
@@ -34,21 +31,12 @@ impl Allocator {
 
     pub fn release(&mut self, name: &str) {
         self.0.remove(name);
-        let bytes = name.as_bytes();
-        let first = bytes.len().saturating_sub(19);
-        for i in (first..bytes.len()).rev() {
-            if !bytes[i].is_ascii_digit() {
-                break;
-            }
-            if bytes[i] == b'0' {
-                continue;
-            }
-            let preferred = &name[..i];
-            if let (Ok(suffix), Some(&next)) = (name[i..].parse::<i64>(), self.0.get(preferred))
-                && suffix >= 2
-                && suffix < next
+        let stem = name.trim_end_matches(|rune: char| rune.is_ascii_digit());
+        for (i, _) in name.char_indices().skip(stem.len()) {
+            if let Ok(suffix) = name[i..].parse::<i64>()
+                && let Some(next) = self.0.get_mut(&name[..i])
             {
-                self.0.insert(preferred.to_string(), suffix);
+                *next = suffix.clamp(2, *next);
             }
         }
     }

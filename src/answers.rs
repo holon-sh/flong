@@ -1,12 +1,10 @@
 use std::collections::BTreeMap;
 
+use crate::answer;
 use crate::json::{Reader, Value, quoted};
-use crate::{answer, wire};
 
 fn run(request: &str) -> Result<String, String> {
-    wire::request(request.as_bytes())
-        .and_then(answer)
-        .map_err(|refusal| refusal.0)
+    answer(request.into()).map_err(|refusal| refusal.0)
 }
 
 pub fn read(text: &str) -> Value {
