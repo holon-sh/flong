@@ -24,7 +24,7 @@ use wire::Request;
 
 fn answer(request: Request) -> Result<String, Refusal> {
     match request {
-        Request::Check(listed) => tools::check(listed).map(|()| String::new()),
+        Request::Check(checked) => checked.map(|()| String::new()),
         Request::Generate(request) => generate::generate(request),
     }
 }
