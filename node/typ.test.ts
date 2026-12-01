@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { run, type Outcome } from "./typ.js";
 
-const example = (name: string) => readFileSync(new URL(`./examples/${name}`, import.meta.url), "utf8");
+const example = (name: string) => readFileSync(new URL(`../examples/${name}`, import.meta.url), "utf8");
 
 for (const [request, outcome] of [
   ["generate.json", { kind: "answered", answer: example("generate.answer") }],

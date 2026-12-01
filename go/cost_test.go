@@ -2,10 +2,10 @@ package typ
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -14,14 +14,12 @@ import (
 	"github.com/tetratelabs/wazero/experimental"
 )
 
-//go:embed testdata/kitchen-sink.json
-var kitchenSink []byte
-
-var invocations uint64
+var invocations, peak uint64
 
 var counting = sync.OnceValues(func() (engine, error) {
-	count := experimental.FunctionListenerFunc(func(context.Context, api.Module, api.FunctionDefinition, []uint64, experimental.StackIterator) {
+	count := experimental.FunctionListenerFunc(func(_ context.Context, module api.Module, _ api.FunctionDefinition, _ []uint64, _ experimental.StackIterator) {
 		invocations++
+		peak = max(peak, uint64(module.Memory().Size()))
 	})
 	return compile(experimental.WithFunctionListenerFactory(context.Background(), experimental.FunctionListenerFactoryFunc(func(api.FunctionDefinition) experimental.FunctionListener {
 		return count
@@ -38,16 +36,13 @@ func measure(t *testing.T, call func() error) cost {
 	}
 	engines := compiled
 	compiled = func() (engine, error) { return listening, nil }
-	idle = workspaces{}
-	w := idle.take()
-	idle.put(w)
-	invocations = 0
+	invocations, peak = 0, 0
 	err = call()
 	compiled = engines
 	if err != nil {
 		t.Fatal(err)
 	}
-	return cost{invocations, uint64(len(w.memory))}
+	return cost{invocations, peak}
 }
 
 func document(contract *Contract) *Metadata {
@@ -115,6 +110,10 @@ type shape struct {
 
 var shapes = []shape{
 	{"kitchen-sink", [2]int{4, 16}, func(n int) *Contract {
+		kitchenSink, err := os.ReadFile("../testdata/kitchen-sink.json")
+		if err != nil {
+			panic(err)
+		}
 		contract := &Contract{}
 		for i := range n {
 			var copy Contract

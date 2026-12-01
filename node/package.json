@@ -3,7 +3,8 @@
   "description": "typ.wasm and a Node.js host that sends it one request",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/holon-sh/typr.git"
+    "url": "git+https://github.com/holon-sh/typr.git",
+    "directory": "node"
   },
   "license": "MIT",
   "type": "module",
@@ -14,8 +15,9 @@
     "typ.wasm"
   ],
   "scripts": {
-    "prepack": "tsc",
-    "test": "tsc && node --test typ.test.js"
+    "build": "tsc && cp ../go/typ.wasm ../LICENSE .",
+    "prepack": "npm run build",
+    "test": "npm run build && node --test typ.test.js"
   },
   "publishConfig": {
     "access": "public"

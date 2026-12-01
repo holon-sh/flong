@@ -15,7 +15,7 @@ dependencies = ["wasmtime>=51,<52"]
 Repository = "https://github.com/holon-sh/typr"
 
 [tool.hatch.build.targets.wheel]
-packages = ["python/typr"]
+packages = ["src/typr"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"typ.wasm" = "typr/typ.wasm"
+"../go/typ.wasm" = "typr/typ.wasm"

@@ -1,8 +1,10 @@
 target/
 tooling/node_modules/
 tooling/.venv/
-/node_modules/
-/*.js
-/*.d.ts
-/dist/
+node/node_modules/
+node/*.js
+node/*.d.ts
+node/typ.wasm
+python/dist/
 __pycache__/
+node/LICENSE
