@@ -22,6 +22,15 @@ jobs:
         run: |
           scripts/build
           git diff --exit-code typ.wasm
+  node:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node --test typ.test.js
   go:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
