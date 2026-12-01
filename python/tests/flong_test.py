@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from typr import Answered, Outcome, Refused, run
+from flong import Answered, Outcome, Refused, run
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
 

@@ -4,7 +4,7 @@ tooling/.venv/
 node/node_modules/
 node/*.js
 node/*.d.ts
-node/typ.wasm
+node/flong.wasm
 python/dist/
 __pycache__/
 node/LICENSE

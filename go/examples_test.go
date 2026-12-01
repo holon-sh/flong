@@ -1,4 +1,4 @@
-package typ_test
+package flong_test
 
 import (
 	"encoding/json"
@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	typ "github.com/holon-sh/typr/go"
+	flong "github.com/holon-sh/flong/go"
 )
 
 func decode[T any](t *testing.T, data []byte) T {
@@ -21,22 +21,22 @@ func decode[T any](t *testing.T, data []byte) T {
 
 var functions = map[string]func(t *testing.T, argument []byte) (any, error){
 	"parse_metadata": func(_ *testing.T, argument []byte) (any, error) {
-		_, err := typ.ParseMetadata(argument)
+		_, err := flong.ParseMetadata(argument)
 		return nil, err
 	},
 	"check_tools": func(t *testing.T, argument []byte) (any, error) {
-		return nil, typ.CheckTools(decode[[]typ.Tool](t, argument))
+		return nil, flong.CheckTools(decode[[]flong.Tool](t, argument))
 	},
 	"same_contract": func(t *testing.T, argument []byte) (any, error) {
-		pair := decode[[2]*typ.Contract](t, argument)
-		return typ.SameContract(pair[0], pair[1])
+		pair := decode[[2]*flong.Contract](t, argument)
+		return flong.SameContract(pair[0], pair[1])
 	},
 	"changes": func(t *testing.T, argument []byte) (any, error) {
-		documents := decode[struct{ Expected, Published *typ.Metadata }](t, argument)
-		return typ.Changes(documents.Expected, documents.Published)
+		documents := decode[struct{ Expected, Published *flong.Metadata }](t, argument)
+		return flong.Changes(documents.Expected, documents.Published)
 	},
 	"generate": func(t *testing.T, argument []byte) (any, error) {
-		generated, err := typ.Generate(decode[typ.GenerateRequest](t, argument))
+		generated, err := flong.Generate(decode[flong.GenerateRequest](t, argument))
 		files := map[string]string{}
 		for name, text := range generated {
 			files[name] = string(text)
