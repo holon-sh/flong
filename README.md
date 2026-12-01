@@ -47,17 +47,23 @@ scripts/build
 Tests:
 
 ```bash
-go test ./...
 cargo test
+go test ./...
 npm ci && npm test
 uv build --wheel && uv run --project tooling --with dist/*.whl pytest typ_test.py
 ```
 
-The tests that run Node, Python and the type checkers against generated clients need `tooling/` installed and the `toolchains` tag:
+The ignored tests run Node, Python and the type checkers against generated clients, and need `tooling/` installed:
 
 ```bash
 npm ci --prefix tooling
 uv sync --project tooling
 (cd tooling && go mod download)
-go test -tags toolchains ./...
+cargo test -- --include-ignored
+```
+
+A changed answer is recorded with the program itself, as `NAME.answer` when it exits 0 or `NAME.refusal` when it exits 1:
+
+```bash
+cargo run -q < examples/NAME.json > examples/NAME.answer
 ```

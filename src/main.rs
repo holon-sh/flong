@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+mod answers;
 mod compare;
 mod contract;
 mod generate;
@@ -12,6 +14,8 @@ mod quote;
 mod schema;
 mod sha256;
 mod share;
+#[cfg(test)]
+mod toolchains;
 mod typescript;
 mod wire;
 

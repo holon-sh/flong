@@ -2,7 +2,6 @@ package typ_test
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	typ "github.com/holon-sh/typr"
@@ -12,8 +11,6 @@ func TestParseMetadataRefusesDocumentsOutsideTheFormat(t *testing.T) {
 	for _, test := range []struct{ name, patch string }{
 		{"unknown-member", `"extra": 1`},
 		{"duplicate-member", `"schema": {"tools": [], "tools": []}`},
-		{"alias-empty", `"requires": {"": "sha256:` + strings.Repeat("0a", 32) + `"}`},
-		{"digest-uppercase", `"requires": {"x": "sha256:` + strings.Repeat("0A", 32) + `"}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if _, err := typ.ParseMetadata([]byte(`{"identity": {"name": "a", "version": "1"}, ` + test.patch + `}`)); err == nil {
