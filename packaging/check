@@ -7,5 +7,6 @@ for request in examples/*.json; do
   "$@" run < "$request" > "$output/text" || { test $? -eq 1; outcome=refusal; }
   cmp "$output/text" "${request%.json}.$outcome"
 done
-echo '{"tools": [{"name": "get_order", "inputSchema": {"type": "object"}}]}' | "$@" generate go "$output/orders" stdin
-ls "$output/orders"
+cp tooling/go.mod "$output"
+"$@" generate "$output" -s "orders=python3 '$PWD/cli/tests/server.py' stdio"
+ls "$output/clients/orders"

@@ -21,17 +21,19 @@ def answer(request):
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["content-length"])))
-        if self.headers["authorization"] != "Bearer a:b":
-            self.reply(401, "text/plain", "")
+        if mode == "html":
+            self.reply(200, "text/html", "<html></html>")
+        elif self.headers["authorization"] != "Bearer right":
+            self.reply(401 if mode == "unauthorized" else 403, "text/plain", "", 'Bearer scope="read", error="insufficient_scope"')
         elif "id" not in request:
             self.reply(202, "text/plain", "")
-        elif mode == "html":
-            self.reply(200, "text/html", "<html></html>")
         else:
             self.reply(200, "application/json", answer(request))
 
-    def reply(self, status, kind, text):
+    def reply(self, status, kind, text, challenge=None):
         self.send_response(status)
+        if challenge:
+            self.send_header("www-authenticate", challenge)
         self.send_header("content-type", kind)
         self.send_header("content-length", str(len(text)))
         self.end_headers()
