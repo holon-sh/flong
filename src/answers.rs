@@ -36,6 +36,20 @@ pub fn generate(members: &str) -> String {
     )
 }
 
+fn input(target: &str, schema: &str) -> String {
+    generate(&format!(
+        r#", "target": "{target}", "contracts": {{"x": {{"tools": [{{"name": "t", "inputSchema": {schema}}}]}}}}"#
+    ))
+}
+
+fn titled(title: &str, properties: &str) -> String {
+    format!(r#"{{"type": "object", "title": "{title}", "properties": {{{properties}}}}}"#)
+}
+
+fn leaf(title: &str) -> String {
+    titled(title, r#""k": {}"#)
+}
+
 fn arrays(depth: usize, items: &str) -> String {
     r#"{"type": "array", "items": "#.repeat(depth) + items + &"}".repeat(depth)
 }
@@ -98,13 +112,133 @@ fn schemas_within_the_limits_generate() {
         arrays(64, r##"{"$ref": "#/$defs/Node"}"##)
     );
     for schema in [chain, deep] {
-        let members = format!(
-            r#", "contracts": {{"x": {{"tools": [{{"name": "t", "inputSchema": {schema}}}]}}}}"#
-        );
-        if let Err(refusal) = run(&generate(&members)) {
+        if let Err(refusal) = run(&input("node", &schema)) {
             panic!("{refusal}");
         }
     }
+}
+
+#[test]
+fn chains_of_definitions_generate_at_any_length() {
+    const LENGTH: usize = 9000;
+    let chain = |section: &str, name: fn(usize) -> usize, definition: &str, root: &str| {
+        let (mut definitions, mut each) = (Vec::new(), Vec::new());
+        let mut before = r#"{"type": "string"}"#.to_string();
+        for i in 0..LENGTH {
+            let name = name(i);
+            let own = format!(r##"{{"$ref": "#/{section}/B{name:04}"}}"##);
+            let body = definition.replace("OWN", &own).replace("BEFORE", &before);
+            definitions.push(format!(r#""B{name:04}": {body}"#));
+            each.push(format!(r#""p{i:04}": {own}"#));
+            before = own;
+        }
+        let root = root
+            .replace("EACH", &each.join(", "))
+            .replace("LAST", &before);
+        let definitions = definitions.join(", ");
+        format!(r#"{{"type": "object", {root}, "{section}": {{{definitions}}}}}"#)
+    };
+    let object = r#"{"type": "object", "properties": {"before": BEFORE, "own": OWN}}"#;
+    let union = r#"{"anyOf": [BEFORE, {"type": "object", "properties": {"own": OWN}}]}"#;
+    let last_named_first = chain(
+        "$defs",
+        |i| LENGTH - 1 - i,
+        object,
+        r#""properties": {EACH}"#,
+    );
+    let last_counted_first = chain("definitions", |i| i, object, r#""$defs": {"A": LAST}"#);
+    let unions = chain(
+        "$defs",
+        |i| i,
+        union,
+        r#""anyOf": [{"type": "object", "properties": {EACH}}, LAST]"#,
+    );
+    for (schema, target, file, text, count) in [
+        (
+            last_named_first,
+            "node",
+            "index.d.mts",
+            r#""own"?: XInputB"#,
+            LENGTH,
+        ),
+        (
+            last_counted_first,
+            "go",
+            "types.go",
+            "\ntype XInputB",
+            LENGTH,
+        ),
+        (unions, "python", "__init__.py", "def prepare(", LENGTH + 2),
+    ] {
+        let found = files(&input(target, &schema))[file].matches(text).count();
+        assert_eq!(found, count, "{target} {schema:.60}");
+    }
+}
+
+#[test]
+fn types_are_declared_in_the_order_the_schema_reaches_them() {
+    let d4 = titled(
+        "D4",
+        &format!(r#""b": {}, "c": {}"#, leaf("D3"), leaf("D2")),
+    );
+    let tuple = format!(
+        r#""t": {{"type": "array", "prefixItems": [{}], "items": {}}}"#,
+        leaf("D2"),
+        leaf("D1")
+    );
+    let pair = |p: &str, q: &str| {
+        let object = |k: &str| format!(r#"{{"type": "object", "properties": {{"k": {k}}}}}"#);
+        format!(r#""p": {}, "q": {}"#, object(p), object(q))
+    };
+    let numbers = |min: usize| {
+        format!(r#"{{"type": "array", "prefixItems": [{{"type": "number"}}], "minItems": {min}}}"#)
+    };
+    for (properties, declared) in [
+        (
+            format!(r#""a": {d4}, "z": {}"#, leaf("D1")),
+            vec!["D4", "D3", "D2", "D1", "D0"],
+        ),
+        (tuple, vec!["D2", "D1", "D0"]),
+        (pair("{}", "{}"), vec!["K", "D0"]),
+        (pair(r#"{"const": 1}"#, r#"{"const": 2}"#), vec!["D0"]),
+        (pair(&numbers(0), &numbers(1)), vec!["D0"]),
+    ] {
+        let schema = format!(
+            r#"{{"type": "object", "properties": {{{properties}}}, "additionalProperties": {}}}"#,
+            leaf("D0")
+        );
+        for (target, file, prefix) in [
+            ("node", "index.d.mts", "export type XInput"),
+            ("go", "types.go", "type XInput"),
+        ] {
+            let files = files(&input(target, &schema));
+            let names: Vec<&str> = files[file]
+                .lines()
+                .filter_map(|line| line.strip_prefix(prefix)?.split(' ').next())
+                .collect();
+            assert_eq!(names, declared, "{target} {schema}");
+        }
+    }
+}
+
+#[test]
+fn python_takes_an_inputs_alternatives_in_the_order_the_schema_lists_them() {
+    let schema = format!(
+        r#"{{"type": "object", "anyOf": [{{"anyOf": [{}, {}]}}, {}]}}"#,
+        leaf("C"),
+        leaf("B"),
+        leaf("A")
+    );
+    let files = files(&input("python", &schema));
+    let arguments: Vec<&str> = files["__init__.py"]
+        .lines()
+        .filter_map(|line| {
+            line.trim()
+                .strip_prefix("def prepare(self, /, **arguments: ")
+        })
+        .collect();
+    let takes = |name: &str| format!("_typing.Unpack[XInput{name}]) -> ToolCall: ...");
+    assert_eq!(arguments, ["C", "B", "A"].map(takes));
 }
 
 #[test]
