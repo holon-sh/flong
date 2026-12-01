@@ -1,16 +1,16 @@
 # typ
 
 ```bash
-go get github.com/holon-sh/typ
+go get github.com/holon-sh/typr
 ```
 
 ```bash
-npm install @holon-sh/typ
+npm install @holon-sh/typr
 ```
 
 ```js
 import { readFileSync } from "node:fs";
-import { run } from "@holon-sh/typ";
+import { run } from "@holon-sh/typr";
 
 const outcome = run(readFileSync("examples/generate.json", "utf8"));
 ```
@@ -18,12 +18,12 @@ const outcome = run(readFileSync("examples/generate.json", "utf8"));
 `run` takes a request and returns `{ kind: "answered", answer }` or `{ kind: "refused", reason }`.
 
 ```bash
-uv add typp
+uv add typr
 ```
 
 ```python
 from pathlib import Path
-from typp import run
+from typr import run
 
 outcome = run(Path("examples/generate.json").read_text())
 ```
@@ -36,7 +36,7 @@ outcome = run(Path("examples/generate.json").read_text())
 wasmtime typ.wasm < examples/same_contract.json
 ```
 
-Each `v0.0.1-dev.N` tag attaches `typ.wasm` and `typ.wasm.sha256` to its release and publishes `@holon-sh/typ` at version `0.0.1-dev.N` and `typp` at `0.0.1.devN`.
+Each `v0.0.1-dev.N` tag attaches `typ.wasm` and `typ.wasm.sha256` to its release and publishes `@holon-sh/typr` at version `0.0.1-dev.N` and `typr` at `0.0.1.devN`.
 
 `typ.wasm` is built from `src/` with the pinned Rust toolchain:
 

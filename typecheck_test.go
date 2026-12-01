@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/holon-sh/typ"
+	typ "github.com/holon-sh/typr"
 )
 
 func installed(t *testing.T, path string) string {

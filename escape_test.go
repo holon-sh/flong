@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/holon-sh/typ"
+	typ "github.com/holon-sh/typr"
 )
 
 func jsonString(text string) string {

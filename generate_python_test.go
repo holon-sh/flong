@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/holon-sh/typ"
+	typ "github.com/holon-sh/typr"
 )
 
 func TestPythonModulePassesItsIdentityAndOwnAppToTheRuntime(t *testing.T) {
