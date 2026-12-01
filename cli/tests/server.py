@@ -2,11 +2,8 @@ import json
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-mode, *arguments = sys.argv[1:]
-PAGES = [
-    {"tools": [{"name": "get_order", "inputSchema": {"type": "object"}}], "nextCursor": "1"},
-    {"tools": [{"name": "argv", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "enum": arguments}}]},
-]
+mode, *names = sys.argv[1:]
+names = names or ["get_order"]
 
 
 def answer(request):
@@ -14,24 +11,27 @@ def answer(request):
         version = request["params"]["protocolVersion"]
         result = {"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "orders", "version": "1"}}
     else:
-        result = PAGES[int((request.get("params") or {}).get("cursor", 0))]
+        page = int((request.get("params") or {}).get("cursor", 0))
+        result = {"tools": [{"name": names[page], "inputSchema": {"type": "object"}}]}
+        if page + 1 < len(names):
+            result["nextCursor"] = str(page + 1)
     return json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result})
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["content-length"])))
-        if self.headers["authorization"] != "Bearer a:b":
-            self.reply(401, "text/plain", "")
+        if self.headers["authorization"] != "Bearer right":
+            self.reply(401 if mode == "unauthorized" else 403, "text/plain", "", 'Bearer scope="read", error="insufficient_scope"')
         elif "id" not in request:
             self.reply(202, "text/plain", "")
-        elif mode == "html":
-            self.reply(200, "text/html", "<html></html>")
         else:
             self.reply(200, "application/json", answer(request))
 
-    def reply(self, status, kind, text):
+    def reply(self, status, kind, text, challenge=None):
         self.send_response(status)
+        if challenge:
+            self.send_header("www-authenticate", challenge)
         self.send_header("content-type", kind)
         self.send_header("content-length", str(len(text)))
         self.end_headers()

@@ -2,7 +2,7 @@
 
 <img src=".github/flong.svg" width="100" alt="The letter f cut out of a block, beside a solid letter l">
 
-`flong` checks [MCP](https://modelcontextprotocol.io) tool lists and generates typed clients from them for the official MCP SDKs, in TypeScript, Python and Go.
+`flong` generates type-safe clients for [MCP servers](https://modelcontextprotocol.io/docs/learn/server-concepts), in Python, TypeScript and Go. A generated client calls its server through the language's official MCP SDK.
 
 ## Install
 
@@ -13,42 +13,221 @@ uvx flong            # PyPI
 
 Each [release](https://github.com/holon-sh/flong/releases) has the binary and the C library for macOS and Linux, on arm64 and x64.
 
-## Usage
+## Example
+
+### Types
+
+In a project whose `pyproject.toml`, `package.json` or `go.mod` depends on the official MCP SDK, generate the typed clients, then type-check the calls to them. This example uses the public [Hugging Face](https://huggingface.co/docs/hub/en/hf-mcp-server) MCP server.
+
+```sh
+flong generate -s huggingface=https://huggingface.co/mcp
+flong check
+```
+
+Call the server. A wrong tool name or argument is a type error.
+
+<details open>
+<summary><h4>Python</h4></summary>
+
+```python
+from mcp import Client
+
+from clients.huggingface import Huggingface
+
+
+async def main(client: Client) -> None:
+    huggingface = Huggingface(client)
+
+    await huggingface.hub_repo_search(query="llama")
+
+    await huggingface.hub_repo_search(limit="3")
+    # error: Argument "limit" to "hub_repo_search" of "Huggingface" has incompatible type "str"; expected "float"  [arg-type]
+
+    await huggingface.hub_repo_details()
+    # error: Missing named argument "repo_ids" for "hub_repo_details" of "Huggingface"  [call-arg]
+
+    await huggingface.hub_search(query="llama")
+    # error: "Huggingface" has no attribute "hub_search"; maybe "hub_repo_search"?  [attr-defined]
+```
+
+</details>
+
+<details open>
+<summary><h4>TypeScript</h4></summary>
+
+```ts
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { client } from "./clients/huggingface/index.mjs";
+
+export async function main(mcp: Client) {
+  const huggingface = client(mcp);
+
+  await huggingface("hub_repo_search", { query: "llama" });
+
+  await huggingface("hub_repo_search", { limit: "3" });
+  // error TS2322: Type 'string' is not assignable to type 'number'.
+
+  await huggingface("hub_repo_details", {});
+  // error TS2345: Argument of type '{}' is not assignable to parameter of type '{ config?: string | undefined; limit?: number | undefined; offset?: number | undefined; operations?: ("overview" | "dataset_structure" | "dataset_preview")[] | undefined; repo_ids: string[]; repo_type?: "dataset" | ... 2 more ... | undefined; split?: string | undefined; }'.
+
+  await huggingface("hub_search", { query: "llama" });
+  // error TS2345: Argument of type '"hub_search"' is not assignable to parameter of type '"hf_fs" | "hf_whoami" | "hub_repo_details" | "hub_repo_search"'.
+}
+```
+
+</details>
+
+<details open>
+<summary><h4>Go</h4></summary>
+
+```go
+import "example.com/app/clients/huggingface"
+
+func search(ctx context.Context, session *mcp.ClientSession, query string) {
+	client := huggingface.Client{Caller: session}
+
+	client.HubRepoSearch(ctx, huggingface.HubRepoSearchInput{Query: &query})
+
+	client.HubRepoSearch(ctx, huggingface.HubRepoSearchInput{Limit: &query})
+	// cannot use &query (value of type *string) as *"encoding/json".Number value in struct literal
+
+	client.HubSearch(ctx, huggingface.HubRepoSearchInput{Query: &query})
+	// client.HubSearch undefined (type huggingface.Client has no field or method HubSearch)
+}
+```
+
+</details>
+
+### Development Servers
+
+Let's say you have a server that you're still developing.
+
+```python
+# bar/server.py
+from mcp.server import MCPServer
+
+server = MCPServer("bar")
+
+
+@server.tool()
+def greet(name: str) -> str:
+    return f"hello {name}"
+
+
+if __name__ == "__main__":
+    server.run()
+```
+
+Pass the command that starts it with `-s`.
+
+```sh
+flong generate -s bar="python bar/server.py"
+flong check
+```
+
+<details open>
+<summary><h4>Python</h4></summary>
+
+```python
+from mcp import Client
+
+from clients.bar import Bar
+
+
+async def main(client: Client) -> None:
+    bar = Bar(client)
+
+    greeting = await bar.greet(name="world")
+    greeting["result"]
+
+    await bar.greet(name=1)
+    # error: Argument "name" to "greet" of "Bar" has incompatible type "int"; expected "str"  [arg-type]
+
+    await bar.hello(name="world")
+    # error: "Bar" has no attribute "hello"  [attr-defined]
+
+    greeting["text"]
+    # error: TypedDict "OutputGreetOutput" has no key "text"  [typeddict-item]
+```
+
+</details>
+
+<details open>
+<summary><h4>TypeScript</h4></summary>
+
+```ts
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { client } from "./clients/bar/index.mjs";
+
+export async function main(mcp: Client) {
+  const bar = client(mcp);
+
+  const greeting = await bar("greet", { name: "world" });
+  greeting.result;
+
+  await bar("greet", { name: 1 });
+  // error TS2322: Type 'number' is not assignable to type 'string'.
+
+  await bar("hello", { name: "world" });
+  // error TS2345: Argument of type '"hello"' is not assignable to parameter of type '"greet"'.
+
+  greeting.text;
+  // error TS2339: Property 'text' does not exist on type 'OutputGreetOutput'.
+}
+```
+
+</details>
+
+<details open>
+<summary><h4>Go</h4></summary>
+
+```go
+import "example.com/app/clients/bar"
+
+func greet(ctx context.Context, session *mcp.ClientSession) {
+	client := bar.Client{Caller: session}
+
+	greeting, _ := client.Greet(ctx, bar.GreetInput{Name: "world"})
+	_ = greeting.Result
+
+	client.Greet(ctx, bar.GreetInput{Name: 1})
+	// cannot use 1 (untyped int constant) as string value in struct literal
+
+	client.Hello(ctx, bar.GreetInput{Name: "world"})
+	// client.Hello undefined (type bar.Client has no field or method Hello)
+
+	_ = greeting.Text
+	// greeting.Text undefined (type bar.GreetOutput has no field or method Text)
+}
+```
+
+</details>
+
+### Tokens
+
+A server that requires a token gets it from the environment, as `NAME_MCP_TOKEN`.
+
+```sh
+DOCS_MCP_TOKEN=... flong generate -s docs=https://mcp.example.com/mcp
+```
+
+## Reference
 
 ```
-flong generate <language> <directory> url <url> [<name>: <value>]...
-flong generate <language> <directory> command <program> [<argument>]...
-flong generate <language> <directory> stdin
+flong generate [DIR] -s NAME=SERVER [-s NAME=SERVER]...
+flong check [DIR]
 flong run
 ```
 
-The last part of `<directory>` is the server's name in the generated code. `stdin` is a saved `tools/list` result. `flong run` reads one request on stdin and writes its answer on stdout.
-
-| Exit code | |
-|---|---|
-| 0 | generated, or answered |
-| 1 | refused: the language, the name or a tool breaks a rule |
-| 2 | the arguments are wrong, or the server, stdin or a file failed |
-
-| Language | Files |
-|---|---|
-| `typescript` | `index.mjs`, `index.d.mts` |
-| `python` | `__init__.py` |
-| `go` | `client.go`, `types.go` |
-
-## Examples
+`generate` writes one client for each `SERVER`, an HTTP URL or a shell command, to `DIR/clients/NAME`, with each `-` in `NAME` as `_`. `check` runs the project's own `mypy`, `tsc` or `go vet`. `run` answers one request from stdin, such as those in [examples/](examples).
 
 ```sh
-npx @holon-sh/flong generate typescript src/deepwiki url https://mcp.deepwiki.com/mcp
-uvx flong generate python clients/orders url https://example.com/mcp "Authorization: Bearer $TOKEN"
-flong generate go internal/orders command node server.js --port=8931
-flong generate go internal/orders stdin < tools.json
 flong run < examples/generate-go.json
 ```
 
 ## Library
 
-A request is the JSON below, in every language. Rust calls `flong::run`. A language that calls C links `libflong-<target>.a` and includes `flong.h`. On Linux it links with glibc, which may be static.
+A request is the same JSON in every language. Rust calls `flong::run`. A language that calls C links `libflong-<target>.a` and includes `flong.h`. On Linux it links with glibc, which may be static.
 
 ```c
 #include "flong.h"
@@ -63,12 +242,3 @@ flong_free(outcome);
 | `FLONG_ANSWERED` | the answer |
 | `FLONG_REFUSED` | the rule that the language, the name or a tool breaks |
 | `FLONG_FAILED` | why flong could not answer, such as a panic |
-
-## Requests
-
-A request is one JSON object naming a function, and [examples/](examples) has requests beside what they return. A tool is written as `tools/list` returns it.
-
-| Request | Answer |
-|---|---|
-| `{"check": [tool, ...]}` | nothing, or the first rule a tool breaks |
-| `{"generate": {"target": "typescript" \| "python" \| "go", "name": "orders", "tools": [tool, ...]}}` | each generated file's name and contents |
