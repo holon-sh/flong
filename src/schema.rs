@@ -155,18 +155,16 @@ const DECLARED: u8 = 13;
 fn key_of(kind: &Kind) -> Key {
     let mut encoding = vec![kind.code()];
     let (mut unkeyed, mut recursive) = (Vec::new(), false);
+    let mut numbers = Map::default();
     let mut member = |encoding: &mut Vec<u8>, member: &Parsed| {
         let key = member.node.key.borrow();
         recursive |= key.recursive;
         append_string(encoding, member.definition.as_bytes());
         append_key(encoding, &key, |reference| {
-            unkeyed
-                .iter()
-                .position(|&known| known == reference)
-                .unwrap_or_else(|| {
-                    unkeyed.push(reference);
-                    unkeyed.len() - 1
-                })
+            *numbers.entry(reference).or_insert_with(|| {
+                unkeyed.push(reference);
+                unkeyed.len() - 1
+            })
         });
     };
     match kind {
