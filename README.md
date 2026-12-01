@@ -12,27 +12,7 @@ uv add typr                         # python
 
 ## Example
 
-A request names one function: `generate`, `check_tools`, `parse_metadata`, `same_contract` or `changes`. [examples/](examples) has a request for each, beside what it returns.
-
-```json
-{"generate": {
-  "target": "node",
-  "identity": {"name": "checkout", "version": "1.0.0"},
-  "requires": {"orders": {"name": "orders", "version": "1.0.0"}},
-  "contracts": {
-    "orders": {
-      "tools": [{
-        "name": "get_order",
-        "inputSchema": {"type": "object", "properties": {"orderId": {"type": "string"}}, "required": ["orderId"]},
-        "outputSchema": {"type": "object", "properties": {"total": {"type": "number"}}, "required": ["total"]}
-      }]
-    }
-  },
-  "app": "checkout"
-}}
-```
-
-`target` is `node`, `browser`, `python` or `go`. The answer maps each generated file's name to its contents.
+A request is one JSON object naming a function, and [examples/](examples) has a request for each function beside what it returns. `generate` answers with each generated file's name and contents.
 
 <details open>
 <summary><h4>Go</h4></summary>
@@ -53,10 +33,9 @@ files, err := typ.Generate(typ.GenerateRequest{
 <summary><h4>TypeScript</h4></summary>
 
 ```ts
-import { readFileSync } from "node:fs";
 import { run } from "@holon-sh/typr";
 
-const outcome = run(readFileSync("examples/generate.json", "utf8"));
+const outcome = run(JSON.stringify({ generate: { target: "node", identity: { name: "checkout", version: "1.0.0" }, app: "checkout" } }));
 if (outcome.kind === "answered") console.log(JSON.parse(outcome.answer));
 ```
 
@@ -66,12 +45,12 @@ if (outcome.kind === "answered") console.log(JSON.parse(outcome.answer));
 <summary><h4>Python</h4></summary>
 
 ```python
-from pathlib import Path
+import json
 from typr import Answered, run
 
-outcome = run(Path("examples/generate.json").read_text())
+outcome = run(json.dumps({"generate": {"target": "node", "identity": {"name": "checkout", "version": "1.0.0"}, "app": "checkout"}}))
 if isinstance(outcome, Answered):
-    print(outcome.answer)
+    print(json.loads(outcome.answer))
 ```
 
 </details>
