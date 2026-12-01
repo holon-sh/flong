@@ -271,7 +271,6 @@ pub fn parse_shape(root: &Value, cyclic: &mut Vec<Cyclic>) -> Result<ParsedShape
         references: Vec::new(),
         open: Vec::new(),
         deepest: 0,
-        expansions: 0,
         waiting: Vec::new(),
         recursive: Vec::new(),
         cyclic,
@@ -438,7 +437,7 @@ enum State {
     Target,
     Alias,
     SelfDefined,
-    Expanding(usize),
+    Expanding,
 }
 
 enum Cached {
@@ -450,7 +449,13 @@ enum Cached {
 struct Recursive {
     cyclic: CyclicId,
     mention: Parsed,
-    low: usize,
+    open: bool,
+    awaits: usize,
+}
+
+enum Waiting {
+    Value(Parsed),
+    Recursive { root: usize, inside: Vec<Waiting> },
 }
 
 struct Reference<'a> {
@@ -476,8 +481,7 @@ struct Parser<'a, 'c> {
     references: Vec<Reference<'a>>,
     open: Vec<usize>,
     deepest: usize,
-    expansions: usize,
-    waiting: Vec<Parsed>,
+    waiting: Vec<Waiting>,
     recursive: Vec<Recursive>,
     cyclic: &'c mut Vec<Cyclic>,
 }
@@ -534,7 +538,7 @@ impl<'a> Parser<'a, '_> {
 
     fn expand(&mut self, id: usize, depth: usize) -> Result<Parsed, Refusal> {
         let target = self.references[id].target;
-        if let State::Expanding(index) = self.references[id].state
+        if self.references[id].state == State::Expanding
             && !matches!(self.references[id].cached, Cached::Declared(_))
         {
             let cyclic = CyclicId(self.cyclic.len());
@@ -553,7 +557,8 @@ impl<'a> Parser<'a, '_> {
                         recursive: true,
                     },
                 ),
-                low: index,
+                open: true,
+                awaits: recursive,
             });
             self.references[id].cached = Cached::Declared(recursive);
         }
@@ -572,10 +577,9 @@ impl<'a> Parser<'a, '_> {
             return Ok(value);
         }
         let state = self.references[id].state;
-        self.expansions += 1;
-        let (index, mark) = (self.expansions, self.waiting.len());
+        let mark = self.waiting.len();
         if state == State::Target {
-            self.references[id].state = State::Expanding(index);
+            self.references[id].state = State::Expanding;
         }
         let outer = self.deepest;
         self.deepest = depth;
@@ -592,7 +596,7 @@ impl<'a> Parser<'a, '_> {
             let definition = std::mem::take(&mut value.definition);
             self.cyclic[self.recursive[recursive].cyclic.0] = Cyclic { definition, value };
             self.deepest = outer;
-            self.settle(recursive, index, mark);
+            self.settle(recursive, mark);
             return Ok(self.recursive[recursive].mention.clone());
         }
         self.references[id].cached = Cached::Inline {
@@ -602,18 +606,12 @@ impl<'a> Parser<'a, '_> {
         Ok(value)
     }
 
-    fn settle(&mut self, root: usize, index: usize, mark: usize) {
-        let body = &self.cyclic[self.recursive[root].cyclic.0].value;
-        let low = body
-            .node
-            .key
-            .borrow()
-            .unkeyed
-            .iter()
-            .map(|&member| self.recursive[member].low)
-            .fold(self.recursive[root].low, usize::min);
-        self.recursive[root].low = low;
-        if low < index {
+    fn settle(&mut self, root: usize, mark: usize) {
+        self.recursive[root].open = false;
+        let inside = self.waiting.split_off(mark);
+        if let Some(open) = self.awaited(root) {
+            self.recursive[root].awaits = open;
+            self.waiting.push(Waiting::Recursive { root, inside });
             return;
         }
         let (digest, members) = self.declaration_key(root);
@@ -629,9 +627,58 @@ impl<'a> Parser<'a, '_> {
                 recursive: true,
             };
         }
-        for value in self.waiting.split_off(mark) {
-            let key = key_of(value.kind());
-            *value.node.key.borrow_mut() = key;
+        self.settle_inside(inside);
+    }
+
+    fn settle_inside(&mut self, inside: Vec<Waiting>) {
+        for waiting in inside {
+            match waiting {
+                Waiting::Value(value) => {
+                    let key = key_of(value.kind());
+                    *value.node.key.borrow_mut() = key;
+                    self.wait(value);
+                }
+                Waiting::Recursive { root, inside } => {
+                    let mark = self.waiting.len();
+                    let recursive = &mut self.recursive[root];
+                    let open = recursive.mention.unkeyed();
+                    if open {
+                        recursive.open = true;
+                        recursive.awaits = root;
+                    }
+                    self.settle_inside(inside);
+                    if open {
+                        self.settle(root, mark);
+                    }
+                }
+            }
+        }
+    }
+
+    fn awaited(&self, root: usize) -> Option<usize> {
+        let mut reached = vec![root];
+        let mut known = BTreeSet::from([root]);
+        while let Some(member) = reached.pop() {
+            let body = &self.cyclic[self.recursive[member].cyclic.0].value;
+            for &next in &body.node.key.borrow().unkeyed {
+                let mut awaits = self.recursive[next].awaits;
+                while awaits != self.recursive[awaits].awaits {
+                    awaits = self.recursive[awaits].awaits;
+                }
+                if self.recursive[awaits].open {
+                    return Some(awaits);
+                }
+                if known.insert(next) {
+                    reached.push(next);
+                }
+            }
+        }
+        None
+    }
+
+    fn wait(&mut self, value: Parsed) {
+        if value.unkeyed() {
+            self.waiting.push(Waiting::Value(value));
         }
     }
 
@@ -661,9 +708,7 @@ impl<'a> Parser<'a, '_> {
 
     fn fresh(&mut self, kind: Kind) -> Parsed {
         let value = Parsed::new(kind);
-        if value.unkeyed() {
-            self.waiting.push(value.clone());
-        }
+        self.wait(value.clone());
         value
     }
 

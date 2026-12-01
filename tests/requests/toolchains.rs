@@ -7,11 +7,12 @@ use crate::{TARGETS, files, generate, named, strings};
 
 const ORDERS: &str = include_str!("../../testdata/orders.json");
 
-const LISTS: [(&str, &str); 6] = [
+const LISTS: [(&str, &str); 7] = [
     ("orders", ORDERS),
     ("mysql", include_str!("../../testdata/nested-types.json")),
     ("schemas", include_str!("../../testdata/kitchen-sink.json")),
     ("shapes", include_str!("../../testdata/shapes.json")),
+    ("recursion", include_str!("../../testdata/recursion.json")),
     ("empty", "[]"),
     (
         "strings",
@@ -179,6 +180,23 @@ export const described: Sink["files"] = [{ id: "1", mimeType: "image/png", size:
 export const fileNames: Sink["files"] = ["a.png"];
 "#,
     );
+    app.write(
+        "recursion.ts",
+        r#"import type { Inputs } from "./recursion/index.mjs";
+export const second: Inputs["pair"]["q"] = { z: { y: 1 }, own: { own: {} } };
+// @ts-expect-error
+export const first: Inputs["pair"]["q"] = { a: { x: "a" } };
+export const unfinishedX: Inputs["unfinished_x"]["b"] = { d: { a: { x: "a" } } };
+// @ts-expect-error
+export const unfinished: Inputs["unfinished"]["b"] = { d: { a: { x: "a" } } };
+export const ringX: Inputs["ring_x"]["b"] = { c: { z: { x: "a" } } };
+// @ts-expect-error
+export const ring: Inputs["ring"]["b"] = { c: { z: { x: "a" } } };
+export const crossed: Inputs["crossed"]["d"] = { f: { g: { f: { g: { m: [] } } } } };
+// @ts-expect-error
+export const uncrossed: Inputs["crossed"]["d"] = { f: { g: { m: [] } } };
+"#,
+    );
     let tsc = installed("node_modules/typescript/bin/tsc");
     app.run("node", &[tsc.to_str().unwrap(), "-p", "."]);
 }
@@ -195,6 +213,7 @@ from mcp.client.session import ClientSession
 from mcp.types import CallToolResult
 
 from orders import TOOLS, Caller, Inputs, Orders, Outputs, ToolError
+from recursion import Inputs as Recursion
 from schemas import Inputs as Schemas
 from shapes import Inputs as ShapeInputs, Shapes
 
@@ -221,6 +240,9 @@ async def use(client: Client, session: ClientSession) -> float:
 
 collided: ShapeInputs.collide = {"p": {"e": {"b": {"p": "a"}}}}
 collided = {"p": {"e": {"b": {"e": {}}}}}  # type: ignore[typeddict-unknown-key]
+
+pair: Recursion.pair = {"q": {"z": {"y": 1}, "own": {"own": {}}}}
+pair = {"q": {"a": {"x": "a"}}}  # type: ignore[typeddict-unknown-key]
 
 sink: Schemas.kitchen_sink = {"tuple": ["a", 1], "literals": "a", "noType": {"p": True}}
 sink["tuple"] = "a"  # type: ignore[typeddict-item]
@@ -331,6 +353,22 @@ func use(sink KitchenSinkInput) {
 	}
 	var _ Optional[json.Number] = sink.Nullable
 	_ = (*sink.Files)[0].Id
+}
+"#,
+    );
+    app.write(
+        "recursion/uses.go",
+        r#"package recursion
+
+func share(pair PairInput, again PairInnerFirstInput) {
+	pair.P = again.P
+	pair.A = again.P.A
+	_ = *pair.Q.Z.Y
+}
+
+func shareCycles(cycle CycleInput, fromC CycleFromCInput, dropped DroppedCycleInput, droppedFromC DroppedCycleFromCInput) {
+	cycle.P.B.C = fromC.P
+	dropped.P.C = droppedFromC.P
 }
 "#,
     );

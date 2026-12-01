@@ -471,6 +471,18 @@ fn a_single_member_around_a_referenced_value_is_that_value() {
 }
 
 #[test]
+fn a_recursive_definition_that_nothing_uses_generates() {
+    for schema in [
+        r##"{"type": "object", "$defs": {"B": {}}, "definitions": {"B": {"properties": {"c": {"$ref": "#/definitions/B"}}}}}"##,
+        r##"{"type": "object", "properties": {"k": {}}, "anyOf": [{}, {"properties": {"c": {"$ref": "#/anyOf/1"}}}]}"##,
+    ] {
+        for target in TARGETS {
+            assert_eq!(run(&input(target, schema)).err(), None, "{target} {schema}");
+        }
+    }
+}
+
+#[test]
 fn a_definition_never_takes_the_name_of_an_export() {
     let types = types(
         "typescript",
