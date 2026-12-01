@@ -73,6 +73,33 @@ func TestGeneratedClientsTypeCheck(t *testing.T) {
 export const minimal: Inputs["orders"]["get_order"] = { orderId: "1" };
 // @ts-expect-error
 export const missing: Inputs["orders"]["get_order"] = { count: 1 };
+type Sink = Inputs["schemas"]["kitchen-sink"];
+export const shortTuple: Sink["tuple"] = ["a"];
+// @ts-expect-error
+export const longTuple: Sink["tuple"] = ["a", 1, 2];
+// @ts-expect-error
+export const noItems: Sink["implicitTuple"] = [];
+export const enumMember: Sink["scalarEnum"] = 1;
+// @ts-expect-error
+export const otherConst: Sink["constString"] = "other";
+export const unionMember: Sink["oneOf"] = 1;
+// @ts-expect-error
+export const nonMember: Sink["oneOf"] = null;
+export const merged: Sink["all"] = { a: "x", b: 1 };
+// @ts-expect-error
+export const mergedWithoutA: Sink["all"] = { b: 1 };
+export const openObject: Sink["openObj"] = { x: "a", y: 1 };
+// @ts-expect-error
+export const numberMap: Sink["mapOf"] = { k: 1 };
+export const twoNodes: Sink["cycle"] = { value: 1, next: { value: 2 } };
+// @ts-expect-error
+export const stringInSecondNode: Sink["cycle"] = { value: 1, next: { value: "2" } };
+export const nullValue: Sink["nullable"] = null;
+// @ts-expect-error
+export const stringValue: Sink["nullable"] = "1";
+export const blobs: Sink["files"] = [new Blob(["x"])];
+// @ts-expect-error
+export const fileNames: Sink["files"] = ["a.png"];
 `),
 		})
 		if err := os.Symlink(modules, filepath.Join(app, "node_modules")); err != nil {
@@ -88,8 +115,25 @@ export const missing: Inputs["orders"]["get_order"] = { count: 1 };
 			"holon/apps/__init__.py": files["__init__.py"],
 			"holon/apps/_own.py":     files[typ.PythonOwnTypes],
 			"uses.py": []byte(`from holon.apps import Inputs
+from holon.ext.files import File
 minimal: Inputs.orders.get_order = {"orderId": "1"}
 missing: Inputs.orders.get_order = {"count": 1}  # type: ignore[typeddict-item]
+sink: Inputs.schemas.kitchen_sink = {"tuple": ["a", 1], "literals": "a", "noType": {"p": True}}
+sink["tuple"] = "a"  # type: ignore[typeddict-item]
+sink["scalarEnum"] = 1
+sink["constString"] = "other"  # type: ignore[typeddict-item]
+sink["oneOf"] = 1
+sink["oneOf"] = None  # type: ignore[typeddict-item]
+sink["all"] = {"a": "x", "b": 1}
+sink["all"] = {"b": 1}  # type: ignore[typeddict-item]
+sink["openObj"] = {"x": "a", "y": 1}
+sink["mapOf"] = {"k": 1}  # type: ignore[dict-item]
+sink["cycle"] = {"value": 1, "next": {"value": 2}}
+sink["cycle"] = {"value": 1, "next": {"value": "2"}}  # type: ignore[typeddict-item]
+sink["nullable"] = None
+sink["nullable"] = "1"  # type: ignore[typeddict-item]
+sink["files"] = [File(b"x", name="a.png")]
+sink["files"] = ["a.png"]  # type: ignore[list-item]
 `),
 		})
 		run(t, app, nil, python, "-m", "mypy", "--strict", "--no-incremental", "--cache-dir", os.DevNull, "--explicit-package-bases", "holon/apps", "uses.py")
@@ -105,7 +149,23 @@ missing: Inputs.orders.get_order = {"count": 1}  # type: ignore[typeddict-item]
 			"holon/clients.go": files["clients.go"],
 			"holon/uses.go": []byte(`package holon
 
+import "encoding/json"
+
 var _ = OrdersGetOrderInput{OrderId: "1", Count: nil}
+
+func _(sink SchemasKitchenSinkInput) {
+	var _ json.RawMessage = sink.Tuple
+	var _ *string = sink.ConstString
+	var _ json.RawMessage = sink.ScalarEnum
+	var _ json.RawMessage = sink.OneOf
+	var _ json.RawMessage = sink.All
+	var _ *map[string]string = sink.MapOf
+	var _ *map[string]json.RawMessage = sink.OpenObj
+	for node := sink.Cycle; node != nil; node = node.Next {
+	}
+	var _ json.RawMessage = sink.Nullable
+	_ = (*sink.Files)[0].Id
+}
 `),
 		})
 		download := exec.CommandContext(t.Context(), "go", "mod", "download", "github.com/holon-sh/sdk-go")
