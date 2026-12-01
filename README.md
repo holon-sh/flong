@@ -1,44 +1,16 @@
 # typ
 
-```bash
-go get github.com/holon-sh/typr
-```
+`typ.wasm` is a WASI preview 1 command: one JSON request on stdin, one answer on stdout. [FORMAT.md](FORMAT.md) describes the requests and answers, and [examples/](examples) holds a request for each function.
 
 ```bash
-npm install @holon-sh/typr
+wasmtime go/typ.wasm < examples/same_contract.json
 ```
 
-```js
-import { readFileSync } from "node:fs";
-import { run } from "@holon-sh/typr";
+Hosts that run it in process: [go/](go), [node/](node) and [python/](python).
 
-const outcome = run(readFileSync("examples/generate.json", "utf8"));
-```
+Each `v0.0.1-dev.N` tag attaches `typ.wasm` and `typ.wasm.sha256` to its release, publishes `@holon-sh/typr` at version `0.0.1-dev.N` and `typr` at `0.0.1.devN`, and tags the Go module `go/v0.0.1-dev.N`.
 
-`run` takes a request and returns typ's stdout as `{ kind: "answered", answer }` when typ exits 0 or `{ kind: "refused", reason }` when it exits 1, and throws when typ fails.
-
-```bash
-uv add typr
-```
-
-```python
-from pathlib import Path
-from typr import run
-
-outcome = run(Path("examples/generate.json").read_text())
-```
-
-`run` takes a request and returns `Answered(answer)` or `Refused(reason)`.
-
-`typ.wasm` also runs under any WASI preview 1 runtime: one JSON request on stdin, one answer on stdout. [FORMAT.md](FORMAT.md) describes the requests and answers, and [examples/](examples) holds a request for each function.
-
-```bash
-wasmtime typ.wasm < examples/same_contract.json
-```
-
-Each `v0.0.1-dev.N` tag attaches `typ.wasm` and `typ.wasm.sha256` to its release and publishes `@holon-sh/typr` at version `0.0.1-dev.N` and `typr` at `0.0.1.devN`.
-
-`typ.wasm` is built from `src/` with the pinned Rust toolchain:
+`go/typ.wasm` is built from `src/` with the pinned Rust toolchain:
 
 ```bash
 scripts/build
@@ -48,9 +20,9 @@ Tests:
 
 ```bash
 cargo test
-go test ./...
-npm ci && npm test
-uv build --wheel && uv run --project tooling --with dist/*.whl pytest typ_test.py
+(cd go && go test ./...)
+(cd node && npm ci && npm test)
+(cd python && uv build --wheel && uv run --project ../tooling --with dist/*.whl pytest tests)
 ```
 
 The ignored tests run Node, Python and the type checkers against generated clients, and need `tooling/` installed:

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	typ "github.com/holon-sh/typr"
+	typ "github.com/holon-sh/typr/go"
 )
 
 func TestParseMetadataRefusesDocumentsOutsideTheFormat(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	typ "github.com/holon-sh/typr"
+	typ "github.com/holon-sh/typr/go"
 )
 
 func decode[T any](t *testing.T, data []byte) T {
@@ -47,7 +47,7 @@ var functions = map[string]func(t *testing.T, argument []byte) (any, error){
 func TestFunctionsGiveTheExamplesTheirRecordedAnswers(t *testing.T) {
 	for _, example := range []string{"changes", "check_tools", "check_tools-untyped", "generate", "generate-browser", "parse_metadata", "same_contract"} {
 		t.Run(example, func(t *testing.T) {
-			path := "examples/" + example
+			path := "../examples/" + example
 			var function string
 			var argument json.RawMessage
 			for name, value := range decode[map[string]json.RawMessage](t, read(t, path+".json")) {

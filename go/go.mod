@@ -1,4 +1,4 @@
-module github.com/holon-sh/typr
+module github.com/holon-sh/typr/go
 
 go 1.27.0
 

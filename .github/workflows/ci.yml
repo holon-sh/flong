@@ -36,28 +36,45 @@ jobs:
       - name: typ.wasm is built from src
         run: |
           scripts/build
-          git diff --exit-code typ.wasm
+          git diff --exit-code go/typ.wasm
   go:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: go
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version-file: go/go.mod
+      - run: go vet ./...
+      - run: go test -race ./...
+  node:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: node
+    steps:
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      - run: npm ci
+      - run: npm test
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
         with:
           python-version: '3.12'
           enable-cache: false
-      - run: npm ci
-      - run: npm test
-      - name: The wheel's host answers the examples
-        run: |
-          uv build --wheel
-          uv run --locked --project tooling --with dist/*.whl mypy --strict python typ_test.py
-          uv run --locked --project tooling --with dist/*.whl pytest typ_test.py
-      - run: go vet ./...
-      - run: go test -race ./...
+      - run: uv build --wheel
+      - run: uv run --locked --project ../tooling --with dist/*.whl python -m mypy --strict src tests
+      - run: uv run --locked --project ../tooling --with dist/*.whl python -m pytest tests

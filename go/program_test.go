@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	typ "github.com/holon-sh/typr"
+	typ "github.com/holon-sh/typr/go"
 	"github.com/tetratelabs/wazero"
 )
 
