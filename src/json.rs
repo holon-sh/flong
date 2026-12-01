@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub enum Value {
     Null,
     Bool(bool),
@@ -12,6 +12,12 @@ pub enum Value {
 }
 
 pub type Object = BTreeMap<String, Value>;
+
+impl PartialEq for Value {
+    fn eq(&self, other: &Value) -> bool {
+        encode(self) == encode(other)
+    }
+}
 
 impl Drop for Value {
     fn drop(&mut self) {
@@ -427,15 +433,53 @@ pub fn write_members<'k, T>(
     out.push('}');
 }
 
+enum Pending<'a> {
+    Value(&'a Value),
+    Key(&'a str),
+    Text(&'static str),
+}
+
 pub fn write_value(out: &mut String, value: &Value) {
-    match value {
-        Value::Null => out.push_str("null"),
-        Value::Bool(true) => out.push_str("true"),
-        Value::Bool(false) => out.push_str("false"),
-        Value::Number(text) => out.push_str(text),
-        Value::String(text) => write_string(out, text),
-        Value::Array(items) => write_items(out, items, write_value),
-        Value::Object(object) => write_members(out, object, write_value),
+    let mut pending = Vec::new();
+    let mut next = Pending::Value(value);
+    loop {
+        match next {
+            Pending::Key(key) => {
+                write_string(out, key);
+                out.push(':');
+            }
+            Pending::Text(text) => out.push_str(text),
+            Pending::Value(Value::Null) => out.push_str("null"),
+            Pending::Value(Value::Bool(true)) => out.push_str("true"),
+            Pending::Value(Value::Bool(false)) => out.push_str("false"),
+            Pending::Value(Value::Number(text)) => out.push_str(text),
+            Pending::Value(Value::String(text)) => write_string(out, text),
+            Pending::Value(Value::Array(items)) => {
+                out.push('[');
+                pending.push(Pending::Text("]"));
+                for (i, item) in items.iter().enumerate().rev() {
+                    pending.push(Pending::Value(item));
+                    if i > 0 {
+                        pending.push(Pending::Text(","));
+                    }
+                }
+            }
+            Pending::Value(Value::Object(object)) => {
+                out.push('{');
+                pending.push(Pending::Text("}"));
+                for (i, (key, item)) in object.iter().enumerate().rev() {
+                    pending.push(Pending::Value(item));
+                    pending.push(Pending::Key(key));
+                    if i > 0 {
+                        pending.push(Pending::Text(","));
+                    }
+                }
+            }
+        }
+        match pending.pop() {
+            Some(token) => next = token,
+            None => return,
+        }
     }
 }
 
