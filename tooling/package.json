@@ -1,6 +1,7 @@
 {
   "private": true,
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "typescript": "5.9.3"
   }
 }

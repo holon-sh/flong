@@ -1,0 +1,13 @@
+{
+  "name": "@holon-sh/flong",
+  "description": "Typed clients for MCP servers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/holon-sh/flong.git"
+  },
+  "license": "MIT",
+  "bin": "flong.js",
+  "engines": {
+    "node": ">=22"
+  }
+}

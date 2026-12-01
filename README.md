@@ -1,65 +1,65 @@
 # flong
 
-`flong` checks [MCP](https://modelcontextprotocol.io) tool schemas and generates typed clients from them, for TypeScript, Python and Go.
+`flong` checks [MCP](https://modelcontextprotocol.io) tool lists and generates typed clients from them for the official MCP SDKs, in TypeScript, Python and Go.
 
 ## Install
 
 ```sh
-go get github.com/holon-sh/flong/go  # go
-npm install @holon-sh/flong          # node
-uv add flong                         # python
+npx @holon-sh/flong                  # npm
+uvx flong                            # PyPI
+go get github.com/holon-sh/flong/go  # Go library
 ```
 
-## Example
+Each [release](https://github.com/holon-sh/flong/releases) has the binary for macOS and Linux, on arm64 and x64.
 
-A request is one JSON object naming a function, and [examples/](examples) has a request for each function beside what it returns. `generate` answers with each generated file's name and contents.
+## Usage
 
-<details open>
-<summary><h4>Go</h4></summary>
+```
+flong generate <language> <directory> url <url> [<name>: <value>]...
+flong generate <language> <directory> command <program> [<argument>]...
+flong generate <language> <directory> stdin
+flong run
+```
+
+The last part of `<directory>` is the server's name in the generated code. `stdin` is a saved `tools/list` result. `flong run` reads one request on stdin and writes its answer on stdout.
+
+| Exit code | |
+|---|---|
+| 0 | generated, or answered |
+| 1 | refused: the language, the name or a tool breaks a rule |
+| 2 | the arguments are wrong, or the server, stdin or a file failed |
+
+| Language | Files |
+|---|---|
+| `typescript` | `index.mjs`, `index.d.mts` |
+| `python` | `__init__.py` |
+| `go` | `client.go`, `types.go` |
+
+## Examples
+
+```sh
+npx @holon-sh/flong generate typescript src/deepwiki url https://mcp.deepwiki.com/mcp
+uvx flong generate python clients/orders url https://example.com/mcp "Authorization: Bearer $TOKEN"
+flong generate go internal/orders command node server.js --port=8931
+flong generate go internal/orders stdin < tools.json
+flong run < examples/generate-go.json
+```
 
 ```go
 import flong "github.com/holon-sh/flong/go"
 
 files, err := flong.Generate(flong.GenerateRequest{
-	Target:   flong.TargetNode,
-	Identity: flong.Identity{Name: "checkout", Version: "1.0.0"},
-	App:      "checkout",
+	Target: flong.TargetGo,
+	Name:   "orders",
+	Tools:  []json.RawMessage{[]byte(`{"name": "get_order", "inputSchema": {"type": "object"}}`)},
 })
 ```
 
-</details>
+## Requests
 
-<details open>
-<summary><h4>TypeScript</h4></summary>
+A request is one JSON object naming a function, and [examples/](examples) has requests beside what they return. A tool is written as `tools/list` returns it.
 
-```ts
-import { run } from "@holon-sh/flong";
-
-const outcome = run(JSON.stringify({ generate: { target: "node", identity: { name: "checkout", version: "1.0.0" }, app: "checkout" } }));
-if (outcome.kind === "answered") console.log(JSON.parse(outcome.answer));
-```
-
-</details>
-
-<details open>
-<summary><h4>Python</h4></summary>
-
-```python
-import json
-from flong import Answered, run
-
-outcome = run(json.dumps({"generate": {"target": "node", "identity": {"name": "checkout", "version": "1.0.0"}, "app": "checkout"}}))
-if isinstance(outcome, Answered):
-    print(json.loads(outcome.answer))
-```
-
-</details>
-
-<details open>
-<summary><h4>Any WASI runtime</h4></summary>
-
-```sh
-wasmtime go/flong.wasm < examples/generate.json
-```
-
-</details>
+| Request | Answer |
+|---|---|
+| `{"check": [tool, ...]}` | nothing, or the first rule a tool breaks |
+| `{"generate": {"target": "typescript" \| "python" \| "go", "name": "orders", "tools": [tool, ...]}}` | each generated file's name and contents |

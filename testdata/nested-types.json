@@ -1,5 +1,4 @@
-{
-  "tools": [
+[
     {
       "name": "select",
       "inputSchema": {
@@ -94,4 +93,3 @@
       }
     }
   ]
-}

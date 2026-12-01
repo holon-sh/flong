@@ -3,9 +3,5 @@ name = "flong"
 edition = "2024"
 license = "MIT"
 
-[profile.release]
-opt-level = 3
-lto = true
-codegen-units = 1
-panic = "abort"
-strip = true
+[lints.rust]
+unsafe_code = "forbid"

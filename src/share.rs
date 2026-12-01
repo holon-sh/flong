@@ -1,13 +1,15 @@
 use std::collections::BTreeMap;
 use std::collections::hash_map;
+use std::iter;
 use std::ops::Index;
 
-use crate::contract::{Entry, Refusal};
-use crate::golang::go_struct;
 use crate::names::{Allocator, Map, type_identifier};
 use crate::schema::{self, Cyclic, Kind, Literal, Parsed, ParsedShape, parse_shape};
+use crate::tools::{Refusal, Tools};
 
-#[derive(Clone, Debug, PartialEq)]
+pub const EXPORT_NAMES: [&str; 4] = ["Inputs", "Outputs", "InputTypes", "OutputTypes"];
+
+#[derive(PartialEq)]
 pub enum Type {
     Unknown,
     Never,
@@ -30,24 +32,45 @@ pub enum Type {
     Union(Vec<Type>),
     Intersection(Vec<Type>),
     Declared(DeclarationId),
-    File,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(PartialEq)]
 pub enum Rest {
     Implicit,
     Closed,
     Open { value: Box<Type>, recursive: bool },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(PartialEq)]
 pub struct Field {
     pub name: String,
     pub value: Type,
     pub required: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+impl Type {
+    pub fn unwrapped(&self) -> &Type {
+        let mut value = self;
+        while let Type::Union(items) | Type::Intersection(items) = value
+            && let [only] = items.as_slice()
+        {
+            value = only;
+        }
+        value
+    }
+
+    pub fn map_value(&self) -> Option<&Type> {
+        match self {
+            Type::Object {
+                fields,
+                rest: Rest::Open { value, .. },
+            } if fields.is_empty() => Some(value),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DeclarationId(usize);
 
 pub struct Declaration {
@@ -68,89 +91,105 @@ impl Index<DeclarationId> for Declarations {
     }
 }
 
+impl Declarations {
+    pub fn merged<'t>(
+        &'t self,
+        items: &'t [Type],
+        expands: impl Fn(&Declaration) -> bool,
+    ) -> Option<Merged<'t>> {
+        let mut fields = BTreeMap::new();
+        let mut open = false;
+        for item in items {
+            let item = match item.unwrapped() {
+                Type::Declared(id) if expands(&self[*id]) => self[*id].value.unwrapped(),
+                item => item,
+            };
+            let Type::Object { fields: own, rest } = item else {
+                return None;
+            };
+            open |= matches!(rest, Rest::Open { .. });
+            for field in own {
+                let previous: Option<&Field> = fields.insert(field.name.as_str(), field);
+                if previous.is_some_and(|previous| previous != field) {
+                    return None;
+                }
+            }
+        }
+        let fields = fields.into_values().collect();
+        Some(Merged { fields, open })
+    }
+}
+
+pub struct Merged<'t> {
+    pub fields: Vec<&'t Field>,
+    pub open: bool,
+}
+
 pub struct Shape {
     pub value: Type,
-    pub named: Vec<(String, Type)>,
+    pub named: Vec<Field>,
     pub declared: Vec<DeclarationId>,
 }
 
 pub struct Tool {
     pub input: Shape,
-    pub output: Shape,
-    pub structured: bool,
+    pub output: Option<Shape>,
 }
 
-pub type Catalog = BTreeMap<String, Tool>;
-
-#[derive(Clone, Copy)]
-pub enum Declares {
-    Candidate,
-    TypedDict,
-    Struct,
+impl Tool {
+    pub fn shapes(&self) -> impl Iterator<Item = &Shape> {
+        iter::once(&self.input).chain(&self.output)
+    }
 }
+
+pub struct Catalog {
+    pub tools: BTreeMap<String, Tool>,
+    pub declarations: Declarations,
+}
+
+impl Catalog {
+    pub fn methods(&self, name: fn(&str) -> String) -> Vec<String> {
+        let mut names = Allocator::reserving(&["Caller", "Outputs"]);
+        let tools = self.tools.keys();
+        tools.map(|tool| names.unique(&name(tool))).collect()
+    }
+}
+
+pub type Declares = fn(&Parsed) -> bool;
 
 fn candidate(value: &Parsed) -> bool {
     !value.definition.is_empty()
         || matches!(value.kind(), Kind::Object { fields, .. } if !fields.is_empty())
 }
 
-impl Declares {
-    fn accepts(self, value: &Parsed) -> bool {
-        match (self, value.kind()) {
-            (Declares::Candidate, _) => candidate(value),
-            (Declares::TypedDict, Kind::Object { rest, .. }) => {
-                matches!(rest, schema::Rest::Closed)
-            }
-            (Declares::Struct, Kind::Object { fields, rest }) => go_struct(
-                fields.iter().map(|field| field.name.as_str()),
-                matches!(rest, schema::Rest::Open(_)),
-            ),
-            (Declares::TypedDict | Declares::Struct, _) => false,
-        }
-    }
-}
-
-pub fn entries<E: Entry>(entries: &BTreeMap<String, E>) -> Vec<(&String, &dyn Entry)> {
-    entries
-        .iter()
-        .map(|(name, entry)| (name, entry as &dyn Entry))
-        .collect()
-}
-
-pub fn parse_catalog(
-    entries: &[(&String, &dyn Entry)],
-    files: bool,
-    declares: Declares,
-    declarations: &mut Declarations,
-) -> Result<Catalog, Refusal> {
+pub fn parse_catalog(tools: &Tools, declares: Declares) -> Result<Catalog, Refusal> {
     let mut cyclic = Vec::new();
     let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
-    for (_, entry) in entries {
-        inputs.push(parse_shape(entry.input(), files, &mut cyclic)?);
-        outputs.push(parse_shape(entry.output(), false, &mut cyclic)?);
+    for tool in tools.values() {
+        inputs.push(parse_shape(&tool.input, &mut cyclic)?);
+        if let Some(output) = &tool.output {
+            outputs.push(parse_shape(output, &mut cyclic)?);
+        }
     }
-    let inputs = share(inputs, declares, &cyclic, declarations);
-    let outputs = share(outputs, declares, &cyclic, declarations);
-    Ok(entries
+    let mut declarations = Declarations::default();
+    let inputs = share(inputs, declares, &cyclic, &mut declarations);
+    let mut outputs = share(outputs, declares, &cyclic, &mut declarations).into_iter();
+    let tools = tools
         .iter()
-        .zip(inputs.into_iter().zip(outputs))
-        .map(|((name, entry), (input, output))| {
-            let structured = entry.output().is_some();
-            (
-                name.to_string(),
-                Tool {
-                    input,
-                    output,
-                    structured,
-                },
-            )
+        .zip(inputs)
+        .map(|((name, tool), input)| {
+            let output = tool.output.as_ref().and_then(|_| outputs.next());
+            (name.clone(), Tool { input, output })
         })
-        .collect())
+        .collect();
+    Ok(Catalog {
+        tools,
+        declarations,
+    })
 }
 
 struct SharedType<'s> {
     declaration: DeclarationId,
-    always: bool,
     source: &'s Parsed,
     shape: usize,
     values: usize,
@@ -160,8 +199,8 @@ struct SharedType<'s> {
 }
 
 impl SharedType<'_> {
-    fn declared(&self) -> bool {
-        self.always || self.values > 1 || self.several
+    fn repeated(&self) -> bool {
+        self.values > 1 || self.several
     }
 }
 
@@ -195,7 +234,7 @@ fn share(
     for (i, shape) in shapes.iter().enumerate() {
         sharing.current = i;
         sharing.count(&shape.value, false);
-        for (_, value) in &shape.named {
+        for value in shape.named.values() {
             sharing.count(value, true);
         }
     }
@@ -210,7 +249,11 @@ fn share(
         let named = shape
             .named
             .iter()
-            .map(|(name, value)| (name.clone(), sharing.rewrite(value)))
+            .map(|(name, value)| Field {
+                name: name.clone(),
+                value: sharing.rewrite(value),
+                required: true,
+            })
             .collect();
         sharing.build();
         rewritten.push((value, named));
@@ -273,7 +316,6 @@ impl<'s> Sharing<'s> {
                 });
                 self.shared.push(SharedType {
                     declaration: DeclarationId(self.declarations.0.len() - 1),
-                    always: cyclic || !definition.is_empty(),
                     source,
                     shape: self.current,
                     values: 0,
@@ -294,15 +336,10 @@ impl<'s> Sharing<'s> {
     }
 
     fn rewrite(&mut self, value: &Parsed) -> Type {
-        if let Kind::Declared(_) = value.kind() {
+        let named = !value.definition.is_empty() || matches!(value.kind(), Kind::Declared(_));
+        if named || candidate(value) {
             let shared = self.types[&value.key()];
-            return self.reference(shared);
-        }
-        if candidate(value) {
-            let shared = self.types[&value.key()];
-            if self.shared[shared].declared()
-                && (!value.definition.is_empty() || self.declares.accepts(value))
-            {
+            if named || self.shared[shared].repeated() && (self.declares)(value) {
                 return self.reference(shared);
             }
         }
@@ -329,7 +366,6 @@ impl<'s> Sharing<'s> {
             Kind::Number => Type::Number,
             Kind::Boolean => Type::Boolean,
             Kind::Null => Type::Null,
-            Kind::File => Type::File,
             Kind::Literal(literal) => Type::Literal(literal.clone()),
             Kind::Array(item) => Type::Array(Box::new(self.rewrite(item))),
             Kind::Tuple { prefix, min, rest } => Type::Tuple {
@@ -412,41 +448,34 @@ pub struct Scope<'d> {
 }
 
 impl<'d> Scope<'d> {
-    pub fn new(declarations: &'d Declarations, names: Allocator) -> Scope<'d> {
-        Scope {
-            declarations,
-            names,
-            declared: vec![String::new(); declarations.0.len()],
-        }
-    }
-
-    pub fn name(&self, id: DeclarationId) -> &str {
-        &self.declared[id.0]
-    }
-
-    pub fn name_declarations(&mut self, binding: &str, tools: &Catalog) {
-        let declarations = self.declarations;
-        let binding_name = type_identifier(binding);
-        for (direction, output) in [("Input", false), ("Output", true)] {
-            let mut ids: Vec<DeclarationId> = tools
+    pub fn new(catalog: &'d Catalog, mut names: Allocator) -> Scope<'d> {
+        let declarations = &catalog.declarations;
+        let mut declared = vec![String::new(); declarations.0.len()];
+        for (i, direction) in ["Input", "Output"].into_iter().enumerate() {
+            let shapes = catalog
+                .tools
                 .values()
-                .flat_map(|tool| {
-                    if output { &tool.output } else { &tool.input }
-                        .declared
-                        .iter()
-                        .copied()
-                })
+                .filter_map(|tool| tool.shapes().nth(i));
+            let mut ids: Vec<DeclarationId> = shapes
+                .flat_map(|shape| shape.declared.iter().copied())
                 .collect();
             ids.sort_by(|a, b| {
                 let (a, b) = (&declarations[*a], &declarations[*b]);
                 (&a.label, &a.key).cmp(&(&b.label, &b.key))
             });
             for id in ids {
-                self.declared[id.0] = self.names.unique(&format!(
-                    "{binding_name}{direction}{}",
-                    type_identifier(&declarations[id].label)
-                ));
+                let label = type_identifier(&declarations[id].label);
+                declared[id.0] = names.unique(&format!("{direction}{label}"));
             }
         }
+        Scope {
+            declarations,
+            names,
+            declared,
+        }
+    }
+
+    pub fn name(&self, id: DeclarationId) -> &str {
+        &self.declared[id.0]
     }
 }

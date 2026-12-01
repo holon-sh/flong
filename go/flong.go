@@ -1,79 +1,19 @@
 package flong
 
-import (
-	"encoding/json"
-	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
-)
-
-const Marker = "holon-generated-apps-v1"
-
-const TypeScriptModule = "index.mjs"
-
-const TypeScriptDeclarations = "index.d.mts"
-
-const PythonOwnTypes = "_own.py"
+import "encoding/json"
 
 type Target string
 
 const (
-	TargetNode    Target = "node"
-	TargetBrowser Target = "browser"
-	TargetPython  Target = "python"
-	TargetGo      Target = "go"
+	TargetTypeScript Target = "typescript"
+	TargetPython     Target = "python"
+	TargetGo         Target = "go"
 )
 
-type Tool struct {
-	Name   string          `json:"name"`
-	Input  json.RawMessage `json:"inputSchema"`
-	Output json.RawMessage `json:"outputSchema,omitempty"`
-}
-
-type Resource struct {
-	URI    string          `json:"uri"`
-	Output json.RawMessage `json:"outputSchema"`
-}
-
-type Event struct {
-	Name    string          `json:"name"`
-	Input   json.RawMessage `json:"inputSchema"`
-	Payload json.RawMessage `json:"payloadSchema"`
-}
-
-type Contract struct {
-	Tools     []Tool     `json:"tools"`
-	Resources []Resource `json:"resources,omitempty"`
-	Events    []Event    `json:"events,omitempty"`
-}
-
-func (c Contract) MarshalJSON() ([]byte, error) {
-	type wire Contract
-	if c.Tools == nil {
-		c.Tools = []Tool{}
-	}
-	return json.Marshal(wire(c))
-}
-
-type Identity struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
-}
-
-type Metadata struct {
-	Identity Identity          `json:"identity"`
-	Schema   *Contract         `json:"schema,omitempty"`
-	Requires map[string]string `json:"requires,omitempty"`
-}
-
 type GenerateRequest struct {
-	Target    Target               `json:"target"`
-	Identity  Identity             `json:"identity"`
-	Requires  map[string]Identity  `json:"requires,omitempty"`
-	Contracts map[string]*Contract `json:"contracts,omitempty"`
-	Own       string               `json:"own,omitempty"`
-	OwnTools  *Contract            `json:"own_tools,omitempty"`
-	App       string               `json:"app,omitempty"`
-	Endpoint  string               `json:"endpoint,omitempty"`
+	Target Target            `json:"target"`
+	Name   string            `json:"name"`
+	Tools  []json.RawMessage `json:"tools"`
 }
 
 func Load() error {
@@ -81,47 +21,11 @@ func Load() error {
 	return err
 }
 
-func ParseMetadata(data []byte) (*Metadata, error) {
-	var document Metadata
-	if err := jsonv2.Unmarshal(data, &document, jsonv2.RejectUnknownMembers(true), jsontext.AllowInvalidUTF8(true)); err != nil {
-		return nil, err
-	}
-	if err := run("parse_metadata", metadataOf(&document), nil); err != nil {
-		return nil, err
-	}
-	return &document, nil
+func Check(tools []json.RawMessage) error {
+	return run("check", tools, nil)
 }
 
-// CheckTools requires each tool to have a valid MCP name and an [MCP Tool] inputSchema that is an
-// object of type object.
-//
-// [MCP Tool]: https://modelcontextprotocol.io/specification/2026-07-28/schema#tool
-func CheckTools(tools []Tool) error {
-	if len(tools) == 0 {
-		return nil
-	}
-	return run("check_tools", tools, nil)
-}
-
-func SameContract(a, b *Contract) (bool, error) {
-	var same bool
-	err := run("same_contract", []*contractCall{contractOf(a), contractOf(b)}, &same)
-	return same, err
-}
-
-func Changes(expected, published *Metadata) ([]string, error) {
-	var changes []string
-	if err := run("changes", changesCall{metadataOf(expected), metadataOf(published)}, &changes); err != nil {
-		return nil, err
-	}
-	return changes, nil
-}
-
-func Generate(options GenerateRequest) (map[string][]byte, error) {
-	request := generateCall{options, make(map[string]*contractCall, len(options.Contracts)), contractOf(options.OwnTools)}
-	for alias, contract := range options.Contracts {
-		request.Contracts[alias] = contractOf(contract)
-	}
+func Generate(request GenerateRequest) (map[string][]byte, error) {
 	var generated map[string]string
 	if err := run("generate", request, &generated); err != nil {
 		return nil, err

@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+output=$(mktemp -d)
+for request in examples/*.json; do
+  outcome=answer
+  "$@" run < "$request" > "$output/text" || { test $? -eq 1; outcome=refusal; }
+  cmp "$output/text" "${request%.json}.$outcome"
+done
+echo '{"tools": [{"name": "get_order", "inputSchema": {"type": "object"}}]}' | "$@" generate go "$output/orders" stdin
+ls "$output/orders"

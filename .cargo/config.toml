@@ -1,2 +1,8 @@
 [target.wasm32-wasip1]
 rustflags = ["-C", "link-arg=-zstack-size=131072"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

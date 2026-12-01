@@ -3,36 +3,33 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ptr;
 use std::rc::Rc;
 
-use crate::contract::{Refusal, Schema, refuse};
 use crate::json::{Object, Value, encode};
 use crate::names::Map;
 use crate::sha256;
+use crate::tools::{Refusal, refuse};
 
 const DEPTH_LIMIT: usize = 128;
 
 static TRUE: Value = Value::Bool(true);
 static NO_PROPERTIES: Object = Object::new();
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Parsed {
     pub definition: String,
     node: Rc<Node>,
 }
 
-#[derive(Debug)]
 struct Node {
     kind: Kind,
     key: RefCell<Key>,
 }
 
-#[derive(Debug)]
 struct Key {
     digest: Option<[u8; 32]>,
     unkeyed: Vec<usize>,
     recursive: bool,
 }
 
-#[derive(Debug)]
 pub enum Kind {
     Unknown,
     Never,
@@ -55,10 +52,9 @@ pub enum Kind {
     Union(Vec<Parsed>),
     Intersection(Vec<Parsed>),
     Declared(CyclicId),
-    File,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum LiteralKind {
     Null,
     Bool(bool),
@@ -67,7 +63,7 @@ pub enum LiteralKind {
     Composite,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Literal {
     pub kind: LiteralKind,
     pub json: String,
@@ -89,21 +85,19 @@ impl Literal {
     }
 }
 
-#[derive(Debug)]
 pub enum Rest {
     Implicit,
     Closed,
     Open(Parsed),
 }
 
-#[derive(Debug)]
 pub struct Field {
     pub name: String,
     pub value: Parsed,
     pub required: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy)]
 pub struct CyclicId(pub usize);
 
 pub struct Cyclic {
@@ -113,7 +107,7 @@ pub struct Cyclic {
 
 pub struct ParsedShape {
     pub value: Parsed,
-    pub named: Vec<(String, Parsed)>,
+    pub named: BTreeMap<String, Parsed>,
     pub declared: Vec<Parsed>,
 }
 
@@ -224,7 +218,7 @@ fn append_uvarint(encoding: &mut Vec<u8>, mut value: u64) {
 }
 
 impl Kind {
-    pub fn code(&self) -> u8 {
+    fn code(&self) -> u8 {
         match self {
             Kind::Unknown => 0,
             Kind::Never => 1,
@@ -240,7 +234,6 @@ impl Kind {
             Kind::Union(_) => 11,
             Kind::Intersection(_) => 12,
             Kind::Declared(_) => DECLARED,
-            Kind::File => 14,
         }
     }
 
@@ -258,22 +251,13 @@ impl Kind {
             | Kind::Boolean
             | Kind::Null
             | Kind::Literal(_)
-            | Kind::Declared(_)
-            | Kind::File => (&[], &[], None),
+            | Kind::Declared(_) => (&[], &[], None),
         }
-    }
-
-    fn object(fields: Vec<Field>, rest: Rest) -> Kind {
-        let rest = match rest {
-            Rest::Implicit if !fields.is_empty() => Rest::Closed,
-            rest => rest,
-        };
-        Kind::Object { fields, rest }
     }
 }
 
 impl Rest {
-    pub fn code(&self) -> u8 {
+    fn code(&self) -> u8 {
         match self {
             Rest::Implicit => 0,
             Rest::Closed => 1,
@@ -282,28 +266,9 @@ impl Rest {
     }
 }
 
-impl ParsedShape {
-    pub fn unknown() -> ParsedShape {
-        ParsedShape {
-            value: Parsed::new(Kind::Unknown),
-            named: Vec::new(),
-            declared: Vec::new(),
-        }
-    }
-}
-
-pub fn parse_shape(
-    schema: Option<&Schema>,
-    files: bool,
-    cyclic: &mut Vec<Cyclic>,
-) -> Result<ParsedShape, Refusal> {
-    let Some(schema) = schema else {
-        return Ok(ParsedShape::unknown());
-    };
-    let root = schema.value();
+pub fn parse_shape(root: &Value, cyclic: &mut Vec<Cyclic>) -> Result<ParsedShape, Refusal> {
     let mut parser = Parser {
         root,
-        files,
         located: Map::default(),
         references: Vec::new(),
         open: Vec::new(),
@@ -358,7 +323,7 @@ pub fn parse_shape(
         .collect();
     Ok(ParsedShape {
         value,
-        named: named.into_iter().collect(),
+        named,
         declared,
     })
 }
@@ -509,7 +474,6 @@ struct Frame<'a> {
 
 struct Parser<'a, 'c> {
     root: &'a Value,
-    files: bool,
     located: Map<*const Value, usize>,
     references: Vec<Reference<'a>>,
     open: Vec<usize>,
@@ -559,18 +523,15 @@ impl<'a> Parser<'a, '_> {
                 return true;
             }
             match combinator(object) {
-                Some((_, [only])) if self.located.contains_key(&ptr::from_ref(only)) => {
-                    return true;
+                Some((_, [only])) if !object.contains_key("properties") => {
+                    if self.located.contains_key(&ptr::from_ref(only)) {
+                        return true;
+                    }
+                    schema = only;
                 }
-                Some((_, [only])) => schema = only,
                 _ => return false,
             }
         }
-    }
-
-    fn reference(&mut self, name: &str, depth: usize) -> Result<Parsed, Refusal> {
-        let id = self.resolve(name)?;
-        self.expand(id, depth)
     }
 
     fn expand(&mut self, id: usize, depth: usize) -> Result<Parsed, Refusal> {
@@ -791,14 +752,15 @@ impl<'a> Parser<'a, '_> {
     }
 
     fn object(&mut self, object: &Object, depth: usize) -> Result<Parsed, Refusal> {
-        if self.files && object.contains_key("x-mcp-file") {
-            return Ok(self.fresh(Kind::File));
-        }
         if let Some(Value::String(reference)) = object.get("$ref") {
-            return self.reference(reference, depth + 1);
+            let place = self.resolve(reference)?;
+            return self.expand(place, depth + 1);
         }
-        if let Some((union, items)) = combinator(object) {
-            let types = self.parse_all(items, depth)?;
+        let Some((union, items)) = combinator(object) else {
+            return self.own(object, depth);
+        };
+        let types = self.parse_all(items, depth)?;
+        if !object.contains_key("properties") {
             if let [only] = types.as_slice()
                 && matches!(only.kind(), Kind::Declared(_))
             {
@@ -810,6 +772,20 @@ impl<'a> Parser<'a, '_> {
                 Kind::Intersection(types)
             }));
         }
+        let unknown = |value: &Parsed| matches!(value.kind(), Kind::Unknown);
+        let mut all = vec![self.own(object, depth)?];
+        if !union {
+            all.extend(types.into_iter().filter(|value| !unknown(value)));
+        } else if !types.iter().any(unknown) {
+            all.push(self.fresh(Kind::Union(types)));
+        }
+        if all.len() == 1 {
+            return Ok(all.remove(0));
+        }
+        Ok(self.fresh(Kind::Intersection(all)))
+    }
+
+    fn own(&mut self, object: &Object, depth: usize) -> Result<Parsed, Refusal> {
         if let Some(value) = object.get("const") {
             return Ok(self.fresh(Kind::Literal(Literal::of(value))));
         }
@@ -900,7 +876,11 @@ impl<'a> Parser<'a, '_> {
         }
         let rest = self.rest(object.get("additionalProperties"), depth)?;
         let titled = !fields.is_empty();
-        let mut value = self.fresh(Kind::object(fields, rest));
+        let rest = match rest {
+            Rest::Implicit if titled => Rest::Closed,
+            rest => rest,
+        };
+        let mut value = self.fresh(Kind::Object { fields, rest });
         if let Some(Value::String(title)) = object.get("title")
             && titled
         {

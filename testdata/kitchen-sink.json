@@ -1,5 +1,4 @@
-{
-  "tools": [
+[
     {"name": "kitchen-sink", "inputSchema": {"type": "object", "additionalProperties": false, "required": ["tuple", "literals", "noType"],
       "properties": {
         "tuple": {"type": "array", "prefixItems": [{"type": "string"}, {"type": "integer"}], "items": false, "minItems": 1},
@@ -17,6 +16,7 @@
         "allNonObject": {"allOf": [{"type": "string"}, {"type": "object"}]},
         "emptyAll": {"allOf": []},
         "emptyAny": {"anyOf": []},
+        "nulls": {"anyOf": [{"type": "null"}, {"const": null}]},
         "oneOf": {"oneOf": [{"type": "string"}, {"type": "number"}]},
         "mapOf": {"type": "object", "additionalProperties": {"type": "string"}},
         "openObj": {"type": "object", "properties": {"x": {"type": "string"}}, "additionalProperties": {"type": "integer"}},
@@ -26,6 +26,11 @@
         "numericType": {"type": 7, "properties": {"p": {"type": "boolean"}}},
         "cycle": {"$ref": "#/$defs/Node"},
         "nodes": {"$ref": "#/$defs/Nodes"},
+        "component": {"$ref": "#/$defs/Component"},
+        "outer": {"allOf": [{"type": "object", "properties": {"inner": {"allOf": [{"$ref": "#/$defs/Base"}, {"type": "object", "properties": {"more": {"type": "string"}}}]}}}, {"type": "object", "properties": {"z": {"type": "string"}}}]},
+        "crossed": {"$ref": "#/$defs/CrossedName"},
+        "extended": {"$ref": "#/$defs/Extended"},
+        "endless": {"$ref": "#/$defs/Endless"},
         "pointerEscape": {"$ref": "#/$defs/a~1b~0c"},
         "arrayRef": {"$ref": "#/$defs/list/prefixItems/0"},
         "rootRef": {"$ref": "#"},
@@ -44,6 +49,13 @@
       },
       "$defs": {
         "Node": {"type": "object", "properties": {"next": {"$ref": "#/$defs/Node"}, "value": {"type": "integer"}}, "required": ["value"], "additionalProperties": false},
+        "Base": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
+        "Component": {"type": "object", "properties": {"children": {"type": "array", "items": {"$ref": "#/$defs/Container"}}}},
+        "Container": {"allOf": [{"$ref": "#/$defs/Component"}, {"type": "object", "properties": {"title": {"type": "string"}}}]},
+        "Crossed": {"type": "object", "properties": {"name": {"type": "object", "properties": {"q": {"type": "string"}}}}},
+        "CrossedName": {"type": "object", "properties": {"x": {"$ref": "#/$defs/Crossed"}}},
+        "Endless": {"type": "object", "properties": {"next": {"anyOf": [{"$ref": "#/$defs/Endless"}, {"$ref": "#/$defs/Endless"}]}}, "required": ["next"]},
+        "Extended": {"type": "object", "properties": {"next": {"$ref": "#/$defs/Extended"}}, "allOf": [{"$ref": "#/$defs/Base"}]},
         "Nodes": {"type": "array", "items": {"$ref": "#/$defs/Node"}},
         "a/b~c": {"type": "integer"},
         "list": {"type": "array", "prefixItems": [{"type": "string"}]},
@@ -67,10 +79,4 @@
     {"name": "123", "inputSchema": {"type": "object"}},
     {"name": "-", "inputSchema": {"type": "object"}},
     {"name": "émoji🎉", "inputSchema": {"type": "object", "properties": {"é": {"type": "string"}}}, "outputSchema": {"type": "string", "description": "é"}}
-  ],
-  "resources": [
-    {"uri": "res://é/ü", "outputSchema": {"type": "object", "properties": {"n": {"type": "number", "minimum": 0.5, "maximum": 1e21, "default": -0, "multipleOf": 1.0}}}},
-    {"uri": "res://plain", "outputSchema": {"type": "string"}},
-    {"uri": "res://typed", "outputSchema": {"type": "object", "additionalProperties": false, "properties": {"items": {"type": "array", "items": {"$ref": "#/$defs/Item"}}}, "required": ["items"], "$defs": {"Item": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"], "additionalProperties": false}}}}
   ]
-}

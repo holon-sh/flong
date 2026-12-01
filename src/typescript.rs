@@ -1,29 +1,40 @@
-use std::collections::BTreeMap;
 use std::fmt::Write;
 
+use crate::generate::Files;
 use crate::json::quoted;
 use crate::names::Allocator;
 use crate::schema::{Literal, LiteralKind};
-use crate::share::{Catalog, Declarations, Field, Rest, Scope, Type};
+use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Scope, Type};
+use crate::tools::{Refusal, Tools, encode_tools};
 
-pub const MODULE: &str = "index.mjs";
-pub const DECLARATIONS: &str = "index.d.mts";
-
-const BINDING_TYPES: &str = "export type { EndpointBinding, CreateOptions };
-export declare function createApps<K extends keyof Inputs>(bindings: { [A in K]: EndpointBinding }, options?: CreateOptions): Pick<Apps,K>;
-";
-
-const EVENT_TYPES: &str = "export type Events = { readonly [A in keyof EventArguments]: { [K in keyof EventArguments[A]]: { arguments: EventArguments[A][K]; data: K extends keyof EventData[A] ? EventData[A][K] : unknown } } };\n";
-
-pub enum Runtime<'r> {
-    Node {
-        own: Option<(&'r String, &'r Catalog)>,
-    },
-    Browser {
-        own: Option<&'r String>,
-        endpoint: &'r str,
-    },
+const CLIENT: &str = r#"export class ToolError extends Error {
+  constructor(tool, result, reason) {
+    super(`${tool}: ${reason}`);
+    this.name = "ToolError";
+    this.tool = tool;
+    this.result = result;
+  }
 }
+const text = result => Array.isArray(result.content) ? result.content.filter(part => part.type === "text").map(part => part.text).join("\n") : "";
+export function client(caller) {
+  return async (tool, input) => {
+    const result = await caller.callTool({ name: tool, arguments: input });
+    if (result.isError) throw new ToolError(tool, result, text(result) || "the tool failed");
+    if (!tools.find(({ name }) => name === tool)?.outputSchema) return result;
+    if (typeof result.structuredContent !== "object" || result.structuredContent === null) throw new ToolError(tool, result, "the tool declares an output schema and its result has no structured content");
+    return result.structuredContent;
+  };
+}
+"#;
+
+const CLIENT_TYPES: &str = "export interface Tool { readonly name: string; readonly inputSchema: { readonly [key: string]: unknown }; readonly outputSchema?: { readonly [key: string]: unknown } }
+export declare const tools: readonly Tool[];
+export interface Result { readonly [key: string]: unknown }
+export interface Caller<R extends Result = Result> { callTool(params: { name: string; arguments?: Record<string, unknown> }): Promise<R> }
+export declare class ToolError extends Error { readonly tool: string; readonly result: Result }
+export type Client<R extends Result = Result> = <T extends keyof Inputs & string>(tool: T, input: Inputs[T]) => Promise<T extends keyof Outputs ? Outputs[T] : R>;
+export declare function client<R extends Result>(caller: Caller<R>): Client<R>;
+";
 
 fn write_type(out: &mut String, value: &Type, scope: &Scope) {
     match value {
@@ -33,7 +44,6 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
         Type::String => out.push_str("string"),
         Type::Integer | Type::Number => out.push_str("number"),
         Type::Boolean => out.push_str("boolean"),
-        Type::File => out.push_str("Blob"),
         Type::Null => out.push_str("null"),
         Type::Literal(Literal {
             kind: LiteralKind::Composite,
@@ -67,54 +77,49 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
                     out.push_str(separator);
                     out.push_str("unknown[]");
                 }
-                Rest::Open {
-                    value,
-                    recursive: true,
-                } => {
+                Rest::Open { value, recursive } => {
+                    let (open, close) = if *recursive {
+                        ("", "[]")
+                    } else {
+                        ("Array<", ">")
+                    };
                     out.push_str(separator);
+                    out.push_str(open);
                     write_type(out, value, scope);
-                    out.push_str("[]");
-                }
-                Rest::Open {
-                    value,
-                    recursive: false,
-                } => {
-                    out.push_str(separator);
-                    out.push_str("Array<");
-                    write_type(out, value, scope);
-                    out.push('>');
+                    out.push_str(close);
                 }
             }
             out.push(']');
         }
         Type::Object { fields, rest } => {
-            out.push_str("{ ");
-            for (i, field) in fields.iter().enumerate() {
-                if i > 0 {
-                    out.push(' ');
+            let item = match rest {
+                Rest::Closed => None,
+                Rest::Implicit | Rest::Open { .. } => {
+                    Some(value.map_value().unwrap_or(&Type::Unknown))
                 }
-                out.push_str(&quoted(&field.name));
-                if !field.required {
-                    out.push('?');
-                }
-                out.push_str(": ");
-                write_type(out, &field.value, scope);
-                out.push(';');
-            }
-            if !matches!(rest, Rest::Closed) {
-                if !fields.is_empty() {
-                    out.push(' ');
-                }
-                out.push_str("[key: string]: ");
-                match rest {
-                    Rest::Open { value, .. } if fields.is_empty() => write_type(out, value, scope),
-                    Rest::Open { .. } | Rest::Implicit | Rest::Closed => out.push_str("unknown"),
-                }
-                out.push(';');
-            }
-            out.push_str(" }");
+            };
+            write_object(out, fields, item, scope);
         }
     }
+}
+
+fn write_object(out: &mut String, fields: &[Field], item: Option<&Type>, scope: &Scope) {
+    out.push_str("{ ");
+    for field in fields {
+        out.push_str(&quoted(&field.name));
+        if !field.required {
+            out.push('?');
+        }
+        out.push_str(": ");
+        write_type(out, &field.value, scope);
+        out.push_str("; ");
+    }
+    if let Some(item) = item {
+        out.push_str("[key: string]: ");
+        write_type(out, item, scope);
+        out.push_str("; ");
+    }
+    out.push('}');
 }
 
 fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) {
@@ -128,137 +133,36 @@ fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) 
     out.push(')');
 }
 
-fn interfaces<'c>(
-    catalogs: impl IntoIterator<Item = (&'c String, &'c Catalog)>,
-    scope: &mut Scope,
-    names: [&str; 4],
-) -> String {
-    let mut out = String::new();
-    let mut exports = names.map(|name| format!("export interface {name} {{\n"));
-    for (binding, tools) in catalogs {
-        for export in &mut exports {
-            let _ = writeln!(export, "  {}: {{", quoted(binding));
-        }
-        scope.name_declarations(binding, tools);
-        for (name, tool) in tools {
-            for (index, shape) in [&tool.input, &tool.output].into_iter().enumerate() {
-                if index == 1 && !tool.structured {
-                    continue;
-                }
-                for &id in &shape.declared {
-                    let _ = write!(out, "export type {} = ", scope.name(id));
-                    write_type(&mut out, &scope.declarations[id].value, scope);
-                    out.push_str(";\n");
-                }
-                let named = shape.named.iter().map(|(name, value)| Field {
-                    name: name.clone(),
-                    value: value.clone(),
-                    required: true,
-                });
-                let definitions = Type::Object {
-                    fields: named.collect(),
-                    rest: Rest::Closed,
-                };
-                for (i, value) in [&shape.value, &definitions].into_iter().enumerate() {
-                    let export = &mut exports[index + 2 * i];
-                    let _ = write!(export, "    {}: ", quoted(name));
-                    write_type(export, value, scope);
-                    export.push_str(";\n");
-                }
+fn write_types(catalog: &Catalog, scope: &Scope) -> String {
+    let mut types = String::new();
+    let mut exports = EXPORT_NAMES.map(|name| format!("export interface {name} {{\n"));
+    for (name, tool) in &catalog.tools {
+        for (index, shape) in tool.shapes().enumerate() {
+            for &id in &shape.declared {
+                let _ = write!(types, "export type {} = ", scope.name(id));
+                write_type(&mut types, &catalog.declarations[id].value, scope);
+                types.push_str(";\n");
             }
-        }
-        for export in &mut exports {
-            export.push_str("  };\n");
-        }
-    }
-    for (export, name) in exports.iter().zip(names) {
-        if !name.is_empty() {
-            out.push_str(export);
-            out.push_str("}\n");
+            let name = quoted(name);
+            let _ = write!(exports[index], "  {name}: ");
+            write_type(&mut exports[index], &shape.value, scope);
+            exports[index].push_str(";\n");
+            let _ = write!(exports[index + 2], "  {name}: ");
+            write_object(&mut exports[index + 2], &shape.named, None, scope);
+            exports[index + 2].push_str(";\n");
         }
     }
-    out
+    types + &exports.join("}\n") + "}\n"
 }
 
-pub fn package(
-    runtime: Runtime,
-    tools: &BTreeMap<String, Catalog>,
-    resources: &BTreeMap<String, Catalog>,
-    events: &BTreeMap<String, Catalog>,
-    caller: &str,
-    contracts: &str,
-    declarations: &Declarations,
-) -> Vec<(&'static str, String)> {
-    let mut scope = Scope::new(declarations, Allocator::default());
-    let mut tools = interfaces(
-        tools,
-        &mut scope,
-        ["Inputs", "Outputs", "InputTypes", "OutputTypes"],
-    );
-    if let Runtime::Node {
-        own: Some((alias, own)),
-    } = &runtime
-    {
-        tools += &interfaces([(*alias, *own)], &mut scope, ["OwnInputs", "", "", ""]);
-    }
-    let resources = interfaces(resources, &mut scope, ["", "Resources", "", ""]);
-    let events =
-        interfaces(events, &mut scope, ["EventArguments", "EventData", "", ""]) + EVENT_TYPES;
-    let path = quoted(match runtime {
-        Runtime::Node { .. } => "holon-sh/runtime",
-        Runtime::Browser { .. } => "holon-ui/runtime",
-    });
-    let mut types = "ToolClient, EndpointBinding, CreateOptions".to_string();
-    let mut apps = "export type Apps = { readonly [A in keyof Inputs]: ToolClient<Inputs[A], Outputs[A], Resources[A], Events[A]> }".to_string();
-    let mut module = format!(
-        "const [identity, contracts] = JSON.parse({});\nexport function createApps(bindings,options){{return bindApps(identity,contracts,bindings,options)}}\n",
-        quoted(&format!("[{caller},{contracts}]"))
-    );
-    let mut imports = "bindApps".to_string();
-    let mut declared = String::new();
-    match runtime {
-        Runtime::Node { own } => {
-            types.push_str(", ToolCall");
-            imports = "createApps as create, bindApps".to_string();
-            let mut created = "create(identity, contracts)".to_string();
-            if let Some((alias, _)) = own {
-                let own = quoted(alias);
-                types.push_str(", OwnClient");
-                let _ = write!(apps, " & {{ readonly {own}: OwnClient<OwnInputs[{own}]> }}");
-                created = format!(
-                    "Object.freeze({{ __proto__: null, ...create(identity, contracts), {own}: ownClient({own}) }})"
-                );
-                imports.push_str(", ownClient");
-            }
-            let _ = writeln!(module, "export const apps = {created};");
-            declared = "export type { ToolCall };\nexport declare const apps: Apps;\n".to_string();
-        }
-        Runtime::Browser {
-            own: Some(alias),
-            endpoint,
-        } => {
-            let own = quoted(alias);
-            imports.push_str(", connect as open");
-            let _ = writeln!(
-                module,
-                "export const connect = options => open({{ identity, contracts, own: {own}, endpoint: {} }}, options);",
-                quoted(endpoint)
-            );
-            declared =
-                format!("export declare const connect: import({path}).Connect<Apps[{own}]>;\n");
-        }
-        Runtime::Browser { own: None, .. } => {}
-    }
-    let header = format!(
-        "import type {{ {types} }} from {path};\nexport {{ ToolCallError }} from {path};\n{tools}{resources}{events}\n{apps};\n"
-    );
-    vec![
+pub fn package(_: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
+    let scope = Scope::new(catalog, Allocator::reserving(&EXPORT_NAMES));
+    let tools = quoted(&encode_tools(tools));
+    Ok(vec![
         (
-            MODULE,
-            format!(
-                "import {{ {imports} }} from {path};\nexport {{ ToolCallError }} from {path};\n{module}"
-            ),
+            "index.mjs",
+            format!("export const tools = JSON.parse({tools});\n{CLIENT}"),
         ),
-        (DECLARATIONS, header + &declared + BINDING_TYPES),
-    ]
+        ("index.d.mts", write_types(catalog, &scope) + CLIENT_TYPES),
+    ])
 }

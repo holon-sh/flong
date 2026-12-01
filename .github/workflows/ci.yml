@@ -1,22 +1,26 @@
 name: CI
 on:
   push:
+    branches: [main]
   pull_request:
 permissions:
   contents: read
 jobs:
-  program:
+  core:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
-      - name: The crate has no dependencies and forbids unsafe code
+      - name: The core has no dependencies, and neither crate has unsafe code
         run: |
           test "$(cargo tree --locked --edges all --prefix none | wc -l)" -eq 1
-          grep -qx '#!\[forbid(unsafe_code)\]' src/main.rs
+          grep -qx 'unsafe_code = "forbid"' Cargo.toml
+          grep -qx 'unsafe_code = "forbid"' cli/Cargo.toml
       - run: cargo fmt --check
+      - run: cargo fmt --check --manifest-path cli/Cargo.toml
       - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo clippy --locked --all-targets --manifest-path cli/Cargo.toml -- -D warnings
       - uses: actions/setup-go@v7
         with:
           go-version-file: go/go.mod
@@ -32,11 +36,8 @@ jobs:
         run: |
           npm ci --prefix tooling
           uv sync --locked --project tooling
+          go -C tooling mod download
       - run: cargo test --locked -- --include-ignored
-      - name: flong.wasm is built from src
-        run: |
-          scripts/build
-          git diff --exit-code go/flong.wasm
   go:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -51,31 +52,7 @@ jobs:
           cache-dependency-path: go/go.sum
       - run: go vet ./...
       - run: go test -race ./...
-  node:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: node
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - run: npm ci
-      - run: npm test
-  python:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: python
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
-        with:
-          python-version: '3.12'
-          enable-cache: false
-      - run: uv build --wheel
-      - run: uv run --locked --project ../tooling --with dist/*.whl python -m mypy --strict src tests
-      - run: uv run --locked --project ../tooling --with dist/*.whl python -m pytest tests
+  binary:
+    uses: ./.github/workflows/binary.yml
+    with:
+      tag: v0.0.0-dev.0

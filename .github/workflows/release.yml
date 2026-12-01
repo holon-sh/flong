@@ -3,26 +3,34 @@ on:
   push:
     tags: ['v*-dev.*']
 permissions:
-  contents: write
+  contents: read
 jobs:
+  binary:
+    uses: ./.github/workflows/binary.yml
+    with:
+      tag: ${{ github.ref_name }}
   release:
+    needs: binary
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
-      - run: rustup toolchain install
-      - name: flong.wasm is built from src
-        run: |
-          scripts/build
-          git diff --exit-code go/flong.wasm
-      - name: Attach flong.wasm and its SHA-256
-        working-directory: go
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: flong-*
+          path: assets
+          merge-multiple: true
+      - name: Attach flong.wasm, the binaries and each one's SHA-256
+        working-directory: assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum flong.wasm > flong.wasm.sha256
+          cp ../go/flong.wasm .
+          for asset in *; do sha256sum "$asset" > "$asset.sha256"; done
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --notes ""
-          gh release upload "$GITHUB_REF_NAME" flong.wasm flong.wasm.sha256 --clobber
+          gh release upload "$GITHUB_REF_NAME" * --clobber
       - name: Tag the Go module in go/
         run: git push origin "$GITHUB_SHA:refs/tags/go/$GITHUB_REF_NAME"
   npm:
@@ -30,35 +38,33 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npm ci
-        working-directory: node
-      - name: Publish the tag's version unless it is published
-        working-directory: node
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+      - name: Publish each package unless its version is published, the launcher last
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          npm view "@holon-sh/flong@$version" version > /dev/null 2>&1 || { npm version "$version" --no-git-tag-version && npm publish --tag latest; }
+          version=${GITHUB_REF_NAME#v}
+          for package in holon-sh-flong-[a-z]*.tgz holon-sh-flong-[0-9]*.tgz; do
+            name=${package#holon-sh-}
+            npm view "@holon-sh/${name%-"$version".tgz}@$version" version > /dev/null 2>&1 || npm publish "./$package" --access public --tag latest
+          done
   pypi:
     needs: release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: false
-      - name: Publish the tag's version unless it is published
-        working-directory: python
-        run: |
-          uv version --frozen "${GITHUB_REF_NAME#v}"
-          uv build --wheel
-          uv publish --trusted-publishing always --check-url https://pypi.org/simple/
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+      - name: Publish each wheel unless its version is published
+        run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/ *.whl
