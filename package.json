@@ -15,13 +15,13 @@
   ],
   "scripts": {
     "prepack": "tsc",
-    "test": "tsc && node --test typ.test.ts"
+    "test": "tsc && node --test typ.test.js"
   },
   "publishConfig": {
     "access": "public"
   },
   "devDependencies": {
     "@types/node": "22.20.5",
-    "typescript": "7.0.2"
+    "typescript": "5.9.3"
   }
 }
