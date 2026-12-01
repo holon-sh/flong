@@ -39,6 +39,12 @@ jobs:
           enable-cache: false
       - run: npm ci
       - run: npm test
+      - name: The wheel's host answers the examples
+        run: |
+          uv build --wheel
+          with="--isolated --no-project --with dist/holon_sh_typ-0.0.0-py3-none-any.whl --with pytest==9.1.1 --with mypy==2.4.0"
+          uv run $with mypy --strict holon_sh_typ typ_test.py
+          uv run $with pytest typ_test.py
       - name: Install the SDKs and checkers
         run: |
           npm ci --prefix tooling
