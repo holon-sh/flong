@@ -38,7 +38,7 @@ pub fn generate(target: &str, name: &str, tools: &str) -> String {
 }
 
 fn check(tools: &str) -> String {
-    format!(r#"{{"check_tools": {tools}}}"#)
+    format!(r#"{{"check": {tools}}}"#)
 }
 
 pub fn named<'n>(names: impl IntoIterator<Item = &'n str>) -> String {
@@ -97,12 +97,9 @@ fn a_request_that_breaks_a_rule_is_refused() {
         ("nothing", String::new()),
         ("no function", "{}".into()),
         ("not an object", "[]".into()),
-        ("unknown function", r#"{"check": []}"#.into()),
-        (
-            "two functions",
-            r#"{"check_tools": [], "generate": {}}"#.into(),
-        ),
-        ("text after the request", r#"{"check_tools": []} {}"#.into()),
+        ("unknown function", r#"{"check_tools": []}"#.into()),
+        ("two functions", r#"{"check": [], "generate": {}}"#.into()),
+        ("text after the request", r#"{"check": []} {}"#.into()),
         ("unknown target", generate("wasm", "x", "[]")),
         ("tools null", generate("go", "x", "null")),
         ("unknown member", generate("go", "x", r#"[], "app": "a""#)),

@@ -21,8 +21,8 @@ func Load() error {
 	return err
 }
 
-func CheckTools(tools []json.RawMessage) error {
-	return run("check_tools", tools, nil)
+func Check(tools []json.RawMessage) error {
+	return run("check", tools, nil)
 }
 
 func Generate(request GenerateRequest) (map[string][]byte, error) {

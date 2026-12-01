@@ -17,7 +17,7 @@ pub struct Generate {
 }
 
 pub enum Request {
-    CheckTools(Vec<Tool>),
+    Check(Vec<Tool>),
     Generate(Generate),
 }
 
@@ -35,7 +35,7 @@ pub fn request(bytes: &[u8]) -> Result<Request, Refusal> {
             return Err(reader.malformed());
         }
         request = Some(match function.as_str() {
-            "check_tools" => Request::CheckTools(tools(reader)?),
+            "check" => Request::Check(tools(reader)?),
             "generate" => Request::Generate(generate(reader)?),
             _ => return Err(reader.malformed()),
         });

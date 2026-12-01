@@ -60,7 +60,7 @@ var kinds = []struct {
 	{"typescript", generate(TargetTypeScript)},
 	{"python", generate(TargetPython)},
 	{"go", generate(TargetGo)},
-	{"check", CheckTools},
+	{"check", Check},
 }
 
 func object(fields string) string {
