@@ -61,5 +61,5 @@ A request is one JSON object naming a function, and [examples/](examples) has re
 
 | Request | Answer |
 |---|---|
-| `{"check_tools": [tool, ...]}` | nothing, or the first rule a tool breaks |
+| `{"check": [tool, ...]}` | nothing, or the first rule a tool breaks |
 | `{"generate": {"target": "typescript" \| "python" \| "go", "name": "orders", "tools": [tool, ...]}}` | each generated file's name and contents |

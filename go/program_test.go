@@ -38,7 +38,7 @@ func TestProgramImportsOnlyStreamsEnvironmentAndExit(t *testing.T) {
 }
 
 func TestNoToolsAreAnEmptyList(t *testing.T) {
-	if err := flong.CheckTools(nil); err != nil {
+	if err := flong.Check(nil); err != nil {
 		t.Error(err)
 	}
 	if _, err := flong.Generate(flong.GenerateRequest{Target: flong.TargetGo, Name: "a"}); err != nil {

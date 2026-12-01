@@ -43,7 +43,7 @@ fn decode_tool(listed: wire::Tool) -> Result<(String, Tool), Refusal> {
     Ok((name, Tool { input, output }))
 }
 
-pub fn check_tools(listed: Vec<wire::Tool>) -> Result<(), Refusal> {
+pub fn check(listed: Vec<wire::Tool>) -> Result<(), Refusal> {
     for tool in listed {
         decode_tool(tool)?;
     }

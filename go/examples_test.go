@@ -20,8 +20,8 @@ func decode[T any](t *testing.T, data []byte) T {
 }
 
 var functions = map[string]func(t *testing.T, argument []byte) (any, error){
-	"check_tools": func(t *testing.T, argument []byte) (any, error) {
-		return nil, flong.CheckTools(decode[[]json.RawMessage](t, argument))
+	"check": func(t *testing.T, argument []byte) (any, error) {
+		return nil, flong.Check(decode[[]json.RawMessage](t, argument))
 	},
 	"generate": func(t *testing.T, argument []byte) (any, error) {
 		generated, err := flong.Generate(decode[flong.GenerateRequest](t, argument))

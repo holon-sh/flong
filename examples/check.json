@@ -1,4 +1,4 @@
-{"check_tools": [
+{"check": [
   {"name": "get_order", "inputSchema": {"type": "object", "properties": {"orderId": {"type": "string"}}}},
   {"name": "list_orders", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}}
 ]}
