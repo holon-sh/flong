@@ -2,20 +2,10 @@ import { readFileSync } from "node:fs";
 
 export type Outcome = { kind: "answered"; answer: string } | { kind: "refused"; reason: string };
 
-type Module = { memory: WebAssembly.Memory; start: () => void };
-
-function parseModule({ exports }: WebAssembly.Instance): Module {
-  const { memory, _start: start } = exports;
-  if (!(memory instanceof WebAssembly.Memory) || typeof start !== "function") throw new Error("typ.wasm exports no memory and _start");
-  return { memory, start: () => void start() };
-}
-
 export function run(request: string): Outcome {
   const stdin = Buffer.from(request);
   const [stdout, stderr]: Buffer[][] = [[], []];
-  const exit = Symbol("exit");
   let offset = 0;
-  let code = 0;
   let memory: WebAssembly.Memory;
   const transfer = (iovs: number, count: number, done: number, each: (at: number, length: number) => number) => {
     const view = new DataView(memory.buffer);
@@ -42,19 +32,26 @@ export function run(request: string): Outcome {
       return length;
     }),
     proc_exit: (status: number) => {
-      code = status;
-      throw exit;
+      throw status;
     },
   };
-  const module = parseModule(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(new URL("./typ.wasm", import.meta.url))), { wasi_snapshot_preview1: wasi }));
-  memory = module.memory;
+  const { exports } = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(new URL("./typ.wasm", import.meta.url))), { wasi_snapshot_preview1: wasi });
+  const { memory: exported, _start: start } = exports;
+  if (!(exported instanceof WebAssembly.Memory) || typeof start !== "function") throw new Error("typ.wasm exports no memory and _start");
+  memory = exported;
+  let status: unknown = 0;
   try {
-    module.start();
-  } catch (error) {
-    if (error !== exit) throw new Error(`typ: ${Buffer.concat(stderr).toString().trim()}`, { cause: error });
+    start();
+  } catch (thrown) {
+    status = thrown;
   }
-  const text = Buffer.concat(stdout).toString();
-  if (code === 0) return { kind: "answered", answer: text };
-  if (code === 1) return { kind: "refused", reason: text };
-  throw new Error(`typ exited ${code}: ${Buffer.concat(stderr).toString().trim()}`);
+  const text = (written: Buffer[]) => Buffer.concat(written).toString();
+  switch (status) {
+    case 0:
+      return { kind: "answered", answer: text(stdout) };
+    case 1:
+      return { kind: "refused", reason: text(stdout) };
+    default:
+      throw new Error(`typ: ${text(stderr).trim()}`, { cause: status });
+  }
 }

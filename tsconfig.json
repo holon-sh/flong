@@ -6,8 +6,6 @@
     "types": ["node"],
     "strict": true,
     "verbatimModuleSyntax": true,
-    "erasableSyntaxOnly": true,
-    "rewriteRelativeImportExtensions": true,
     "declaration": true
   },
   "files": ["typ.ts", "typ.test.ts"]
