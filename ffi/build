@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+target=$1
+output=$(mkdir -p "$2" && cd "$2" && pwd)
+cd "$(dirname "$0")/.."
+cargo build --locked --profile ffi --manifest-path ffi/Cargo.toml --target "$target" \
+  --config "build.rustflags = ['--remap-path-prefix=$PWD=flong']"
+cp "ffi/target/$target/ffi/libflong_ffi.a" "$output/libflong-$target.a"

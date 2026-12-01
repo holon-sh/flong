@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+output=$(mktemp -d)
+library=$(cd "$(dirname "$1")" && pwd)/${1##*/}
+shift
+cd "$(dirname "$0")/.."
+cc -Wall -Wextra -Werror "$@" ffi/check.c "$library" -o "$output/run"
+for request in examples/*.json; do
+  outcome=answer
+  "$output/run" < "$request" > "$output/text" || { test $? -eq 1; outcome=refusal; }
+  cmp "$output/text" "${request%.json}.$outcome"
+done
+awk 'BEGIN {
+  for (i = 0; i < 127; i++) { open = open "{\"type\":\"object\",\"properties\":{\"n\":"; close_ = close_ "}}" }
+  printf "{\"generate\":{\"target\":\"go\",\"name\":\"nested\",\"tools\":[{\"name\":\"nested\",\"inputSchema\":%s{}%s}]}}", open, close_
+}' | "$output/run" > "$output/text"
+status=0
+"$output/run" < /dev/null > "$output/text" || status=$?
+test "$status" -eq 1
