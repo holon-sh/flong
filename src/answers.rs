@@ -42,6 +42,10 @@ fn input(target: &str, schema: &str) -> String {
     ))
 }
 
+fn typescript(schema: &str) -> String {
+    files(&input("node", schema)).remove("index.d.mts").unwrap()
+}
+
 fn titled(title: &str, properties: &str) -> String {
     format!(r#"{{"type": "object", "title": "{title}", "properties": {{{properties}}}}}"#)
 }
@@ -415,8 +419,9 @@ fn schemas_type_to_128_levels_and_compare_at_any_depth() {
 #[test]
 fn a_type_list_is_the_union_of_the_types_it_names() {
     let types = |schema: &str| {
-        let schema = format!(r#"{{"type": "object", "properties": {{"p": {schema}}}}}"#);
-        files(&input("node", &schema)).remove("index.d.mts")
+        typescript(&format!(
+            r#"{{"type": "object", "properties": {{"p": {schema}}}}}"#
+        ))
     };
     for (listed, union) in [
         (
@@ -434,6 +439,53 @@ fn a_type_list_is_the_union_of_the_types_it_names() {
     ] {
         assert_eq!(types(listed), types(union), "{listed}");
     }
+}
+
+#[test]
+fn a_reference_is_the_place_it_points_at_however_it_is_spelled() {
+    for (key, spelled, plain) in [
+        ("a~b", "#/$defs/a~b", "#/$defs/a~0b"),
+        ("a%bz", "#/$defs/a%bz", "#/$defs/a%25bz"),
+        ("a%41", "#/$defs/a%25%34%31", "#/$defs/a%2541"),
+        ("é", "#/$defs/%C3%A9", "#/$defs/é"),
+    ] {
+        let types = |reference: &str| {
+            typescript(&format!(
+                r#"{{"type": "object", "properties": {{"p": {{"$ref": "{reference}"}}}}, "$defs": {{"{key}": {{"type": "object", "properties": {{"own": {{"$ref": "{plain}"}}}}}}}}}}"#
+            ))
+        };
+        assert_eq!(types(spelled), types(plain), "{spelled}");
+    }
+}
+
+#[test]
+fn only_a_definition_takes_a_name_from_where_it_is() {
+    let value = r#"{"type": "object", "properties": {"k": {}}}"#;
+    let types = |q: &str| {
+        typescript(&format!(
+            r#"{{"type": "object", "properties": {{"p": {value}, "q": {q}}}}}"#
+        ))
+    };
+    assert_eq!(types(r##"{"$ref": "#/properties/p"}"##), types(value));
+}
+
+#[test]
+fn recursive_types_are_declared_in_the_order_of_their_places() {
+    let own = |field: &str, place: &str| {
+        format!(
+            r#"{{"type": "object", "properties": {{"{field}": {{}}, "own": {{"$ref": "{place}"}}}}}}"#
+        )
+    };
+    let types = typescript(&format!(
+        r##"{{"type": "object", "properties": {{"a": {{"$ref": "#/properties/%7A"}}, "y": {}, "z": {}}}}}"##,
+        own("k", "#/properties/y"),
+        own("m", "#/properties/z")
+    ));
+    let declared: Vec<&str> = types
+        .lines()
+        .filter_map(|line| line.strip_prefix("export type XInput")?.split(' ').next())
+        .collect();
+    assert_eq!(declared, ["KOwn", "MOwn"]);
 }
 
 #[test]

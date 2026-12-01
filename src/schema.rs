@@ -303,7 +303,7 @@ pub fn parse_shape(
     let mut parser = Parser {
         root,
         files,
-        names: Map::default(),
+        located: Map::default(),
         references: Vec::new(),
         open: Vec::new(),
         deepest: 0,
@@ -312,27 +312,32 @@ pub fn parse_shape(
         recursive: Vec::new(),
         cyclic,
     };
-    let value = parser.reference("#", 0)?;
-    let mut named = BTreeMap::new();
+    let whole = parser.place(root, "", "#".into());
+    let mut definitions = Vec::new();
     if let Value::Object(object) = root {
         for section in ["definitions", "$defs"] {
-            if let Some(Value::Object(definitions)) = object.get(section) {
-                for name in definitions.keys() {
+            if let Some(Value::Object(defined)) = object.get(section) {
+                for (name, definition) in defined {
                     let pointer = format!("#/{section}/{}", escape_pointer_token(name));
-                    named.insert(name.clone(), parser.reference(&pointer, 0)?);
+                    definitions.push((name, parser.place(definition, name, pointer)));
                 }
             }
         }
     }
-    let mut recursive: Vec<(&String, usize)> = parser
-        .names
+    let value = parser.expand(whole, 0)?;
+    let mut named = BTreeMap::new();
+    for (name, definition) in definitions {
+        named.insert(name.clone(), parser.expand(definition, 0)?);
+    }
+    let mut recursive: Vec<(&str, usize)> = parser
+        .references
         .iter()
-        .filter_map(|(name, &id)| match parser.references[id].cached {
-            Cached::Declared(recursive) => Some((name, recursive)),
+        .filter_map(|reference| match reference.cached {
+            Cached::Declared(recursive) => Some((reference.pointer.as_str(), recursive)),
             Cached::Empty | Cached::Inline { .. } => None,
         })
         .collect();
-    recursive.sort_by(|a, b| a.0.cmp(b.0));
+    recursive.sort_unstable();
     let declared = recursive
         .into_iter()
         .map(|(_, recursive)| parser.recursive[recursive].mention.clone())
@@ -348,41 +353,55 @@ fn escape_pointer_token(token: &str) -> String {
     token.replace('~', "~0").replace('/', "~1")
 }
 
+fn decode_fragment(fragment: &str) -> Option<String> {
+    let mut pieces = fragment.split('%');
+    let mut decoded = pieces.next()?.as_bytes().to_vec();
+    for piece in pieces {
+        let hex = |digit: &u8| (*digit as char).to_digit(16);
+        let escape = match piece.as_bytes() {
+            [high, low, rest @ ..] => hex(high)
+                .zip(hex(low))
+                .map(|(high, low)| ((high << 4 | low) as u8, rest)),
+            _ => None,
+        };
+        let (byte, rest) = escape.unwrap_or((b'%', piece.as_bytes()));
+        decoded.push(byte);
+        decoded.extend_from_slice(rest);
+    }
+    String::from_utf8(decoded).ok()
+}
+
 fn unescape_pointer_token(token: &str) -> String {
     token.replace("~1", "/").replace("~0", "~")
 }
 
-fn pointer<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
+fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)> {
+    let path = decode_fragment(fragment)?;
+    let (mut target, mut pointer) = (root, String::from("#"));
     if path.is_empty() {
-        return Some(root);
+        return Some((target, pointer));
     }
-    let mut target = root;
     for token in path.strip_prefix('/')?.split('/') {
         let token = unescape_pointer_token(token);
-        target = match target {
-            Value::Object(object) => object.get(&token)?,
+        let step = match target {
+            Value::Object(object) => {
+                target = object.get(&token)?;
+                escape_pointer_token(&token)
+            }
             Value::Array(items) => {
                 if token.starts_with('+') || (token.starts_with('0') && token.len() != 1) {
                     return None;
                 }
-                items.get(usize::try_from(token.parse::<i64>().ok()?).ok()?)?
+                let index = usize::try_from(token.parse::<i64>().ok()?).ok()?;
+                target = items.get(index)?;
+                index.to_string()
             }
             _ => return None,
         };
+        pointer.push('/');
+        pointer.push_str(&step);
     }
-    Some(target)
-}
-
-fn definition_name(reference: &str) -> Option<String> {
-    ["#/definitions/", "#/$defs/"]
-        .into_iter()
-        .find_map(|section| {
-            reference
-                .strip_prefix(section)
-                .filter(|name| !name.contains('/'))
-        })
-        .map(unescape_pointer_token)
-        .filter(|name| !name.is_empty())
+    Some((target, pointer))
 }
 
 fn combinator(object: &Object) -> Option<(bool, &[Value])> {
@@ -473,7 +492,9 @@ struct Recursive {
 }
 
 struct Reference<'a> {
-    target: Result<&'a Value, String>,
+    target: &'a Value,
+    definition: &'a str,
+    pointer: String,
     state: State,
     stack_index: usize,
     cached: Cached,
@@ -490,7 +511,7 @@ struct Frame<'a> {
 struct Parser<'a, 'c> {
     root: &'a Value,
     files: bool,
-    names: Map<String, usize>,
+    located: Map<*const Value, usize>,
     references: Vec<Reference<'a>>,
     open: Vec<usize>,
     deepest: usize,
@@ -501,32 +522,37 @@ struct Parser<'a, 'c> {
 }
 
 impl<'a> Parser<'a, '_> {
-    fn resolve(&mut self, name: &str) -> usize {
-        if let Some(&id) = self.names.get(name) {
-            return id;
-        }
-        let target = match name.strip_prefix('#') {
-            None => Err(format!("external schema reference is unsupported: {name}")),
-            Some(path) => pointer(self.root, path)
-                .ok_or_else(|| format!("unresolved schema reference: {name}")),
+    fn place(&mut self, target: &'a Value, definition: &'a str, pointer: String) -> usize {
+        *self.located.entry(target).or_insert_with(|| {
+            self.references.push(Reference {
+                target,
+                definition,
+                pointer,
+                state: State::Unchecked,
+                stack_index: 0,
+                cached: Cached::Empty,
+            });
+            self.references.len() - 1
+        })
+    }
+
+    fn resolve(&mut self, name: &str) -> Result<usize, Refusal> {
+        let Some(fragment) = name.strip_prefix('#') else {
+            refuse!("external schema reference is unsupported: {name}");
         };
-        self.references.push(Reference {
-            target,
-            state: State::Unchecked,
-            stack_index: 0,
-            cached: Cached::Empty,
-        });
-        self.names
-            .insert(name.to_string(), self.references.len() - 1);
-        self.references.len() - 1
+        let Some((target, pointer)) = locate(self.root, fragment) else {
+            refuse!("unresolved schema reference: {name}");
+        };
+        Ok(self.place(target, "", pointer))
     }
 
     fn reference(&mut self, name: &str, depth: usize) -> Result<Parsed, Refusal> {
-        let id = self.resolve(name);
-        let target = match &self.references[id].target {
-            Ok(target) => *target,
-            Err(error) => return Err(Refusal(error.clone())),
-        };
+        let id = self.resolve(name)?;
+        self.expand(id, depth)
+    }
+
+    fn expand(&mut self, id: usize, depth: usize) -> Result<Parsed, Refusal> {
+        let (target, definition) = (self.references[id].target, self.references[id].definition);
         if let State::Expanding(index) = self.references[id].state
             && !matches!(self.references[id].cached, Cached::Declared(_))
         {
@@ -577,10 +603,8 @@ impl<'a> Parser<'a, '_> {
         self.deepest = outer.max(peak);
         self.references[id].state = state;
         let mut value = parsed?;
-        if state == State::Target
-            && let Some(definition) = definition_name(name)
-        {
-            value.definition = definition;
+        if state == State::Target && !definition.is_empty() {
+            value.definition = definition.to_string();
         }
         if let Cached::Declared(recursive) = self.references[id].cached {
             let definition = std::mem::take(&mut value.definition);
@@ -679,13 +703,12 @@ impl<'a> Parser<'a, '_> {
         while let Some(frame) = frames.last_mut() {
             if let Some(&name) = frame.names.get(frame.next) {
                 frame.next += 1;
-                let next = self.resolve(name);
-                let found = &self.references[next];
-                if let Ok(target) = found.target {
+                if let Ok(next) = self.resolve(name) {
+                    let found = &self.references[next];
                     if found.stack_index != 0 {
                         frame.low = frame.low.min(found.stack_index);
                     } else if found.state == State::Unchecked {
-                        let child = self.frame(next, target);
+                        let child = self.frame(next, found.target);
                         frames.push(child);
                     }
                 }
