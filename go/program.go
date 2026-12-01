@@ -1,4 +1,4 @@
-package typ
+package flong
 
 import (
 	"bytes"
@@ -17,7 +17,7 @@ import (
 	"github.com/tetratelabs/wazero/sys"
 )
 
-//go:embed typ.wasm
+//go:embed flong.wasm
 var program []byte
 
 const memoryPages = 16384
@@ -44,7 +44,7 @@ func compile(ctx context.Context) (engine, error) {
 func compiler(ctx context.Context) (host wazero.Runtime, err error) {
 	defer func() {
 		if fault := recover(); fault != nil {
-			err = fmt.Errorf("typ: wazero's compiler cannot start on this host, which must allow executable memory: %v", fault)
+			err = fmt.Errorf("flong: wazero's compiler cannot start on this host, which must allow executable memory: %v", fault)
 		}
 	}()
 	return wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler().WithMemoryLimitPages(memoryPages)), nil
@@ -76,7 +76,7 @@ func run(function string, argument, answer any) error {
 	case errors.As(err, &exit) && exit.ExitCode() == 1:
 		return errors.New(w.stdout.String())
 	default:
-		return fmt.Errorf("typ: %w: %s", err, bytes.TrimSpace(w.stderr.Bytes()))
+		return fmt.Errorf("flong: %w: %s", err, bytes.TrimSpace(w.stderr.Bytes()))
 	}
 }
 

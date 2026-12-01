@@ -25,21 +25,22 @@ fn examples() -> Vec<PathBuf> {
 #[test]
 fn examples_get_their_recorded_answers() {
     for request in examples() {
-        let mut typ = Command::new(env!("CARGO_BIN_EXE_typ"))
+        let mut flong = Command::new(env!("CARGO_BIN_EXE_flong"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        typ.stdin
+        flong
+            .stdin
             .take()
             .unwrap()
             .write_all(read(&request).as_bytes())
             .unwrap();
-        let output = typ.wait_with_output().unwrap();
+        let output = flong.wait_with_output().unwrap();
         let outcome = match output.status.code() {
             Some(0) => "answer",
             Some(1) => "refusal",
-            _ => panic!("{}: typ failed: {}", request.display(), output.status),
+            _ => panic!("{}: flong failed: {}", request.display(), output.status),
         };
         assert_eq!(
             String::from_utf8(output.stdout).unwrap(),

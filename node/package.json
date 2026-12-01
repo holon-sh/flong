@@ -1,23 +1,23 @@
 {
-  "name": "@holon-sh/typr",
-  "description": "typ.wasm and a Node.js host that sends it one request",
+  "name": "@holon-sh/flong",
+  "description": "flong.wasm and a Node.js host that sends it one request",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/holon-sh/typr.git",
+    "url": "git+https://github.com/holon-sh/flong.git",
     "directory": "node"
   },
   "license": "MIT",
   "type": "module",
-  "exports": "./typ.js",
+  "exports": "./flong.js",
   "files": [
-    "typ.js",
-    "typ.d.ts",
-    "typ.wasm"
+    "flong.js",
+    "flong.d.ts",
+    "flong.wasm"
   ],
   "scripts": {
-    "build": "tsc && cp ../go/typ.wasm ../LICENSE .",
+    "build": "tsc && cp ../go/flong.wasm ../LICENSE .",
     "prepack": "npm run build",
-    "test": "npm run build && node --test typ.test.js"
+    "test": "npm run build && node --test flong.test.js"
   },
   "publishConfig": {
     "access": "public"

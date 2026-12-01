@@ -1,4 +1,4 @@
-package typ
+package flong
 
 import (
 	"encoding/json"

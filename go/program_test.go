@@ -1,4 +1,4 @@
-package typ_test
+package flong_test
 
 import (
 	"encoding/json"
@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	typ "github.com/holon-sh/typr/go"
+	flong "github.com/holon-sh/flong/go"
 	"github.com/tetratelabs/wazero"
 )
 
@@ -23,7 +23,7 @@ func read(t *testing.T, path string) []byte {
 func TestProgramImportsOnlyStreamsEnvironmentAndExit(t *testing.T) {
 	host := wazero.NewRuntime(t.Context())
 	defer host.Close(t.Context())
-	module, err := host.CompileModule(t.Context(), read(t, "typ.wasm"))
+	module, err := host.CompileModule(t.Context(), read(t, "flong.wasm"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,24 +40,24 @@ func TestProgramImportsOnlyStreamsEnvironmentAndExit(t *testing.T) {
 }
 
 func TestCheckingNoToolsPasses(t *testing.T) {
-	if err := typ.CheckTools(nil); err != nil {
+	if err := flong.CheckTools(nil); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestNamedFilesAreGeneratedAndMarked(t *testing.T) {
-	own := &typ.Contract{Tools: []typ.Tool{{Name: "run", Input: json.RawMessage(`{"type":"object"}`)}}}
-	for target, names := range map[typ.Target][]string{
-		typ.TargetNode:   {typ.TypeScriptModule, typ.TypeScriptDeclarations},
-		typ.TargetPython: {typ.PythonOwnTypes},
+	own := &flong.Contract{Tools: []flong.Tool{{Name: "run", Input: json.RawMessage(`{"type":"object"}`)}}}
+	for target, names := range map[flong.Target][]string{
+		flong.TargetNode:   {flong.TypeScriptModule, flong.TypeScriptDeclarations},
+		flong.TargetPython: {flong.PythonOwnTypes},
 	} {
-		files, err := typ.Generate(typ.GenerateRequest{Target: target, Identity: typ.Identity{Name: "a", Version: "1"}, App: "a", Own: "self", OwnTools: own})
+		files, err := flong.Generate(flong.GenerateRequest{Target: target, Identity: flong.Identity{Name: "a", Version: "1"}, App: "a", Own: "self", OwnTools: own})
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, name := range names {
-			if line, _, _ := strings.Cut(string(files[name]), "\n"); !strings.Contains(line, typ.Marker) {
-				t.Errorf("%s %s starts with %q, without %q", target, name, line, typ.Marker)
+			if line, _, _ := strings.Cut(string(files[name]), "\n"); !strings.Contains(line, flong.Marker) {
+				t.Errorf("%s %s starts with %q, without %q", target, name, line, flong.Marker)
 			}
 		}
 	}

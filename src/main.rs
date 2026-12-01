@@ -54,7 +54,7 @@ fn main() -> ExitCode {
     let request = {
         let mut input = Vec::new();
         if let Err(error) = std::io::stdin().read_to_end(&mut input) {
-            eprintln!("typ: reading the request: {error}");
+            eprintln!("flong: reading the request: {error}");
             return ExitCode::from(2);
         }
         wire::request(&input)
@@ -68,7 +68,7 @@ fn main() -> ExitCode {
         .write_all(output.as_bytes())
         .and_then(|()| stdout.flush())
     {
-        eprintln!("typ: writing the answer: {error}");
+        eprintln!("flong: writing the answer: {error}");
         return ExitCode::from(2);
     }
     code

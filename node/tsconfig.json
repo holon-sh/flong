@@ -8,5 +8,5 @@
     "verbatimModuleSyntax": true,
     "declaration": true
   },
-  "files": ["typ.ts", "typ.test.ts"]
+  "files": ["flong.ts", "flong.test.ts"]
 }

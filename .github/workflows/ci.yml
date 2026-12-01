@@ -33,10 +33,10 @@ jobs:
           npm ci --prefix tooling
           uv sync --locked --project tooling
       - run: cargo test --locked -- --include-ignored
-      - name: typ.wasm is built from src
+      - name: flong.wasm is built from src
         run: |
           scripts/build
-          git diff --exit-code go/typ.wasm
+          git diff --exit-code go/flong.wasm
   go:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

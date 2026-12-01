@@ -35,9 +35,9 @@ export function run(request: string): Outcome {
       throw status;
     },
   };
-  const { exports } = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(new URL("./typ.wasm", import.meta.url))), { wasi_snapshot_preview1: wasi });
+  const { exports } = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(new URL("./flong.wasm", import.meta.url))), { wasi_snapshot_preview1: wasi });
   const { memory: exported, _start: start } = exports;
-  if (!(exported instanceof WebAssembly.Memory) || typeof start !== "function") throw new Error("typ.wasm exports no memory and _start");
+  if (!(exported instanceof WebAssembly.Memory) || typeof start !== "function") throw new Error("flong.wasm exports no memory and _start");
   memory = exported;
   let status: unknown = 0;
   try {
@@ -52,6 +52,6 @@ export function run(request: string): Outcome {
     case 1:
       return { kind: "refused", reason: text(stdout) };
     default:
-      throw new Error(`typ: ${text(stderr).trim()}`, { cause: status });
+      throw new Error(`flong: ${text(stderr).trim()}`, { cause: status });
   }
 }

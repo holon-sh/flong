@@ -11,18 +11,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
-      - name: typ.wasm is built from src
+      - name: flong.wasm is built from src
         run: |
           scripts/build
-          git diff --exit-code go/typ.wasm
-      - name: Attach typ.wasm and its SHA-256
+          git diff --exit-code go/flong.wasm
+      - name: Attach flong.wasm and its SHA-256
         working-directory: go
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum typ.wasm > typ.wasm.sha256
+          sha256sum flong.wasm > flong.wasm.sha256
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --notes ""
-          gh release upload "$GITHUB_REF_NAME" typ.wasm typ.wasm.sha256 --clobber
+          gh release upload "$GITHUB_REF_NAME" flong.wasm flong.wasm.sha256 --clobber
       - name: Tag the Go module in go/
         run: git push origin "$GITHUB_SHA:refs/tags/go/$GITHUB_REF_NAME"
   npm:
@@ -43,7 +43,7 @@ jobs:
         working-directory: node
         run: |
           version="${GITHUB_REF_NAME#v}"
-          npm view "@holon-sh/typr@$version" version > /dev/null 2>&1 || { npm version "$version" --no-git-tag-version && npm publish --tag latest; }
+          npm view "@holon-sh/flong@$version" version > /dev/null 2>&1 || { npm version "$version" --no-git-tag-version && npm publish --tag latest; }
   pypi:
     needs: release
     runs-on: ubuntu-24.04

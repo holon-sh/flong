@@ -33,7 +33,7 @@ Outcome = Answered | Refused
 
 def _parse(memory: object, start: object) -> tuple[Memory, Func]:
     if not isinstance(memory, Memory) or not isinstance(start, Func):
-        raise TypeError("typ.wasm exports no memory and _start")
+        raise TypeError("flong.wasm exports no memory and _start")
     return memory, start
 
 
@@ -73,7 +73,7 @@ def run(request: str) -> Outcome:
     wasi.stderr_custom = stderr.extend
     store = Store(engine)
     store.set_wasi(wasi)
-    module = Module(engine, (files(__name__) / "typ.wasm").read_bytes())
+    module = Module(engine, (files(__name__) / "flong.wasm").read_bytes())
     exports = linker.instantiate(store, module).exports(store)
     memory, start = _parse(exports["memory"], exports["_start"])
     code = 0
@@ -82,9 +82,9 @@ def run(request: str) -> Outcome:
     except ExitTrap as exited:
         code = exited.code
     except WasmtimeError as fault:
-        raise RuntimeError(f"typ: {stderr.decode().strip()}") from fault
+        raise RuntimeError(f"flong: {stderr.decode().strip()}") from fault
     if code == 0:
         return Answered(stdout.decode())
     if code == 1:
         return Refused(stdout.decode())
-    raise RuntimeError(f"typ exited {code}: {stderr.decode().strip()}")
+    raise RuntimeError(f"flong exited {code}: {stderr.decode().strip()}")
