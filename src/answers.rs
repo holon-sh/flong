@@ -228,20 +228,46 @@ fn changes_lists_each_way_the_published_document_breaks_callers() {
 }
 
 #[test]
-fn schemas_nest_at_most_128_levels() {
-    for (depth, typed) in [(128, true), (129, false), (4990, false)] {
-        let schema = r#"{"type":"object","properties":{"n":"#.repeat(depth)
-            + r#"{"type":"string"}"#
-            + &"}}".repeat(depth);
+fn schemas_type_to_128_levels_and_compare_at_any_depth() {
+    let subschemas = (r#"{"type":"object","properties":{"n":"#, "}}");
+    let literals = (r#"{"type":"object","const":["#, "]}");
+    for ((open, close), depth, typed) in [
+        (subschemas, 128, true),
+        (subschemas, 129, false),
+        (subschemas, 4990, false),
+        (literals, 4990, true),
+    ] {
+        let schema = open.repeat(depth) + r#"{"type":"string"}"# + &close.repeat(depth);
         let tools =
             format!(r#"[{{"name":"nested","inputSchema":{schema},"outputSchema":{schema}}}]"#);
         for target in ["node", "browser", "python", "go"] {
             let members =
                 format!(r#", "target": "{target}", "contracts": {{"deep": {{"tools": {tools}}}}}"#);
-            assert_eq!(run(&generate(&members)).is_ok(), typed, "{target} {depth}");
+            assert_eq!(
+                run(&generate(&members)).is_ok(),
+                typed,
+                "{open} {target} {depth}"
+            );
         }
         let checked = run(&format!(r#"{{"check_tools":{tools}}}"#));
-        assert_eq!(checked, Ok(String::new()), "{depth}");
+        assert_eq!(checked, Ok(String::new()), "{open} {depth}");
+        let contract = format!(r#"{{"tools":{tools}}}"#);
+        let changed = contract.replace("string", "number");
+        let same = run(&format!(r#"{{"same_contract":[{contract},{contract}]}}"#));
+        assert_eq!(same, Ok("true".into()), "{open} {depth}");
+        let different = run(&format!(r#"{{"same_contract":[{contract},{changed}]}}"#));
+        assert_eq!(different, Ok("false".into()), "{open} {depth}");
+        let expected =
+            format!(r#"{{"identity":{{"name":"a","version":"1"}},"schema":{contract}}}"#);
+        let published = expected.replace("string", "number");
+        let listed = run(&format!(
+            r#"{{"changes":{{"expected":{expected},"published":{published}}}}}"#
+        ));
+        assert_eq!(
+            listed,
+            Ok(r#"["tool nested input changed"]"#.into()),
+            "{open} {depth}"
+        );
     }
 }
 

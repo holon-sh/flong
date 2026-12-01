@@ -167,7 +167,7 @@ fn identity(reader: &mut Reader) -> Read<Identity> {
     Ok(identity)
 }
 
-fn object_type(value: &Value) -> bool {
+pub fn object_type(value: &Value) -> bool {
     matches!(value, Value::String(kind) if kind == "object")
 }
 

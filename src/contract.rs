@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::json::{Object, Value, write_items, write_string, write_value};
 use crate::quote::quote;
-use crate::wire::{self, Shape};
+use crate::wire::{self, Shape, object_type};
 
 #[derive(Debug)]
 pub struct Refusal(pub String);
@@ -156,7 +156,7 @@ pub fn decode_contract(source: wire::Contract) -> Result<Contract, Refusal> {
     for event in source.events {
         let input = schema("inputSchema", event.input)?;
         let payload = schema("payloadSchema", event.payload)?;
-        if !matches!(&input.0, Value::Object(object) if object.get("type") == Some(&Value::String("object".into())))
+        if !matches!(&input.0, Value::Object(object) if object.get("type").is_some_and(object_type))
         {
             refuse!("event {}: inputSchema must have type object", event.name);
         }
