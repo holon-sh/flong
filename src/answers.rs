@@ -475,6 +475,20 @@ fn python_writes_the_fields_of_a_merged_definition_once_for_every_merge() {
 }
 
 #[test]
+fn python_types_each_property_by_its_own_schema_when_type_names_collide() {
+    let inner = titled("A", &format!(r#""b": {}"#, property("{}")));
+    let outer = titled("AB", &format!(r#""e": {inner}"#));
+    let module = types("python", &property(&outer));
+    for line in [
+        r#"TInput = _typing.TypedDict("TInput", {"p": _typing.NotRequired[InputAB]})"#,
+        r#"InputAB = _typing.TypedDict("InputAB", {"e": _typing.NotRequired[InputA]})"#,
+        r#"InputA = _typing.TypedDict("InputA", {"b": _typing.NotRequired[InputAB2]})"#,
+    ] {
+        assert!(module.contains(line), "{line}");
+    }
+}
+
+#[test]
 fn schemas_type_to_128_levels_and_check_at_any_depth() {
     let subschemas = (r#"{"type":"object","properties":{"n":"#, "}}");
     let literals = (r#"{"type":"object","const":["#, "]}");
