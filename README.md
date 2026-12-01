@@ -18,12 +18,12 @@ const outcome = run(readFileSync("examples/generate.json", "utf8"));
 `run` takes a request and returns `{ kind: "answered", answer }` or `{ kind: "refused", reason }`.
 
 ```bash
-uv add holon-sh-typ
+uv add typp
 ```
 
 ```python
 from pathlib import Path
-from holon_sh_typ import run
+from typp import run
 
 outcome = run(Path("examples/generate.json").read_text())
 ```
@@ -36,7 +36,7 @@ outcome = run(Path("examples/generate.json").read_text())
 wasmtime typ.wasm < examples/same_contract.json
 ```
 
-Each `v0.0.1-dev.N` tag attaches `typ.wasm` and `typ.wasm.sha256` to its release and publishes `@holon-sh/typ` at version `0.0.1-dev.N` and `holon-sh-typ` at `0.0.1.devN`.
+Each `v0.0.1-dev.N` tag attaches `typ.wasm` and `typ.wasm.sha256` to its release and publishes `@holon-sh/typ` at version `0.0.1-dev.N` and `typp` at `0.0.1.devN`.
 
 `typ.wasm` is built from `src/` with the pinned Rust toolchain:
 

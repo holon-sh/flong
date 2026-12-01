@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from holon_sh_typ import Answered, Outcome, Refused, run
+from typp import Answered, Outcome, Refused, run
 
 EXAMPLES = Path(__file__).with_name("examples")
 
