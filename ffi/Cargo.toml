@@ -1,0 +1,14 @@
+[package]
+name = "flong-ffi"
+edition = "2024"
+license = "MIT"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+flong = { path = ".." }
+
+[profile.ffi]
+inherits = "release"
+panic = "unwind"

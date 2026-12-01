@@ -8,24 +8,14 @@ on:
 permissions:
   contents: read
 jobs:
-  wasm:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup toolchain install
-      - name: flong.wasm is built from src
-        run: |
-          scripts/build
-          git diff --exit-code go/flong.wasm
   build:
     strategy:
       matrix:
         include:
-          - { target: aarch64-apple-darwin, runner: macos-15 }
-          - { target: x86_64-apple-darwin, runner: macos-15-intel }
-          - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm }
-          - { target: x86_64-unknown-linux-musl, runner: ubuntu-24.04 }
+          - { target: aarch64-apple-darwin, library: aarch64-apple-darwin, runner: macos-15 }
+          - { target: x86_64-apple-darwin, library: x86_64-apple-darwin, runner: macos-15-intel }
+          - { target: aarch64-unknown-linux-musl, library: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm }
+          - { target: x86_64-unknown-linux-musl, library: x86_64-unknown-linux-gnu, runner: ubuntu-24.04 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
@@ -38,6 +28,11 @@ jobs:
           mkdir binaries
           cp cli/target/${{ matrix.target }}/release/flong binaries/flong-${{ matrix.target }}
           packaging/check binaries/flong-${{ matrix.target }}
+      - name: The library answers every example, and links statically on Linux
+        run: |
+          ffi/build ${{ matrix.library }} binaries
+          ffi/check binaries/libflong-${{ matrix.library }}.a
+          ${{ runner.os == 'Linux' && format('ffi/check binaries/libflong-{0}.a -static', matrix.library) || '' }}
       - uses: actions/upload-artifact@v7
         with:
           name: flong-${{ matrix.target }}
