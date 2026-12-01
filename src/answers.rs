@@ -3,14 +3,16 @@ use std::collections::BTreeMap;
 use crate::json::{Reader, Value, quoted};
 use crate::{answer, wire};
 
+const TARGETS: [&str; 3] = ["typescript", "python", "go"];
+
 fn run(request: &str) -> Result<String, String> {
     wire::request(request.as_bytes())
         .and_then(answer)
         .map_err(|refusal| refusal.0)
 }
 
-pub fn read(text: &str) -> Value {
-    let mut reader = Reader::new(text.as_bytes());
+pub fn read(text: &[u8]) -> Value {
+    let mut reader = Reader::new(text);
     let value = reader.value().unwrap();
     reader.end().unwrap();
     value
@@ -18,7 +20,7 @@ pub fn read(text: &str) -> Value {
 
 pub fn files(request: &str) -> BTreeMap<String, String> {
     let answer = run(request).unwrap_or_else(|refusal| panic!("refused: {refusal}"));
-    let Value::Object(files) = &mut read(&answer) else {
+    let Value::Object(files) = &mut read(answer.as_bytes()) else {
         panic!("generate answered {answer}");
     };
     std::mem::take(files)
@@ -30,21 +32,50 @@ pub fn files(request: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
-pub fn generate(members: &str) -> String {
-    format!(
-        r#"{{"generate": {{"target": "node", "identity": {{"name": "a", "version": "1"}}, "app": "a"{members}}}}}"#
-    )
+pub fn generate(target: &str, name: &str, tools: &str) -> String {
+    let name = quoted(name);
+    format!(r#"{{"generate": {{"target": "{target}", "name": {name}, "tools": {tools}}}}}"#)
+}
+
+fn check(tools: &str) -> String {
+    format!(r#"{{"check_tools": {tools}}}"#)
+}
+
+pub fn named<'n>(names: impl IntoIterator<Item = &'n str>) -> String {
+    let tools = names.into_iter().map(|name| {
+        let name = quoted(name);
+        format!(r#"{{"name": {name}, "inputSchema": {{"type": "object"}}}}"#)
+    });
+    format!("[{}]", tools.collect::<Vec<_>>().join(","))
+}
+
+fn property(schema: &str) -> String {
+    format!(r#"{{"type": "object", "properties": {{"p": {schema}}}}}"#)
 }
 
 fn input(target: &str, schema: &str) -> String {
-    generate(&format!(
-        r#", "target": "{target}", "contracts": {{"x": {{"tools": [{{"name": "t", "inputSchema": {schema}}}]}}}}"#
-    ))
+    let tools = format!(r#"[{{"name": "t", "inputSchema": {schema}}}]"#);
+    generate(target, "x", &tools)
 }
 
-fn typescript(schema: &str) -> String {
-    files(&input("node", schema)).remove("index.d.mts").unwrap()
+fn types(target: &str, schema: &str) -> String {
+    let file = match target {
+        "typescript" => "index.d.mts",
+        "python" => "__init__.py",
+        _ => "types.go",
+    };
+    files(&input(target, schema)).remove(file).unwrap()
 }
+
+fn declared<'t>(types: &'t str, prefix: &str) -> Vec<&'t str> {
+    types
+        .lines()
+        .filter_map(|line| line.strip_prefix(prefix)?.split(' ').next())
+        .collect()
+}
+
+const TYPESCRIPT_INPUT: &str = "export type Input";
+const GO_INPUT: &str = "type Input";
 
 fn titled(title: &str, properties: &str) -> String {
     format!(r#"{{"type": "object", "title": "{title}", "properties": {{{properties}}}}}"#)
@@ -59,68 +90,258 @@ fn arrays(depth: usize, items: &str) -> String {
 }
 
 #[test]
-fn generate_refuses_requests_that_break_its_rules() {
-    assert!(run(&generate("")).is_ok());
-    for (rule, members) in [
-        ("app-newline", r#", "app": "marker\nimport os""#.to_string()),
-        ("app-line-separator", r#", "app": "marker\u2028import os""#.into()),
-        ("app-blank", r#", "app": " \u3000 ""#.into()),
-        ("binding-empty", r#", "contracts": {"": {"tools": []}}"#.into()),
-        ("contract-null", r#", "contracts": {"x": null}"#.into()),
-        ("bad-target", r#", "target": "wasm""#.into()),
-        ("identity-empty", r#", "identity": {"name": "", "version": "1"}"#.into()),
-        ("identity-version-empty", r#", "identity": {"name": "a", "version": ""}"#.into()),
-        ("own-tools-without-own", r#", "own_tools": {"tools": []}"#.into()),
-        ("own-tools-for-browser", r#", "target": "browser", "own": "self", "own_tools": {"tools": []}"#.into()),
-        ("own-app-also-dependency", r#", "own": "x", "own_tools": {"tools": []}, "contracts": {"x": {"tools": []}}"#.into()),
-        ("duplicate-tool", r#", "contracts": {"x": {"tools": [{"name":"read", "inputSchema":{"type":"object"}}, {"name":"read", "inputSchema":{"type":"object"}}]}}"#.into()),
-        ("output-null", r#", "contracts": {"x": {"tools": [{"name":"read", "inputSchema":{"type":"object"}, "outputSchema":null}]}}"#.into()),
-        ("event-input-untyped", r#", "contracts": {"x": {"tools": [], "events": [{"name":"e", "inputSchema":{"properties":{}}, "payloadSchema":{}}]}}"#.into()),
-        ("duplicate-event", r#", "contracts": {"x": {"tools": [], "events": [{"name":"e", "inputSchema":{"type":"object"}, "payloadSchema":{}}, {"name":"e", "inputSchema":{"type":"object"}, "payloadSchema":{}}]}}"#.into()),
-        ("resource-output-missing", r#", "contracts": {"x": {"tools": [], "resources": [{"uri":"r://a"}]}}"#.into()),
-        ("duplicate-resource", r#", "contracts": {"x": {"tools": [], "resources": [{"uri":"r://a", "outputSchema":{}}, {"uri":"r://a", "outputSchema":{}}]}}"#.into()),
-        ("unresolved-ref", r##", "contracts": {"x": {"tools": [{"name": "t", "inputSchema": {"type": "object", "properties": {"p": {"$ref": "#/nope"}}}}]}}"##.into()),
-        ("external-ref-in-cycle", r##", "contracts": {"x": {"tools": [{"name": "t", "inputSchema": {"type": "object", "properties": {"p": {"$ref": "#/$defs/A"}}, "$defs": {"A": {"anyOf": [{"$ref": "/$defs/B"}]}, "B": {"$ref": "#/$defs/A"}}}}]}}"##.into()),
-        ("schema-number", r#", "contracts": {"x": {"tools": [{"name": "t", "inputSchema": {"type": "object", "properties": {"p": 5}}}]}}"#.into()),
-        ("schema-too-deep-in-a-type-list", format!(r#", "contracts": {{"x": {{"tools": [{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"p": {}}}}}}}]}}}}"#, arrays(127, r#"{"type": ["string"]}"#))),
-        ("schema-too-deep-through-ref", format!(r##", "contracts": {{"x": {{"tools": [{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"direct": {{"$ref": "#/$defs/D"}}, "nested": {}}}, "$defs": {{"D": {}}}}}}}]}}}}"##, arrays(70, r##"{"$ref": "#/$defs/D"}"##), arrays(70, "{}"))),
+fn a_request_that_breaks_a_rule_is_refused() {
+    let property = |schema: &str| input("go", &property(schema));
+    assert!(run(&generate("go", "x", &named(["read"]))).is_ok());
+    for (rule, request) in [
+        ("nothing", String::new()),
+        ("no function", "{}".into()),
+        ("not an object", "[]".into()),
+        ("unknown function", r#"{"check": []}"#.into()),
+        (
+            "two functions",
+            r#"{"check_tools": [], "generate": {}}"#.into(),
+        ),
+        ("text after the request", r#"{"check_tools": []} {}"#.into()),
+        ("unknown target", generate("wasm", "x", "[]")),
+        ("tools null", generate("go", "x", "null")),
+        ("unknown member", generate("go", "x", r#"[], "app": "a""#)),
+        (
+            "no target",
+            r#"{"generate": {"name": "x", "tools": []}}"#.into(),
+        ),
+        (
+            "no name",
+            r#"{"generate": {"target": "typescript", "tools": []}}"#.into(),
+        ),
+        (
+            "no tools",
+            r#"{"generate": {"target": "typescript", "name": "x"}}"#.into(),
+        ),
+        (
+            "tool listed twice",
+            generate("go", "x", &named(["read", "read"])),
+        ),
+        (
+            "output null",
+            generate(
+                "go",
+                "x",
+                r#"[{"name": "read", "inputSchema": {"type": "object"}, "outputSchema": null}]"#,
+            ),
+        ),
+        ("unresolved reference", property(r##"{"$ref": "#/nope"}"##)),
+        (
+            "external reference in a cycle",
+            input(
+                "go",
+                r##"{"type": "object", "properties": {"p": {"$ref": "#/$defs/A"}}, "$defs": {"A": {"anyOf": [{"$ref": "/$defs/B"}]}, "B": {"$ref": "#/$defs/A"}}}"##,
+            ),
+        ),
+        ("schema number", property("5")),
+        (
+            "too deep in a type list",
+            property(&arrays(127, r#"{"type": ["string"]}"#)),
+        ),
+        (
+            "too deep through a reference",
+            input(
+                "go",
+                &format!(
+                    r##"{{"type": "object", "properties": {{"direct": {{"$ref": "#/$defs/D"}}, "nested": {}}}, "$defs": {{"D": {}}}}}"##,
+                    arrays(70, r##"{"$ref": "#/$defs/D"}"##),
+                    arrays(70, "{}")
+                ),
+            ),
+        ),
     ] {
-        assert!(run(&generate(&members)).is_err(), "{rule} was accepted");
+        assert!(run(&request).is_err(), "{rule} was accepted");
     }
 }
 
 #[test]
-fn schemas_within_the_limits_generate() {
-    let mut definitions = vec![
-        r##""Tree": {"type": "object", "properties": {"children": {"type": "array", "items": {"$ref": "#/$defs/Tree"}}}}"##.to_string(),
-    ];
-    for i in 0..40 {
-        let next = format!(r##"{{"$ref": "#/$defs/L{}"}}"##, (i + 1) % 40);
-        let other = if i == 39 {
-            r##"{"$ref": "#/$defs/Tree"}"##.to_string()
-        } else {
-            next.clone()
-        };
-        definitions.push(format!(
-            r#""L{i}": {{"type": "object", "properties": {{"child": {next}, "other": {other}}}}}"#
-        ));
-    }
-    let chain = format!(
-        r##"{{"type": "object", "properties": {{"root": {{"$ref": "#/$defs/L0"}}}}, "$defs": {{{}}}}}"##,
-        definitions.join(", ")
+fn a_tool_is_read_as_tools_list_returns_it() {
+    let trimmed =
+        r#"{"name": "read", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}"#;
+    let listed = format!(
+        r#"{trimmed}, "title": "Read", "icons": [{{"src": "https://example.com/i.png"}}], "annotations": {{"readOnlyHint": true}}, "_meta": {{"a": [1, {{"b": null}}]}}, "unspecified": "x"}}"#
     );
-    let deep = format!(
+    let listed = format!("[{listed}]");
+    assert_eq!(run(&check(&listed)), Ok(String::new()));
+    for target in TARGETS {
+        assert_eq!(
+            files(&generate(target, "x", &listed)),
+            files(&generate(target, "x", &format!("[{trimmed}}}]"))),
+            "{target}"
+        );
+    }
+    for skipped in [r#"[1 2]"#, r#"{"a" 1}"#, "[1,]", "tru", r#""\q""#, "\"\n\""] {
+        let tool = format!(r#"{trimmed}, "title": {skipped}}}"#);
+        let checked = run(&check(&format!("[{tool}]")));
+        assert!(checked.is_err(), "{skipped} was skipped as JSON");
+    }
+}
+
+#[test]
+fn tool_names_follow_the_mcp_rule() {
+    for (name, valid) in [
+        (String::new(), false),
+        ("re\nad".into(), false),
+        ("re\rad".into(), false),
+        ("re\0ad".into(), false),
+        ("n".repeat(1025), false),
+        ("n".repeat(1024), true),
+        ("a\tb\u{2028}c".into(), true),
+    ] {
+        let checked = run(&check(&named([name.as_str()])));
+        assert_eq!(checked.is_ok(), valid, "{:.20?}", name);
+    }
+}
+
+#[test]
+fn a_tool_takes_the_last_type_member_of_its_input() {
+    for (input, refused) in [
+        (r#"{"Type":"object"}"#, true),
+        (r#"{"type":"object","TYPE":"string"}"#, false),
+        (r#"{"type":"string","type":"object"}"#, false),
+        (r#"{"type":"object","type":null}"#, true),
+        (r#"[{"type":"object"}]"#, true),
+    ] {
+        let checked = run(&check(&format!(
+            r#"[{{"name":"t","inputSchema":{input}}}]"#
+        )));
+        assert_eq!(checked.is_err(), refused, "{input}");
+    }
+}
+
+#[test]
+fn each_target_names_its_code_after_the_server_or_says_what_to_change() {
+    for (target, names, comment, named) in [
+        (
+            "typescript",
+            ["index.d.mts", "index.mjs"].as_slice(),
+            "//",
+            None,
+        ),
+        (
+            "python",
+            &["__init__.py"],
+            "#",
+            Some("\nclass ExampleComOrdersV2:\n"),
+        ),
+        (
+            "go",
+            &["client.go", "types.go"],
+            "//",
+            Some("\npackage examplecomordersv2\n"),
+        ),
+    ] {
+        let files = files(&generate(target, "example.com/Orders-v2", "[]"));
+        assert_eq!(files.keys().collect::<Vec<_>>(), names);
+        for (file, text) in files {
+            let header = format!("{comment} Code generated by flong. DO NOT EDIT.\n\n");
+            assert!(text.starts_with(&header), "{target} {file}");
+            assert!(
+                named.is_none_or(|named| text.contains(named)),
+                "{target} {file}"
+            );
+        }
+    }
+    for (name, refusing) in [
+        ("", ["python", "go"].as_slice()),
+        ("заказы", &["python", "go"]),
+        ("3d-printer", &["python", "go"]),
+        ("none", &["python"]),
+        ("tool-error", &["python"]),
+        ("input types", &["python"]),
+        ("type", &["go"]),
+        ("Main", &["go"]),
+        ("init", &["go"]),
+        ("documentation", &["go"]),
+    ] {
+        for target in TARGETS {
+            let refusal = run(&generate(target, name, "[]")).err();
+            assert_eq!(
+                refusal.is_some(),
+                refusing.contains(&target),
+                "{target} {name}"
+            );
+            assert!(
+                refusal.is_none_or(|refusal| refusal
+                    .starts_with(&format!("name {}", quoted(name)))
+                    && refusal.ends_with("; choose another name")),
+                "{target} {name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn each_tool_gets_one_method() {
+    let tools = named([
+        "runtime.run",
+        "class",
+        "a-b",
+        "a_b",
+        "Caller",
+        "_hidden",
+        "9",
+        "ÅInput",
+    ]);
+    for (target, file, before, methods) in [
+        (
+            "python",
+            "__init__.py",
+            "    async def ",
+            [
+                "x9",
+                "Caller2",
+                "hidden",
+                "a_b",
+                "a_b2",
+                "class_",
+                "runtime_run",
+                "Input",
+            ],
+        ),
+        (
+            "go",
+            "client.go",
+            "func (c Client) ",
+            [
+                "X9",
+                "Caller2",
+                "Hidden",
+                "AB",
+                "AB2",
+                "Class",
+                "RuntimeRun",
+                "Input",
+            ],
+        ),
+    ] {
+        let files = files(&generate(target, "x", &tools));
+        let (_, client) = files[file]
+            .split_once("self._caller = caller")
+            .unwrap_or(("", &files[file]));
+        let named: Vec<&str> = client
+            .lines()
+            .filter_map(|line| line.strip_prefix(before)?.split('(').next())
+            .collect();
+        assert_eq!(named, methods, "{target}");
+    }
+}
+
+#[test]
+fn a_schema_within_the_limits_generates() {
+    let schema = format!(
         r##"{{"type": "object", "properties": {{"a": {{"$ref": "#/$defs/Bridge"}}, "z": {}}}, "$defs": {{
             "Bridge": {{"type": "object", "properties": {{"node": {{"$ref": "#/$defs/Node"}}}}}},
             "Node": {{"type": "object", "properties": {{"next": {}}}}}}}}}"##,
         arrays(64, r##"{"$ref": "#/$defs/Bridge"}"##),
         arrays(64, r##"{"$ref": "#/$defs/Node"}"##)
     );
-    for schema in [chain, deep] {
-        if let Err(refusal) = run(&input("node", &schema)) {
-            panic!("{refusal}");
-        }
-    }
+    assert_eq!(run(&input("typescript", &schema)).err(), None);
 }
 
 #[test]
@@ -158,24 +379,12 @@ fn chains_of_definitions_generate_at_any_length() {
         union,
         r#""anyOf": [{"type": "object", "properties": {EACH}}, LAST]"#,
     );
-    for (schema, target, file, text, count) in [
-        (
-            last_named_first,
-            "node",
-            "index.d.mts",
-            r#""own"?: XInputB"#,
-            LENGTH,
-        ),
-        (
-            last_counted_first,
-            "go",
-            "types.go",
-            "\ntype XInputB",
-            LENGTH,
-        ),
-        (unions, "python", "__init__.py", "def prepare(", LENGTH + 2),
+    for (schema, target, text, count) in [
+        (last_named_first, "typescript", r#""own"?: InputB"#, LENGTH),
+        (last_counted_first, "go", "\ntype InputB", LENGTH),
+        (unions, "python", "    @_typing.overload\n", LENGTH + 2),
     ] {
-        let found = files(&input(target, &schema))[file].matches(text).count();
+        let found = types(target, &schema).matches(text).count();
         assert_eq!(found, count, "{target} {schema:.60}");
     }
 }
@@ -212,12 +421,9 @@ fn types_are_declared_in_the_order_the_schema_reaches_them() {
             r#"{{"type": "object", "properties": {{{properties}}}, "additionalProperties": {}}}"#,
             leaf("D0")
         );
-        for (target, file, prefix) in [
-            ("node", "index.d.mts", "export type XInput"),
-            ("go", "types.go", "type XInput"),
-        ] {
-            let files = files(&input(target, &schema));
-            assert_eq!(declared(&files[file], prefix), names, "{target} {schema}");
+        for (target, prefix) in [("typescript", TYPESCRIPT_INPUT), ("go", GO_INPUT)] {
+            let types = types(target, &schema);
+            assert_eq!(declared(&types, prefix), names, "{target} {schema}");
         }
     }
 }
@@ -231,140 +437,19 @@ fn python_takes_each_of_an_inputs_alternatives_once_in_the_order_the_schema_list
         leaf("A"),
         leaf("C")
     );
-    let files = files(&input("python", &schema));
-    let arguments: Vec<&str> = files["__init__.py"]
+    let module = types("python", &schema);
+    let arguments: Vec<&str> = module
         .lines()
-        .filter_map(|line| {
-            line.trim()
-                .strip_prefix("def prepare(self, /, **arguments: ")
-        })
+        .filter_map(|line| line.strip_prefix("    async def t(self, /, **arguments: "))
         .collect();
-    let takes = |name: &str| format!("_typing.Unpack[XInput{name}]) -> ToolCall: ...");
-    assert_eq!(arguments, ["C", "B", "A"].map(takes));
+    let takes = |name: &str| format!("_typing.Unpack[Input{name}]) -> _CallToolResult: ...");
+    let mut expected = ["C", "B", "A"].map(takes).to_vec();
+    expected.push("_builtins.object) -> _CallToolResult:".into());
+    assert_eq!(arguments, expected);
 }
 
 #[test]
-fn tool_names_follow_the_mcp_rule() {
-    for (name, valid) in [
-        (String::new(), false),
-        ("re\nad".into(), false),
-        ("re\rad".into(), false),
-        ("re\0ad".into(), false),
-        ("n".repeat(1025), false),
-        ("n".repeat(1024), true),
-        ("a\tb\u{2028}c".into(), true),
-    ] {
-        let request = format!(
-            r#"{{"check_tools": [{{"name": {}, "inputSchema": {{"type": "object"}}}}]}}"#,
-            quoted(&name)
-        );
-        assert_eq!(run(&request).is_ok(), valid, "{:.20?}", name);
-    }
-}
-
-#[test]
-fn parse_metadata_refuses_documents_outside_the_format() {
-    let document = |members: &str| {
-        format!(r#"{{"parse_metadata": {{"identity": {{"name": "a", "version": "1"}}{members}}}}}"#)
-    };
-    assert!(run(&document("")).is_ok());
-    for (rule, members) in [
-        ("unknown-member", r#", "extra": 1"#.to_string()),
-        (
-            "alias-empty",
-            format!(r#", "requires": {{"": "sha256:{}"}}"#, "0a".repeat(32)),
-        ),
-        (
-            "digest-uppercase",
-            format!(r#", "requires": {{"x": "sha256:{}"}}"#, "0A".repeat(32)),
-        ),
-    ] {
-        assert!(run(&document(&members)).is_err(), "{rule} was accepted");
-    }
-}
-
-#[test]
-fn changes_lists_each_way_the_published_document_breaks_callers() {
-    const INPUT: &str = r#"{"type":"object","properties":{"id":{"type":["string","null"],"enum":["a","b",null]},"value":{"anyOf":[{"type":"string","description":"old"},{"type":"number"}]}},"dependentSchemas":{"id":{"properties":{"value":{"description":"old","type":"string"}}}},"not":{"properties":{"blocked":{"type":"boolean","title":"old"}}}}"#;
-    const EQUIVALENT: &str = r#"{"type":"object","properties":{"id":{"type":["null","string"],"enum":[null,"b","a"]},"value":{"anyOf":[{"description":"new","type":"string"},{"type":"number"}]}},"dependentSchemas":{"id":{"properties":{"value":{"type":"string","description":"new"}}}},"not":{"properties":{"blocked":{"title":"new","type":"boolean"}}}}"#;
-    let get = format!(
-        r#"{{"name": "get", "inputSchema": {INPUT}, "outputSchema": {{"type": "number"}}}}"#
-    );
-    let summary = r#"{"uri": "orders://summary", "outputSchema": {"type": "object"}}"#;
-    let document = |version: &str, tools: &str, resources: &str| {
-        format!(
-            r#"{{"identity": {{"name": "example/orders", "version": "{version}"}}, "schema": {{"tools": [{tools}], "resources": [{resources}]}}}}"#
-        )
-    };
-    let expected = document("1", &get, summary);
-    for (published, want) in [
-        (
-            document(
-                "1",
-                &format!(
-                    r#"{{"name": "get", "inputSchema": {EQUIVALENT}, "outputSchema": {{"type": "number"}}}}, {{"name": "new", "inputSchema": {INPUT}}}"#
-                ),
-                &format!(
-                    r#"{summary}, {{"uri": "orders://new", "outputSchema": {{"type": "object"}}}}"#
-                ),
-            ),
-            vec![],
-        ),
-        (
-            document(
-                "2",
-                "",
-                r#"{"uri": "orders://summary", "outputSchema": {"type": "array"}}"#,
-            ),
-            vec![
-                "identity example/orders@1 expected, example/orders@2 published",
-                "resource orders://summary contents changed",
-                "tool get removed",
-            ],
-        ),
-        (
-            document(
-                "1",
-                r#"{"name": "get", "inputSchema": {"type": "object"}, "outputSchema": {"type": "number"}}"#,
-                summary,
-            ),
-            vec!["tool get input changed"],
-        ),
-        (
-            document(
-                "1",
-                &format!(r#"{{"name": "get", "inputSchema": {INPUT}}}"#),
-                summary,
-            ),
-            vec!["tool get output changed"],
-        ),
-        (
-            document("1", &get, ""),
-            vec!["resource orders://summary removed"],
-        ),
-        ("null".into(), vec!["no published contract"]),
-    ] {
-        let answer = run(&format!(
-            r#"{{"changes": {{"expected": {expected}, "published": {published}}}}}"#
-        ))
-        .unwrap();
-        let Value::Array(lines) = &read(&answer) else {
-            panic!("changes answered {answer}");
-        };
-        let mut got = lines
-            .iter()
-            .map(|line| match line {
-                Value::String(line) => line.as_str(),
-                _ => panic!("changes answered {answer}"),
-            })
-            .collect::<Vec<_>>();
-        got.sort_unstable();
-        assert_eq!(got, want, "{published}");
-    }
-}
-
-#[test]
-fn schemas_type_to_128_levels_and_compare_at_any_depth() {
+fn schemas_type_to_128_levels_and_check_at_any_depth() {
     let subschemas = (r#"{"type":"object","properties":{"n":"#, "}}");
     let literals = (r#"{"type":"object","const":["#, "]}");
     let listed = (
@@ -382,44 +467,18 @@ fn schemas_type_to_128_levels_and_compare_at_any_depth() {
         let schema = open.repeat(depth) + r#"{"type":"string"}"# + &close.repeat(depth);
         let tools =
             format!(r#"[{{"name":"nested","inputSchema":{schema},"outputSchema":{schema}}}]"#);
-        for target in ["node", "browser", "python", "go"] {
-            let members =
-                format!(r#", "target": "{target}", "contracts": {{"deep": {{"tools": {tools}}}}}"#);
-            assert_eq!(
-                run(&generate(&members)).is_ok(),
-                typed,
-                "{open} {target} {depth}"
-            );
+        for target in TARGETS {
+            let answered = run(&generate(target, "x", &tools)).is_ok();
+            assert_eq!(answered, typed, "{open} {target} {depth}");
         }
-        let checked = run(&format!(r#"{{"check_tools":{tools}}}"#));
+        let checked = run(&check(&tools));
         assert_eq!(checked, Ok(String::new()), "{open} {depth}");
-        let contract = format!(r#"{{"tools":{tools}}}"#);
-        let changed = contract.replace("string", "number");
-        let same = run(&format!(r#"{{"same_contract":[{contract},{contract}]}}"#));
-        assert_eq!(same, Ok("true".into()), "{open} {depth}");
-        let different = run(&format!(r#"{{"same_contract":[{contract},{changed}]}}"#));
-        assert_eq!(different, Ok("false".into()), "{open} {depth}");
-        let expected =
-            format!(r#"{{"identity":{{"name":"a","version":"1"}},"schema":{contract}}}"#);
-        let published = expected.replace("string", "number");
-        let listed = run(&format!(
-            r#"{{"changes":{{"expected":{expected},"published":{published}}}}}"#
-        ));
-        assert_eq!(
-            listed,
-            Ok(r#"["tool nested input changed"]"#.into()),
-            "{open} {depth}"
-        );
     }
 }
 
 #[test]
 fn a_type_list_is_the_union_of_the_types_it_names() {
-    let types = |schema: &str| {
-        typescript(&format!(
-            r#"{{"type": "object", "properties": {{"p": {schema}}}}}"#
-        ))
-    };
+    let types = |schema: &str| types("typescript", &property(schema));
     for (listed, union) in [
         (
             r#"{"type": ["string", "null", "string"]}"#,
@@ -439,6 +498,32 @@ fn a_type_list_is_the_union_of_the_types_it_names() {
 }
 
 #[test]
+fn composition_keywords_add_to_the_properties_beside_them() {
+    let id = r#""type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]"#;
+    let limit = r#"{"type": "object", "properties": {"limit": {"type": "integer"}}}"#;
+    let both = r#"{"type": "object", "properties": {"id": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["id"]}"#;
+    for (composed, plain) in [
+        (format!(r#"{{{id}, "allOf": [{limit}]}}"#), both.to_string()),
+        (
+            format!(r#"{{{id}, "oneOf": [{{"required": ["id"]}}, {{"not": {{}}}}]}}"#),
+            format!("{{{id}}}"),
+        ),
+        (
+            format!(r#"{{{id}, "allOf": [{{"if": {{}}, "then": {{"required": ["id"]}}}}]}}"#),
+            format!("{{{id}}}"),
+        ),
+    ] {
+        for target in ["python", "go"] {
+            let [composed, plain] = [&composed, &plain].map(|schema| {
+                let types = types(target, schema);
+                types.split("\nTOOLS").next().unwrap().to_string()
+            });
+            assert_eq!(composed, plain, "{target}");
+        }
+    }
+}
+
+#[test]
 fn a_reference_is_the_place_it_points_at_however_it_is_spelled() {
     for (key, spelled, plain) in [
         ("a~b", "#/$defs/a~b", "#/$defs/a~0b"),
@@ -447,22 +532,16 @@ fn a_reference_is_the_place_it_points_at_however_it_is_spelled() {
         ("é", "#/$defs/%C3%A9", "#/$defs/é"),
     ] {
         let types = |reference: &str| {
-            typescript(&format!(
-                r#"{{"type": "object", "properties": {{"p": {{"$ref": "{reference}"}}}}, "$defs": {{"{key}": {{"type": "object", "properties": {{"own": {{"$ref": "{plain}"}}}}}}}}}}"#
-            ))
+            types(
+                "typescript",
+                &format!(
+                    r#"{{"type": "object", "properties": {{"p": {{"$ref": "{reference}"}}}}, "$defs": {{"{key}": {{"type": "object", "properties": {{"own": {{"$ref": "{plain}"}}}}}}}}}}"#
+                ),
+            )
         };
         assert_eq!(types(spelled), types(plain), "{spelled}");
     }
 }
-
-fn declared<'t>(types: &'t str, prefix: &str) -> Vec<&'t str> {
-    types
-        .lines()
-        .filter_map(|line| line.strip_prefix(prefix)?.split(' ').next())
-        .collect()
-}
-
-const TYPESCRIPT: &str = "export type XInput";
 
 #[test]
 fn a_value_a_reference_names_is_declared_once_under_the_name_of_its_place() {
@@ -487,8 +566,8 @@ fn a_value_a_reference_names_is_declared_once_under_the_name_of_its_place() {
             vec!["Value", "X"],
         ),
     ] {
-        let types = typescript(&schema);
-        assert_eq!(declared(&types, TYPESCRIPT), names, "{schema}");
+        let types = types("typescript", &schema);
+        assert_eq!(declared(&types, TYPESCRIPT_INPUT), names, "{schema}");
         assert_eq!(types.matches("(string | number)").count(), 1, "{schema}");
     }
 }
@@ -505,7 +584,8 @@ fn a_single_member_around_a_referenced_value_is_that_value() {
             ["PropertiesPAnyOf0"],
         ),
     ] {
-        assert_eq!(declared(&typescript(schema), TYPESCRIPT), names, "{schema}");
+        let types = types("typescript", schema);
+        assert_eq!(declared(&types, TYPESCRIPT_INPUT), names, "{schema}");
     }
 }
 
@@ -516,43 +596,32 @@ fn recursive_types_are_declared_in_the_order_of_their_places() {
             r#"{{"type": "object", "properties": {{"{field}": {{}}, "own": {{"$ref": "{place}"}}}}}}"#
         )
     };
-    let types = typescript(&format!(
-        r##"{{"type": "object", "properties": {{"a": {{"$ref": "#/properties/%7A"}}, "y": {}, "z": {}}}}}"##,
-        own("k", "#/properties/y"),
-        own("m", "#/properties/z")
-    ));
-    assert_eq!(declared(&types, TYPESCRIPT), ["PropertiesY", "PropertiesZ"]);
+    let types = types(
+        "typescript",
+        &format!(
+            r##"{{"type": "object", "properties": {{"a": {{"$ref": "#/properties/%7A"}}, "y": {}, "z": {}}}}}"##,
+            own("k", "#/properties/y"),
+            own("m", "#/properties/z")
+        ),
+    );
+    assert_eq!(
+        declared(&types, TYPESCRIPT_INPUT),
+        ["PropertiesY", "PropertiesZ"]
+    );
 }
 
 #[test]
-fn each_target_generates_its_files_and_each_starts_with_the_marker() {
-    let own = r#", "own_tools": {"tools": [{"name": "run", "inputSchema": {"type": "object"}}]}"#;
-    for (target, own_tools, names, comment) in [
-        ("node", own, ["index.d.mts", "index.mjs"], "//"),
-        ("browser", "", ["index.d.mts", "index.mjs"], "//"),
-        ("python", own, ["__init__.py", "_own.py"], "#"),
-        ("go", "", ["clients.go", "types.go"], "//"),
-    ] {
-        let files = files(&generate(&format!(
-            r#", "target": "{target}", "own": "self"{own_tools}"#
-        )));
-        assert_eq!(files.keys().collect::<Vec<_>>(), names, "{target}");
-        for (name, text) in files {
-            let header = format!("{comment} holon-generated-apps-v1 app=a\n");
-            assert!(
-                text.starts_with(&header),
-                "{target} {name} does not start with {header:?}"
-            );
-        }
-    }
+fn a_definition_never_takes_the_name_of_an_export() {
+    let types = types(
+        "typescript",
+        r##"{"type": "object", "properties": {"a": {"$ref": "#/$defs/Types"}}, "$defs": {"Types": {"type": "object", "properties": {"a": {"$ref": "#/$defs/Types"}}}}}"##,
+    );
+    assert_eq!(declared(&types, TYPESCRIPT_INPUT), ["Types2"]);
 }
 
 fn declared_types(tools: &[String]) -> BTreeMap<String, String> {
-    let files = files(&generate(&format!(
-        r#", "contracts": {{"notebooks": {{"tools": [{}]}}}}"#,
-        tools.join(",")
-    )));
-    files["index.d.mts"]
+    let tools = format!("[{}]", tools.join(","));
+    files(&generate("typescript", "notebooks", &tools))["index.d.mts"]
         .lines()
         .filter_map(|line| {
             let (name, _) = line.strip_prefix("export type ")?.split_once(" = ")?;
@@ -602,11 +671,7 @@ fn shared_type_names_do_not_depend_on_other_tools() {
         tool("notebook_save_as", &mutation(true), &saved),
     ];
     let before = declared_types(&tools);
-    for name in [
-        "NotebooksInputCreateRequest",
-        "NotebooksInputSaveRequest",
-        "NotebooksOutputProblem",
-    ] {
+    for name in ["InputCreateRequest", "InputSaveRequest", "OutputProblem"] {
         assert!(
             before.contains_key(name),
             "{name} is not declared: {:?}",
@@ -625,29 +690,13 @@ fn shared_type_names_do_not_depend_on_other_tools() {
 }
 
 #[test]
-fn a_listed_tool_takes_the_last_type_member_in_any_case() {
-    for (input, refused) in [
-        (r#"{"Type":"object"}"#, false),
-        (r#"{"TYPE":"string","type":"object"}"#, false),
-        (r#"{"type":"object","TYPE":"string"}"#, true),
-        (r#"{"type":"object","tYpE":null}"#, true),
-        (r#"{"types":"object"}"#, true),
-        (r#"[{"type":"object"}]"#, true),
-    ] {
-        let request = format!(r#"{{"check_tools":[{{"name":"t","inputSchema":{input}}}]}}"#);
-        assert_eq!(run(&request).is_err(), refused, "{input}");
-    }
-}
-
-#[test]
 fn min_items_counts_the_json_integer_however_it_is_written() {
-    let declarations = |min_items: &str| {
-        let members = format!(
-            r#", "contracts": {{"x": {{"tools": [{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"list": {{"type": "array", "prefixItems": [{{"type": "string"}}, {{"type": "string"}}, {{"type": "string"}}], "minItems": {min_items}}}}}}}}}]}}}}"#
-        );
-        files(&generate(&members)).remove("index.d.mts").unwrap()
+    let types = |min_items: &str| {
+        let tuple = r#""type": "array", "prefixItems": [{}, {}, {}]"#;
+        let schema = format!(r#"{{{tuple}, "minItems": {min_items}}}"#);
+        types("typescript", &property(&schema))
     };
-    let integers = ["0", "2", "3"].map(declarations);
+    let integers = ["0", "2", "3"].map(types);
     assert!(integers[0] != integers[1] && integers[1] != integers[2]);
     for (written, integer) in [
         ("2.0", 1),
@@ -658,6 +707,6 @@ fn min_items_counts_the_json_integer_however_it_is_written() {
         ("1e19", 2),
         ("10000000000000000000", 2),
     ] {
-        assert_eq!(declarations(written), integers[integer], "{written}");
+        assert_eq!(types(written), integers[integer], "{written}");
     }
 }

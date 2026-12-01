@@ -1,6 +1,6 @@
 # flong
 
-`flong` checks [MCP](https://modelcontextprotocol.io) tool schemas and generates typed clients from them, for TypeScript, Python and Go.
+`flong` checks [MCP](https://modelcontextprotocol.io) tool lists and generates typed clients from them for the official MCP SDKs, in TypeScript, Python and Go.
 
 ## Install
 
@@ -10,9 +10,14 @@ npm install @holon-sh/flong          # node
 uv add flong                         # python
 ```
 
-## Example
+## Requests
 
-A request is one JSON object naming a function, and [examples/](examples) has a request for each function beside what it returns. `generate` answers with each generated file's name and contents.
+A request is one JSON object naming a function, and [examples/](examples) has a request for each function beside what it returns. A tool is written as `tools/list` returns it.
+
+| Request | Answer |
+|---|---|
+| `{"check_tools": [tool, ...]}` | nothing, or the first rule a tool breaks |
+| `{"generate": {"target": "typescript" \| "python" \| "go", "name": "orders", "tools": [tool, ...]}}` | each generated file's name and contents |
 
 <details open>
 <summary><h4>Go</h4></summary>
@@ -21,9 +26,9 @@ A request is one JSON object naming a function, and [examples/](examples) has a 
 import flong "github.com/holon-sh/flong/go"
 
 files, err := flong.Generate(flong.GenerateRequest{
-	Target:   flong.TargetNode,
-	Identity: flong.Identity{Name: "checkout", Version: "1.0.0"},
-	App:      "checkout",
+	Target: flong.TargetGo,
+	Name:   "orders",
+	Tools:  []json.RawMessage{[]byte(`{"name": "get_order", "inputSchema": {"type": "object"}}`)},
 })
 ```
 
@@ -35,7 +40,8 @@ files, err := flong.Generate(flong.GenerateRequest{
 ```ts
 import { run } from "@holon-sh/flong";
 
-const outcome = run(JSON.stringify({ generate: { target: "node", identity: { name: "checkout", version: "1.0.0" }, app: "checkout" } }));
+const tools = [{ name: "get_order", inputSchema: { type: "object" } }];
+const outcome = run(JSON.stringify({ generate: { target: "typescript", name: "orders", tools } }));
 if (outcome.kind === "answered") console.log(JSON.parse(outcome.answer));
 ```
 
@@ -48,7 +54,8 @@ if (outcome.kind === "answered") console.log(JSON.parse(outcome.answer));
 import json
 from flong import Answered, run
 
-outcome = run(json.dumps({"generate": {"target": "node", "identity": {"name": "checkout", "version": "1.0.0"}, "app": "checkout"}}))
+tools = [{"name": "get_order", "inputSchema": {"type": "object"}}]
+outcome = run(json.dumps({"generate": {"target": "python", "name": "orders", "tools": tools}}))
 if isinstance(outcome, Answered):
     print(json.loads(outcome.answer))
 ```
@@ -59,7 +66,7 @@ if isinstance(outcome, Answered):
 <summary><h4>Any WASI runtime</h4></summary>
 
 ```sh
-wasmtime go/flong.wasm < examples/generate.json
+wasmtime go/flong.wasm < examples/generate-go.json
 ```
 
 </details>

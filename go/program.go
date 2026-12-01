@@ -58,7 +58,7 @@ func run(function string, argument, answer any) error {
 	w := idle.take()
 	defer idle.put(w)
 	w.request.WriteString(`{"` + function + `":`)
-	if err := jsonv2.MarshalWrite(&w.request, argument, json.DefaultOptionsV1()); err != nil {
+	if err := jsonv2.MarshalWrite(&w.request, argument, json.DefaultOptionsV1(), jsonv2.FormatNilSliceAsNull(false)); err != nil {
 		return err
 	}
 	w.request.WriteByte('}')
@@ -135,57 +135,3 @@ func (m *linearMemory) Reallocate(size uint64) []byte {
 }
 
 func (*linearMemory) Free() {}
-
-type resourceCall struct {
-	URI    string          `json:"uri"`
-	Output json.RawMessage `json:"outputSchema,omitempty"`
-}
-
-type eventCall struct {
-	Name    string          `json:"name"`
-	Input   json.RawMessage `json:"inputSchema,omitempty"`
-	Payload json.RawMessage `json:"payloadSchema,omitempty"`
-}
-
-type contractCall struct {
-	Tools     []Tool         `json:"tools"`
-	Resources []resourceCall `json:"resources"`
-	Events    []eventCall    `json:"events"`
-}
-
-type metadataCall struct {
-	*Metadata
-	Schema *contractCall `json:"schema"`
-}
-
-type changesCall struct {
-	Expected  *metadataCall `json:"expected"`
-	Published *metadataCall `json:"published"`
-}
-
-type generateCall struct {
-	GenerateRequest
-	Contracts map[string]*contractCall `json:"contracts"`
-	OwnTools  *contractCall            `json:"own_tools"`
-}
-
-func contractOf(contract *Contract) *contractCall {
-	if contract == nil {
-		return nil
-	}
-	call := &contractCall{Tools: contract.Tools, Resources: make([]resourceCall, len(contract.Resources)), Events: make([]eventCall, len(contract.Events))}
-	for i, resource := range contract.Resources {
-		call.Resources[i] = resourceCall(resource)
-	}
-	for i, event := range contract.Events {
-		call.Events[i] = eventCall(event)
-	}
-	return call
-}
-
-func metadataOf(document *Metadata) *metadataCall {
-	if document == nil {
-		return nil
-	}
-	return &metadataCall{document, contractOf(document.Schema)}
-}

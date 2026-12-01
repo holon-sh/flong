@@ -2,52 +2,31 @@
 
 #[cfg(test)]
 mod answers;
-mod compare;
-mod contract;
 mod generate;
 mod golang;
 mod json;
 mod names;
-mod printable;
 mod python;
-mod quote;
 mod schema;
 mod sha256;
 mod share;
 #[cfg(test)]
 mod toolchains;
+mod tools;
 mod typescript;
 mod wire;
 
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
-use contract::Refusal;
-use json::{write_items, write_members, write_string};
+use tools::Refusal;
 use wire::Request;
 
 fn answer(request: Request) -> Result<String, Refusal> {
-    let mut out = String::new();
     match request {
-        Request::ParseMetadata(document) => drop(contract::decode_metadata(document)?),
-        Request::CheckTools(tools) => {
-            for tool in tools {
-                contract::check_tool(tool)?;
-            }
-        }
-        Request::SameContract(a, b) => out.push_str(&compare::same_contract(a, b)?.to_string()),
-        Request::Changes(expected, published) => write_items(
-            &mut out,
-            &compare::changes(expected, published)?,
-            |out, line| write_string(out, line),
-        ),
-        Request::Generate(request) => {
-            write_members(&mut out, &generate::generate(request)?, |out, text| {
-                write_string(out, text)
-            })
-        }
+        Request::CheckTools(listed) => tools::check_tools(listed).map(|()| String::new()),
+        Request::Generate(request) => generate::generate(request),
     }
-    Ok(out)
 }
 
 fn main() -> ExitCode {

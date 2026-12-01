@@ -1,41 +1,12 @@
-use crate::json::{quoted, write_members, write_string};
-use crate::names::{Allocator, Map, ascii_words, type_identifier};
-use crate::quote::{quote, quote_to_ascii};
-use crate::schema::{Literal, LiteralKind};
-use crate::share::{Catalog, DeclarationId, Declarations, Field, Rest, Scope, Shape, Type};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+use std::mem;
 
-pub const OWN_TYPES: &str = "_own.py";
-
-const HEADER: &str = "# Input alternatives share a result type; redundant overloads are harmless.
-# mypy: disable-error-code=overload-cannot-match
-from __future__ import annotations
-
-import json as _json
-
-from holon.client import Apps as _Apps
-from holon.client import Binding as _Binding
-from holon.client import CallOptions as _CallOptions
-from holon.client import CompleteResult as _CompleteResult
-from holon.client import ToolCall as ToolCall
-from holon.client import ToolResult as _ToolResult";
-
-const OWN_HEADER: &str = "# mypy: disable-error-code=overload-cannot-match
-from __future__ import annotations
-
-import builtins as _builtins
-import typing as _typing
-
-from holon.client import ToolCall as ToolCall";
-
-const CLIENTS: &str =
-    "def _clients(bindings: _typing.Mapping[str, _Binding] | None = None) -> _Clients:
-    apps = _Apps(_identity, _contracts, bindings, own=_own)
-    for binding in _methods if bindings is None else _methods.keys() & bindings:
-        tools = apps[binding].tools
-        for tool, method in _methods[binding].items():
-            setattr(tools, method, getattr(tools, tool))
-    return _typing.cast(_Clients, apps)";
+use crate::generate::Files;
+use crate::json::quoted;
+use crate::names::{Allocator, ascii_words, server_identifier, type_identifier, unusable};
+use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
+use crate::share::{Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Scope, Shape, Type};
+use crate::tools::{Refusal, Tools, encode_tools};
 
 const KEYWORDS: [&str; 35] = [
     "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
@@ -44,9 +15,36 @@ const KEYWORDS: [&str; 35] = [
     "with", "yield",
 ];
 
-const EXPORT_NAMES: [&str; 4] = ["Inputs", "Outputs", "InputTypes", "OutputTypes"];
+const MODULE_NAMES: [&str; 3] = ["Caller", "TOOLS", "ToolError"];
 
-type Renamed = BTreeMap<String, BTreeMap<String, String>>;
+const IMPORTS: &str = "# mypy: disable-error-code=overload-cannot-match
+from __future__ import annotations
+
+import builtins as _builtins
+import json as _json
+import typing as _typing
+
+from mcp.types import CallToolResult as _CallToolResult
+from mcp.types import TextContent as _TextContent";
+
+const CALLER: &str = "class Caller(_typing.Protocol):
+    async def call_tool(self, name: _builtins.str, arguments: _builtins.dict[_builtins.str, _typing.Any] | None = None) -> _CallToolResult: ...
+
+class ToolError(Exception):
+    def __init__(self, tool: _builtins.str, result: _CallToolResult, message: _builtins.str) -> None:
+        self.tool = tool
+        self.result = result
+        super().__init__(f\"{tool}: {message}\")
+
+def _complete(tool: _builtins.str, result: _CallToolResult) -> _CallToolResult:
+    if result.is_error:
+        raise ToolError(tool, result, \" \".join(part.text for part in result.content if isinstance(part, _TextContent)) or \"tool failed\")
+    return result
+
+def _structured(tool: _builtins.str, result: _CallToolResult) -> _typing.Any:
+    if _complete(tool, result).structured_content is None:
+        raise ToolError(tool, result, \"the result has no structured content\")
+    return result.structured_content";
 
 fn identifier(name: &str) -> bool {
     let mut bytes = name.bytes();
@@ -58,6 +56,9 @@ fn identifier(name: &str) -> bool {
 }
 
 fn method_name(tool: &str) -> String {
+    if identifier(tool) {
+        return tool.to_string();
+    }
     let mut method = ascii_words(tool).collect::<Vec<_>>().join("_");
     if method.is_empty() {
         method = "value".into();
@@ -71,22 +72,6 @@ fn method_name(tool: &str) -> String {
     method
 }
 
-fn methods(tools: &Catalog) -> BTreeMap<String, String> {
-    let mut methods = BTreeMap::new();
-    let mut claimed: Map<String, usize> = Map::default();
-    for name in tools.keys().filter(|name| !name.starts_with('_')) {
-        let method = if identifier(name) {
-            name.clone()
-        } else {
-            method_name(name)
-        };
-        *claimed.entry(method.clone()).or_default() += 1;
-        methods.insert(name.clone(), method);
-    }
-    methods.retain(|name, method| name == method || claimed[method] <= 1);
-    methods
-}
-
 fn block(header: &str, lines: &[String], indent: &str) -> String {
     if lines.is_empty() {
         format!("{header}\n{indent}pass")
@@ -95,57 +80,32 @@ fn block(header: &str, lines: &[String], indent: &str) -> String {
     }
 }
 
-fn overloaded(mut lines: Vec<String>) -> Vec<String> {
-    if lines.len() > 1 {
-        for line in &mut lines {
-            line.insert_str(0, "    @_typing.overload\n");
-        }
+fn union(members: &[String]) -> String {
+    match members {
+        [only] => only.clone(),
+        members => format!("_typing.Union[{}]", members.join(", ")),
     }
-    lines
 }
 
-fn prepares(arguments: &[String]) -> Vec<String> {
-    overloaded(
-        arguments
-            .iter()
-            .map(|argument| {
-                format!("    def prepare(self, /, **arguments: {argument}) -> ToolCall: ...")
-            })
-            .collect(),
-    )
-}
-
-fn typed_dict(value: &Type) -> bool {
+pub fn declares(value: &Parsed) -> bool {
     matches!(
-        value,
-        Type::Object {
-            rest: Rest::Closed,
+        value.kind(),
+        Kind::Object {
+            rest: schema::Rest::Closed,
             ..
         }
     )
 }
 
-struct Emitter<'s, 'd> {
-    scope: &'s mut Scope<'d>,
+struct Emitter<'d> {
+    scope: Scope<'d>,
     shapes: Vec<String>,
     emitted: BTreeSet<DeclarationId>,
     declaring: bool,
     merging: bool,
-    files: bool,
 }
 
-impl<'s, 'd> Emitter<'s, 'd> {
-    fn new(scope: &'s mut Scope<'d>) -> Self {
-        Emitter {
-            scope,
-            shapes: Vec::new(),
-            emitted: BTreeSet::new(),
-            declaring: false,
-            merging: false,
-            files: false,
-        }
-    }
-
+impl Emitter<'_> {
     fn declare(&mut self, shape: &Shape) {
         let declarations = self.scope.declarations;
         self.declaring = true;
@@ -158,18 +118,51 @@ impl<'s, 'd> Emitter<'s, 'd> {
     }
 
     fn emit(&mut self, id: DeclarationId) {
-        let declarations = self.scope.declarations;
-        let declaration = &declarations[id];
+        let value = &self.scope.declarations[id].value;
         self.emitted.insert(id);
+        let merging = mem::replace(&mut self.merging, false);
         let name = self.scope.name(id).to_string();
-        if typed_dict(&declaration.value) {
-            self.scope.names.release(&name);
-            self.render(&declaration.value, &name);
+        if let Type::Object {
+            fields,
+            rest: Rest::Closed,
+        } = value
+        {
+            let members = self.members(fields, &name);
+            self.typed_dict(&name, &members);
         } else {
-            let rendered = self.render(&declaration.value, &name);
+            let rendered = self.render(value, &name);
             self.shapes
                 .push(format!("{name}: _typing.TypeAlias = {rendered}"));
         }
+        self.merging = merging;
+    }
+
+    fn members<'t>(&mut self, fields: impl IntoIterator<Item = &'t Field>, name: &str) -> String {
+        let members = fields.into_iter().map(|field| {
+            let name = format!("{name}{}", type_identifier(&field.name));
+            let rendered = self.render(&field.value, &name);
+            let key = quoted(&field.name);
+            if field.required {
+                format!("{key}: {rendered}")
+            } else {
+                format!("{key}: _typing.NotRequired[{rendered}]")
+            }
+        });
+        members.collect::<Vec<_>>().join(", ")
+    }
+
+    fn typed_dict(&mut self, name: &str, members: &str) {
+        let quoted = quoted(name);
+        self.shapes.push(format!(
+            "{name} = _typing.TypedDict({quoted}, {{{members}}})"
+        ));
+    }
+
+    fn inline<'t>(&mut self, fields: impl IntoIterator<Item = &'t Field>, name: &str) -> String {
+        let members = self.members(fields, name);
+        let name = self.scope.names.unique(name);
+        self.typed_dict(&name, &members);
+        name
     }
 
     fn render(&mut self, value: &Type, name: &str) -> String {
@@ -191,10 +184,6 @@ impl<'s, 'd> Emitter<'s, 'd> {
             Type::Integer => "_builtins.int".into(),
             Type::Number => "_builtins.float".into(),
             Type::Boolean => "_builtins.bool".into(),
-            Type::File => {
-                self.files = true;
-                "_File".into()
-            }
             Type::Null => "None".into(),
             Type::Literal(Literal { kind, json }) => match kind {
                 LiteralKind::Null => "None".into(),
@@ -216,82 +205,28 @@ impl<'s, 'd> Emitter<'s, 'd> {
             Type::Union(items) => {
                 let rendered: Vec<String> =
                     items.iter().map(|item| self.render(item, name)).collect();
-                let quoted_member = items
-                    .iter()
-                    .any(|item| matches!(item, Type::Declared(id) if declarations[*id].cyclic));
-                if self.declaring && quoted_member {
-                    format!("_typing.Union[{}]", rendered.join(", "))
-                } else {
-                    rendered.join(" | ")
+                union(&rendered)
+            }
+            Type::Intersection(items) => match declarations.merged(items, !self.merging) {
+                None => "_builtins.object".into(),
+                Some(Merged { fields, .. }) if fields.is_empty() => map("_builtins.object"),
+                Some(Merged { fields, .. }) => {
+                    let merging = mem::replace(&mut self.merging, true);
+                    let rendered = self.inline(fields, name);
+                    self.merging = merging;
+                    rendered
                 }
-            }
-            Type::Intersection(items) => {
-                let inline = !self.merging;
-                self.merging = true;
-                let rendered = self.merge(items, name, inline);
-                if inline {
-                    self.merging = false;
-                }
-                rendered
-            }
-            Type::Object { fields, rest } if !typed_dict(value) => {
-                let rendered = match rest {
-                    Rest::Open { value, .. } if fields.is_empty() => {
-                        self.render(value, &format!("{name}Value"))
-                    }
-                    Rest::Open { .. } | Rest::Implicit | Rest::Closed => "_builtins.object".into(),
-                };
-                format!("_builtins.dict[_builtins.str, {rendered}]")
-            }
-            Type::Object { fields, .. } => {
-                let mut rendered = Vec::with_capacity(fields.len());
-                for field in fields {
-                    let mut member = self.render(
-                        &field.value,
-                        &format!("{name}{}", type_identifier(&field.name)),
-                    );
-                    if !field.required {
-                        member = format!("_typing.NotRequired[{member}]");
-                    }
-                    rendered.push(format!("{}: {member}", quoted(&field.name)));
-                }
-                let name = self.scope.names.unique(name);
-                self.shapes.push(format!(
-                    "{name} = _typing.TypedDict({}, {{{}}})",
-                    quote(&name),
-                    rendered.join(", ")
-                ));
-                name
-            }
+            },
+            Type::Object {
+                fields,
+                rest: Rest::Closed,
+            } => self.inline(fields, name),
+            Type::Object { .. } => match value.map_value() {
+                Some(item) => map(&self.render(item, &format!("{name}Value"))),
+                None => map("_builtins.object"),
+            },
             Type::Unknown => "_builtins.object".into(),
         }
-    }
-
-    fn merge(&mut self, items: &[Type], name: &str, inline: bool) -> String {
-        let declarations = self.scope.declarations;
-        let mut combined: BTreeMap<&str, &Field> = BTreeMap::new();
-        for item in items {
-            let item = match item {
-                Type::Declared(id) if inline || !declarations[*id].cyclic => {
-                    &declarations[*id].value
-                }
-                item => item,
-            };
-            let Type::Object { fields, .. } = item else {
-                return "_builtins.object".into();
-            };
-            for field in fields {
-                if combined
-                    .get(field.name.as_str())
-                    .is_some_and(|previous| *previous != field)
-                {
-                    return "_builtins.object".into();
-                }
-                combined.insert(&field.name, field);
-            }
-        }
-        let fields = combined.into_values().cloned().collect();
-        self.render(&Type::object(fields, Rest::Implicit), name)
     }
 
     fn input(&mut self, value: &Type, name: &str) -> (String, Vec<String>) {
@@ -302,283 +237,133 @@ impl<'s, 'd> Emitter<'s, 'd> {
         while let Some(value) = pending.pop() {
             match value {
                 Type::Declared(id) if !listed.insert(*id) => {}
-                Type::Declared(id) if !typed_dict(&declarations[*id].value) => {
+                Type::Declared(id) if !closed(&declarations[*id].value) => {
                     pending.push(&declarations[*id].value);
                 }
                 Type::Union(items) if !items.is_empty() => pending.extend(items.iter().rev()),
                 _ => {
-                    let input = self.render(value, name);
-                    arguments.push(if self.scope.names.taken(&input) {
-                        format!("_typing.Unpack[{input}]")
-                    } else if let Some(item) = input.strip_prefix("_builtins.dict[_builtins.str, ")
-                    {
-                        item.strip_suffix(']').unwrap_or(item).to_string()
-                    } else {
-                        "_builtins.object".to_string()
-                    });
+                    let (input, argument) = match value.map_value() {
+                        Some(item) => {
+                            let item = self.render(item, &format!("{name}Value"));
+                            (map(&item), item)
+                        }
+                        None => {
+                            let input = self.render(value, name);
+                            let argument = if self.scope.names.taken(&input) {
+                                format!("_typing.Unpack[{input}]")
+                            } else {
+                                "_builtins.object".into()
+                            };
+                            (input, argument)
+                        }
+                    };
                     inputs.push(input);
+                    arguments.push(argument);
                 }
             }
         }
-        (inputs.join(" | "), arguments)
-    }
-
-    fn tool(
-        &mut self,
-        clients: &mut Vec<String>,
-        prefix: &str,
-        signatures: Vec<String>,
-        method: &str,
-    ) -> String {
-        let protocol = self.scope.names.unique(&format!("{prefix}Tool"));
-        clients.push(block(
-            &format!("class {protocol}(_typing.Protocol):"),
-            &signatures,
-            "    ",
-        ));
-        format!("    {method}: {protocol}")
+        (union(&inputs), arguments)
     }
 }
 
-fn generate(
-    catalogs: &BTreeMap<String, Catalog>,
-    events: &BTreeMap<String, Catalog>,
-    own: Option<(&String, &Catalog)>,
-    scope: &mut Scope,
-) -> (String, Option<String>, Renamed) {
-    let mut emitter = Emitter::new(&mut *scope);
-    let mut renamed = Renamed::new();
-    let mut clients = Vec::new();
+fn closed(value: &Type) -> bool {
+    matches!(
+        value,
+        Type::Object {
+            rest: Rest::Closed,
+            ..
+        }
+    )
+}
+
+fn map(item: &str) -> String {
+    format!("_builtins.dict[_builtins.str, {item}]")
+}
+
+fn write_method(tool: &str, method: &str, arguments: &[String], structured: bool) -> String {
+    let name = quoted(tool);
+    let call = format!("await self._caller.call_tool({name}, {{**arguments}})");
+    let output = format!("Outputs.{method}");
+    let (returned, result) = if structured {
+        let cast = quoted(&output);
+        (
+            output.as_str(),
+            format!("_typing.cast({cast}, _structured({name}, {call}))"),
+        )
+    } else {
+        ("_CallToolResult", format!("_complete({name}, {call})"))
+    };
+    let signature = |argument: &str| {
+        format!("    async def {method}(self, /, **arguments: {argument}) -> {returned}:")
+    };
+    let (overloads, argument) = match arguments {
+        [argument] => (String::new(), argument.as_str()),
+        arguments => {
+            let overload =
+                |argument: &String| format!("    @_typing.overload\n{} ...\n", signature(argument));
+            (arguments.iter().map(overload).collect(), "_builtins.object")
+        }
+    };
+    format!(
+        "{overloads}{}\n        return {result}",
+        signature(argument)
+    )
+}
+
+pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
+    let class = server_identifier(name)?;
+    let mut reserved = [EXPORT_NAMES.as_slice(), &MODULE_NAMES].concat();
+    if KEYWORDS.contains(&class.as_str()) || reserved.contains(&class.as_str()) {
+        let reason = format!("gives the Python class name {class}, which the module cannot use");
+        return Err(unusable(name, &reason));
+    }
+    let methods = catalog.methods(method_name);
+    reserved.push(&class);
+    reserved.extend(methods.iter().map(String::as_str));
+    let mut emitter = Emitter {
+        scope: Scope::new(catalog, Allocator::reserving(&reserved)),
+        shapes: Vec::new(),
+        emitted: BTreeSet::new(),
+        declaring: false,
+        merging: false,
+    };
     let mut exports: [Vec<String>; 4] = Default::default();
-    let (mut fields, mut indices) = (Vec::new(), Vec::new());
-    for (binding, tools) in catalogs {
-        let binding_name = type_identifier(binding);
-        let app_name = emitter.scope.names.unique(&format!("{binding_name}App"));
-        let tools_name = emitter.scope.names.unique(&format!("{binding_name}Tools"));
-        let (mut methods_list, mut calls, mut starts) = (Vec::new(), Vec::new(), Vec::new());
-        let mut app_exports: [Vec<String>; 4] = Default::default();
-        emitter.scope.name_declarations(binding, tools);
-        let mut tool_methods = methods(tools);
-        for (name, tool) in tools {
-            let prefix = format!("{binding_name}{}", type_identifier(name));
-            emitter.declare(&tool.input);
-            emitter.declare(&tool.output);
-            let (input, arguments) = emitter.input(&tool.input.value, &format!("{prefix}Input"));
-            let output = emitter.render(&tool.output.value, &format!("{prefix}Output"));
-            let returned = if tool.structured {
-                output.as_str()
-            } else {
-                "_CompleteResult[_builtins.object]"
-            };
-            let mut signatures = Vec::new();
-            for argument in &arguments {
-                let call = format!(
-                    "(self, name: _typing.Literal[{}], options: _CallOptions | None = ..., /, **arguments: {argument}) -> _ToolResult[{output}]",
-                    quoted(name)
-                );
-                calls.push(format!("    async def call_tool{call}: ..."));
-                starts.push(format!(
-                    "    async def start_task{call} | _CreateTaskResult: ..."
-                ));
-                signatures.push(format!("    async def __call__(self, options: _CallOptions | None = ..., /, **arguments: {argument}) -> {returned}: ..."));
-            }
-            let Some(method) = tool_methods.get(name) else {
-                continue;
-            };
-            let mut lines = overloaded(signatures);
-            lines.extend(prepares(&arguments));
-            methods_list.push(emitter.tool(&mut clients, &prefix, lines, method));
-            for (i, (rendered, shape)) in [(&input, &tool.input), (&output, &tool.output)]
-                .into_iter()
-                .enumerate()
-            {
-                if i == 1 && !tool.structured {
-                    continue;
+    let mut body = vec![format!(
+        "class {class}:\n    def __init__(self, caller: Caller) -> None:\n        self._caller = caller"
+    )];
+    for ((name, tool), method) in catalog.tools.iter().zip(&methods) {
+        let prefix = type_identifier(name);
+        for shape in tool.shapes() {
+            emitter.declare(shape);
+        }
+        let (input, arguments) = emitter.input(&tool.input.value, &format!("{prefix}Input"));
+        let output = tool.output.as_ref();
+        let output = output.map(|shape| emitter.render(&shape.value, &format!("{prefix}Output")));
+        body.push(write_method(name, method, &arguments, output.is_some()));
+        let rendered = [input].into_iter().chain(output);
+        for (i, (shape, rendered)) in tool.shapes().zip(rendered).enumerate() {
+            exports[i].push(format!("    {method}: _typing.TypeAlias = {rendered}"));
+            let mut types = Vec::new();
+            for Field { name, value, .. } in &shape.named {
+                if identifier(name) {
+                    let label = format!("{prefix}{}{}", EXPORT_NAMES[i], type_identifier(name));
+                    let rendered = emitter.render(value, &label);
+                    types.push(format!("        {name}: _typing.TypeAlias = {rendered}"));
                 }
-                app_exports[i].push(format!("        {method}: _typing.TypeAlias = {rendered}"));
-                let mut types = Vec::new();
-                for (member, value) in &shape.named {
-                    if identifier(member) {
-                        let rendered = emitter.render(
-                            value,
-                            &format!("{prefix}{}{}", EXPORT_NAMES[i], type_identifier(member)),
-                        );
-                        types.push(format!(
-                            "            {member}: _typing.TypeAlias = {rendered}"
-                        ));
-                    }
-                }
-                app_exports[i + 2].push(block(
-                    &format!("        class {method}:"),
-                    &types,
-                    "            ",
-                ));
             }
+            exports[i + 2].push(block(&format!("    class {method}:"), &types, "        "));
         }
-        tool_methods.retain(|tool, method| tool != method);
-        if !tool_methods.is_empty() {
-            renamed.insert(binding.clone(), tool_methods);
-        }
-        let events_name = emitter.scope.names.unique(&format!("{binding_name}Events"));
-        let ext_name = emitter.scope.names.unique(&format!("{binding_name}Ext"));
-        let app_events = &events[binding];
-        emitter.scope.name_declarations(binding, app_events);
-        let mut subscriptions = Vec::new();
-        for (name, event) in app_events {
-            let prefix = format!("{binding_name}{}", type_identifier(name));
-            emitter.declare(&event.input);
-            emitter.declare(&event.output);
-            let (arguments, _) = emitter.input(&event.input.value, &format!("{prefix}Arguments"));
-            let data = emitter.render(&event.output.value, &format!("{prefix}Data"));
-            subscriptions.push(format!(
-                "    def subscribe(self, name: _typing.Literal[{}], arguments: {arguments}, /, *, cursor: _builtins.str | None = ..., max_age: _builtins.float | None = ..., delivery: _typing.Literal[\"poll\", \"push\"] | None = ..., on_gap: _typing.Callable[[], _builtins.object] | None = ...) -> _Subscription[{data}]: ...",
-                quoted(name)
-            ));
-        }
-        let mut event_methods = vec!["    async def list(self) -> _builtins.list[_builtins.dict[_builtins.str, _typing.Any]]: ...".to_string()];
-        event_methods.extend(overloaded(subscriptions));
-        clients.push(block(
-            &format!("class {tools_name}(_typing.Protocol):"),
-            &methods_list,
-            "    ",
-        ));
-        clients.push(block(
-            &format!("class {events_name}(_typing.Protocol):"),
-            &event_methods,
-            "    ",
-        ));
-        clients.push(block(
-            &format!("class {ext_name}(_typing.Protocol):"),
-            &[format!("    events: {events_name}")],
-            "    ",
-        ));
-        let mut app = vec![
-            format!("    tools: {tools_name}"),
-            format!("    ext: {ext_name}"),
-        ];
-        app.extend(overloaded(calls));
-        app.extend(overloaded(starts));
-        app.extend([
-            "    async def get_task(self, task_id: _builtins.str, *, timeout: _builtins.float | None = ...) -> _DetailedTask: ...".to_string(),
-            "    async def update_task(self, task_id: _builtins.str, input_responses: _InputResponses, *, timeout: _builtins.float | None = ...) -> None: ...".to_string(),
-            "    async def cancel_task(self, task_id: _builtins.str, *, timeout: _builtins.float | None = ...) -> None: ...".to_string(),
-        ]);
-        clients.push(block(
-            &format!("class {app_name}(_typing.Protocol):"),
-            &app,
-            "    ",
-        ));
-        if identifier(binding) {
-            fields.push(format!("    {binding}: {app_name}"));
-            for (export, lines) in exports.iter_mut().zip(app_exports) {
-                export.push(block(&format!("    class {binding}:"), &lines, "        "));
-            }
-        }
-        indices.push(format!(
-            "    def __getitem__(self, name: _typing.Literal[{}]) -> {app_name}: ...",
-            quoted(binding)
-        ));
     }
-    let Emitter { shapes, files, .. } = emitter;
-    let subscribes = events.values().any(|events| !events.is_empty());
-    let mut owner = Emitter::new(scope);
-    let mut owned = Vec::new();
-    let mut own_import = String::new();
-    if let Some((own, own_tools)) = own {
-        let own_name = type_identifier(own);
-        let app_name = owner.scope.names.unique(&format!("{own_name}App"));
-        let tools_name = owner.scope.names.unique(&format!("{own_name}Tools"));
-        owner.scope.name_declarations(own, own_tools);
-        let mut methods_list = Vec::new();
-        for (name, tool) in own_tools.iter().filter(|(name, _)| identifier(name)) {
-            let prefix = format!("{own_name}{}", type_identifier(name));
-            owner.declare(&tool.input);
-            let (_, arguments) = owner.input(&tool.input.value, &format!("{prefix}Input"));
-            methods_list.push(owner.tool(&mut owned, &prefix, prepares(&arguments), name));
-        }
-        owned.push(block(
-            &format!("class {tools_name}(_typing.Protocol):"),
-            &methods_list,
-            "    ",
-        ));
-        owned.push(block(
-            &format!("class {app_name}(_typing.Protocol):"),
-            &[format!("    tools: {tools_name}")],
-            "    ",
-        ));
-        own_import = format!("\n    from ._own import {app_name}");
-        if identifier(own) {
-            fields.push(format!("    {own}: {app_name}"));
-        }
-        indices.push(format!(
-            "    def __getitem__(self, name: _typing.Literal[{}]) -> {app_name}: ...",
-            quoted(own)
-        ));
-    }
-    let mut imports = "import builtins as _builtins\nimport typing as _typing".to_string();
-    if files {
-        imports.push_str("\n\nfrom holon.ext.files import File as _File");
-    }
-    if subscribes && !files {
-        imports.push('\n');
-    }
-    if subscribes {
-        imports.push_str("\nfrom holon.ext.events import Subscription as _Subscription");
-    }
-    imports.push_str("\n\nif _typing.TYPE_CHECKING:\n    from holon.client import CreateTaskResult as _CreateTaskResult\n    from holon.client import DetailedTask as _DetailedTask\n    from mcp.types import InputResponses as _InputResponses");
-    imports.push_str(&own_import);
-    let mut sections = vec![imports];
-    sections.extend(shapes);
+    let mut sections = vec![IMPORTS.to_string()];
+    sections.append(&mut emitter.shapes);
     for (name, lines) in EXPORT_NAMES.iter().zip(&exports) {
         sections.push(block(&format!("class {name}:"), lines, "    "));
     }
-    sections.extend(clients);
-    fields.extend(overloaded(indices));
-    sections.push(block("class _Clients(_typing.Protocol):", &fields, "    "));
-    let module = sections.join("\n\n") + "\n";
-    let own = own.map(|_| {
-        let mut imports = OWN_HEADER.to_string();
-        if owner.files {
-            imports.push_str("\nfrom holon.ext.files import File as _File");
-        }
-        let mut sections = vec![imports];
-        sections.extend(owner.shapes);
-        sections.extend(owned);
-        sections.join("\n\n") + "\n"
-    });
-    (module, own, renamed)
-}
-
-pub fn package(
-    catalogs: &BTreeMap<String, Catalog>,
-    events: &BTreeMap<String, Catalog>,
-    own: Option<(&String, &Catalog)>,
-    caller: &str,
-    contracts: &str,
-    declarations: &Declarations,
-) -> Vec<(&'static str, String)> {
-    let mut scope = Scope::new(
-        declarations,
-        Allocator::reserving(&["Inputs", "Outputs", "InputTypes", "OutputTypes", "ToolCall"]),
-    );
-    let (module, own_types, methods) = generate(catalogs, events, own, &mut scope);
-    let mut renamed = String::new();
-    write_members(&mut renamed, &methods, |out, methods| {
-        write_members(out, methods, |out, method| write_string(out, method))
-    });
-    let own_alias = own.map_or_else(|| "null".to_string(), |(alias, _)| quoted(alias));
-    let literal = quote_to_ascii(&format!("[{caller},{contracts},{renamed},{own_alias}]"));
-    let mut module = [
-        HEADER.to_string(),
-        module,
-        format!("_identity, _contracts, _methods, _own = _json.loads({literal})"),
-        CLIENTS.to_string(),
-        "apps = _clients()".to_string(),
-        "def create_apps(bindings: _typing.Mapping[str, _Binding]) -> _Clients:\n    return _clients(bindings)".to_string(),
-    ]
-    .join("\n\n");
-    module.push('\n');
-    let mut files = vec![("__init__.py", module)];
-    files.extend(own_types.map(|own| (OWN_TYPES, own)));
-    files
+    sections.push(format!(
+        "TOOLS: _builtins.list[_builtins.dict[_builtins.str, _typing.Any]] = _json.loads({})",
+        quoted(&encode_tools(tools))
+    ));
+    sections.push(CALLER.to_string());
+    sections.extend(body);
+    Ok(vec![("__init__.py", sections.join("\n\n") + "\n")])
 }

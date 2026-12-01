@@ -20,20 +20,8 @@ func decode[T any](t *testing.T, data []byte) T {
 }
 
 var functions = map[string]func(t *testing.T, argument []byte) (any, error){
-	"parse_metadata": func(_ *testing.T, argument []byte) (any, error) {
-		_, err := flong.ParseMetadata(argument)
-		return nil, err
-	},
 	"check_tools": func(t *testing.T, argument []byte) (any, error) {
-		return nil, flong.CheckTools(decode[[]flong.Tool](t, argument))
-	},
-	"same_contract": func(t *testing.T, argument []byte) (any, error) {
-		pair := decode[[2]*flong.Contract](t, argument)
-		return flong.SameContract(pair[0], pair[1])
-	},
-	"changes": func(t *testing.T, argument []byte) (any, error) {
-		documents := decode[struct{ Expected, Published *flong.Metadata }](t, argument)
-		return flong.Changes(documents.Expected, documents.Published)
+		return nil, flong.CheckTools(decode[[]json.RawMessage](t, argument))
 	},
 	"generate": func(t *testing.T, argument []byte) (any, error) {
 		generated, err := flong.Generate(decode[flong.GenerateRequest](t, argument))

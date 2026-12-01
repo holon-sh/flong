@@ -1,0 +1,12 @@
+{"generate": {
+  "target": "go",
+  "name": "orders",
+  "tools": [
+    {"name": "get_order",
+     "description": "Reads one order.",
+     "inputSchema": {"type": "object", "properties": {"orderId": {"type": "string"}, "status": {"enum": ["open", "closed"]}}, "required": ["orderId"]},
+     "outputSchema": {"type": "object", "properties": {"total": {"type": "number"}, "note": {"anyOf": [{"type": "string"}, {"type": "null"}]}}, "required": ["total"]},
+     "annotations": {"readOnlyHint": true}},
+    {"name": "orders.list-v2", "inputSchema": {"type": "object"}}
+  ]
+}}

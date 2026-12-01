@@ -13,12 +13,6 @@ pub enum Value {
 
 pub type Object = BTreeMap<String, Value>;
 
-impl PartialEq for Value {
-    fn eq(&self, other: &Value) -> bool {
-        encode(self) == encode(other)
-    }
-}
-
 impl Drop for Value {
     fn drop(&mut self) {
         let mut pending = match self {
@@ -96,10 +90,6 @@ impl<'a> Reader<'a> {
         }
     }
 
-    pub fn null(&mut self) -> bool {
-        self.literal(b"null")
-    }
-
     pub fn object(
         &mut self,
         mut member: impl FnMut(&mut Self, String) -> Result<(), Malformed>,
@@ -165,7 +155,7 @@ impl<'a> Reader<'a> {
                 Some(b'-' | b'0'..=b'9') => self.number()?,
                 _ if self.literal(b"true") => Value::Bool(true),
                 _ if self.literal(b"false") => Value::Bool(false),
-                _ if self.null() => Value::Null,
+                _ if self.literal(b"null") => Value::Null,
                 _ => return Err(self.malformed()),
             };
             loop {
@@ -191,53 +181,6 @@ impl<'a> Reader<'a> {
                         value = Value::Object(object);
                     }
                 }
-            }
-        }
-    }
-
-    pub fn at_object(&mut self) -> bool {
-        self.peek() == Some(b'{')
-    }
-
-    pub fn skip(&mut self) -> Result<(), Malformed> {
-        let mut depth = 0usize;
-        loop {
-            match self.peek() {
-                Some(b'{' | b'[') => {
-                    self.at += 1;
-                    depth += 1;
-                    continue;
-                }
-                Some(b'}' | b']') if depth > 0 => {
-                    self.at += 1;
-                    depth -= 1;
-                }
-                Some(b',' | b':') if depth > 0 => {
-                    self.at += 1;
-                    continue;
-                }
-                Some(b'"') => self.skip_string()?,
-                Some(b'-' | b'0'..=b'9') => drop(self.number()?),
-                _ if self.literal(b"true") || self.literal(b"false") || self.null() => {}
-                _ => return Err(self.malformed()),
-            }
-            if depth == 0 {
-                return Ok(());
-            }
-        }
-    }
-
-    fn skip_string(&mut self) -> Result<(), Malformed> {
-        self.at += 1;
-        loop {
-            match self.bytes.get(self.at) {
-                Some(b'"') => {
-                    self.at += 1;
-                    return Ok(());
-                }
-                Some(b'\\') => self.at += 2,
-                Some(_) => self.at += 1,
-                None => return Err(self.malformed()),
             }
         }
     }
@@ -368,7 +311,7 @@ fn decode_rune(bytes: &[u8]) -> Option<(char, usize)> {
     text.chars().next().map(|rune| (rune, width))
 }
 
-pub fn write_string(out: &mut String, text: &str) {
+fn write_string(out: &mut String, text: &str) {
     out.push('"');
     let mut start = 0;
     for (at, rune) in text.char_indices() {
@@ -380,7 +323,7 @@ pub fn write_string(out: &mut String, text: &str) {
             '\n' => "\\n",
             '\r' => "\\r",
             '\t' => "\\t",
-            '<' | '>' | '&' | '\u{2028}' | '\u{2029}' | '\0'..='\u{1f}' => "",
+            '<' | '>' | '&' | '\u{2028}' | '\u{2029}' | '\u{feff}' | '\0'..='\u{1f}' => "",
             _ => continue,
         };
         out.push_str(&text[start..at]);
@@ -401,45 +344,13 @@ pub fn quoted(text: &str) -> String {
     out
 }
 
-pub fn write_items<T>(
-    out: &mut String,
-    items: impl IntoIterator<Item = T>,
-    mut write: impl FnMut(&mut String, T),
-) {
-    out.push('[');
-    for (i, item) in items.into_iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        write(out, item);
-    }
-    out.push(']');
-}
-
-pub fn write_members<'k, T>(
-    out: &mut String,
-    members: impl IntoIterator<Item = (&'k String, T)>,
-    mut write: impl FnMut(&mut String, T),
-) {
-    out.push('{');
-    for (i, (key, member)) in members.into_iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        write_string(out, key);
-        out.push(':');
-        write(out, member);
-    }
-    out.push('}');
-}
-
 enum Pending<'a> {
     Value(&'a Value),
     Key(&'a str),
     Text(&'static str),
 }
 
-pub fn write_value(out: &mut String, value: &Value) {
+fn write_value(out: &mut String, value: &Value) {
     let mut pending = Vec::new();
     let mut next = Pending::Value(value);
     loop {
@@ -492,13 +403,7 @@ pub fn encode(value: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn read(text: &[u8]) -> Value {
-        let mut reader = Reader::new(text);
-        let value = reader.value().unwrap();
-        reader.end().unwrap();
-        value
-    }
+    use crate::answers::read;
 
     #[test]
     fn numbers_keep_their_text() {
@@ -527,13 +432,7 @@ mod tests {
             (b"\"\xed\xa0\x80\"", "\u{fffd}\u{fffd}\u{fffd}"),
             (b"\"\xef\xbf\xbd\"", "\u{fffd}"),
         ] {
-            assert_eq!(read(input), Value::String(want.to_string()), "{input:?}");
+            assert_eq!(encode(&read(input)), quoted(want), "{input:?}");
         }
-    }
-
-    #[test]
-    fn later_members_replace_earlier_ones() {
-        let value = read(br#"{"a":{"x":1},"b":2,"a":{"y":2}}"#);
-        assert_eq!(encode(&value), r#"{"a":{"y":2},"b":2}"#);
     }
 }

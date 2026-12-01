@@ -13,11 +13,11 @@ func TestCallsGetTheirOwnAnswers(t *testing.T) {
 		calls.Go(func() {
 			for round := range 8 {
 				name := fmt.Sprintf("caller_%d_%d", caller, round)
-				if CheckTools([]Tool{{Name: name, Input: json.RawMessage(`{"type":`)}}) == nil {
-					t.Errorf("%s: a tool whose schema cannot be encoded was checked", name)
+				if CheckTools([]json.RawMessage{json.RawMessage(`{"name":"` + name)}) == nil {
+					t.Errorf("%s: a tool that cannot be encoded was checked", name)
 				}
 				want := name + ": inputSchema must have type object"
-				if got := fmt.Sprint(CheckTools([]Tool{{Name: name, Input: json.RawMessage(`{"type":"string"}`)}})); got != want {
+				if got := fmt.Sprint(CheckTools([]json.RawMessage{json.RawMessage(`{"name":"` + name + `","inputSchema":{"type":"string"}}`)})); got != want {
 					t.Errorf("%s: %q, want %q", name, got, want)
 				}
 			}

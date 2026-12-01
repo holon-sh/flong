@@ -32,6 +32,7 @@ jobs:
         run: |
           npm ci --prefix tooling
           uv sync --locked --project tooling
+          go -C tooling mod download
       - run: cargo test --locked -- --include-ignored
       - name: flong.wasm is built from src
         run: |

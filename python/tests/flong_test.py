@@ -9,7 +9,7 @@ EXAMPLES = Path(__file__).parents[2] / "examples"
 @pytest.mark.parametrize(
     "request_name, outcome",
     [
-        ("generate.json", Answered((EXAMPLES / "generate.answer").read_text())),
+        ("generate-typescript.json", Answered((EXAMPLES / "generate-typescript.answer").read_text())),
         ("malformed.json", Refused((EXAMPLES / "malformed.refusal").read_text())),
     ],
 )

@@ -1,20 +1,157 @@
-use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::slice;
 
-use crate::contract::{Contract, Schema};
-use crate::json::{encode, quoted};
-use crate::names::{Allocator, type_identifier};
-use crate::quote::quote;
-use crate::schema::LiteralKind;
-use crate::share::{Catalog, Declarations, Field, Rest, Scope, Type};
+use crate::generate::Files;
+use crate::json::{Value, encode, quoted};
+use crate::names::{Allocator, Map, server_identifier, type_identifier, unusable};
+use crate::schema::{self, Kind as Schema, LiteralKind, Parsed};
+use crate::share::{
+    Catalog, Declaration, DeclarationId, Declarations, Field, Merged, Rest, Scope, Type,
+};
+use crate::tools::{Refusal, Tools};
 
 const RAW_MESSAGE: &str = "json.RawMessage";
 
-fn composite(value: &Type) -> bool {
-    matches!(value, Type::Array(_) | Type::Object { .. })
+const UNUSABLE_PACKAGES: [&str; 28] = [
+    "break",
+    "case",
+    "chan",
+    "const",
+    "continue",
+    "default",
+    "defer",
+    "documentation",
+    "else",
+    "fallthrough",
+    "for",
+    "func",
+    "go",
+    "goto",
+    "if",
+    "import",
+    "init",
+    "interface",
+    "main",
+    "map",
+    "package",
+    "range",
+    "return",
+    "select",
+    "struct",
+    "switch",
+    "type",
+    "var",
+];
+
+const OPTIONAL: &str = "
+type Optional[T any] struct {
+	Set   bool
+	Value *T
 }
 
-pub fn go_struct<'n>(mut names: impl ExactSizeIterator<Item = &'n str>, open: bool) -> bool {
+func (o Optional[T]) IsZero() bool {
+	return !o.Set
+}
+
+func (o Optional[T]) MarshalJSON() ([]byte, error) {
+	return json.Marshal(o.Value)
+}
+
+func (o *Optional[T]) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	return json.Unmarshal(data, &o.Value)
+}
+";
+
+const CLIENT: &str = r#"type Caller interface {
+	CallTool(context.Context, *mcp.CallToolParams) (*mcp.CallToolResult, error)
+}
+
+type Client struct {
+	Caller Caller
+}
+
+type Error struct {
+	Tool   string
+	Result *mcp.CallToolResult
+}
+
+func (e *Error) Error() string {
+	message := e.Tool + ": tool error"
+	if e.Result.NeedsInput() {
+		message = e.Tool + ": input required"
+	}
+	for _, content := range e.Result.Content {
+		if text, ok := content.(*mcp.TextContent); ok {
+			message += ": " + text.Text
+		}
+	}
+	return message
+}
+"#;
+
+const CALL: &str = "
+func call(ctx context.Context, caller Caller, name string, input any) (*mcp.CallToolResult, error) {
+	result, err := caller.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: input})
+	if err != nil {
+		return nil, err
+	}
+	if result.IsError || result.NeedsInput() {
+		return nil, &Error{Tool: name, Result: result}
+	}
+	return result, nil
+}
+";
+
+const STRUCTURED: &str = r#"
+func structured[Output any](ctx context.Context, caller Caller, name string, input any) (Output, error) {
+	var output Output
+	result, err := call(ctx, caller, name, input)
+	if err != nil {
+		return output, err
+	}
+	data, err := json.Marshal(result.StructuredContent)
+	if err != nil {
+		return output, err
+	}
+	if string(data) == "null" {
+		return output, fmt.Errorf("%s: no structured content", name)
+	}
+	return output, json.Unmarshal(data, &output)
+}
+"#;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Form {
+    Value,
+    Nilable,
+    Raw,
+}
+
+#[derive(Clone, Copy)]
+struct Kind {
+    form: Form,
+    nullable: bool,
+    cyclic: bool,
+}
+
+impl Kind {
+    fn pointer(&self) -> &'static str {
+        match self.form {
+            Form::Value => "*",
+            Form::Nilable | Form::Raw => "",
+        }
+    }
+}
+
+pub fn declares(value: &Parsed) -> bool {
+    matches!(value.kind(), Schema::Object { fields, rest } if go_struct(
+        fields.iter().map(|field| field.name.as_str()),
+        matches!(rest, schema::Rest::Open(_)),
+    ))
+}
+
+fn go_struct<'n>(mut names: impl ExactSizeIterator<Item = &'n str>, open: bool) -> bool {
     names.len() > 0
         && !open
         && names.all(|name| {
@@ -26,221 +163,280 @@ pub fn go_struct<'n>(mut names: impl ExactSizeIterator<Item = &'n str>, open: bo
         })
 }
 
-fn unwrap(mut value: &Type) -> &Type {
-    while let Type::Union(items) | Type::Intersection(items) = value
-        && let [only] = items.as_slice()
-    {
-        value = only;
-    }
-    value
+fn null(value: &Type) -> bool {
+    matches!(value, Type::Null)
+        || matches!(value, Type::Literal(literal) if literal.kind == LiteralKind::Null)
 }
 
-fn type_name<'s>(value: &Type, scope: &'s Scope) -> &'s str {
+fn fixed(value: &Type) -> Option<&'static str> {
     match value {
-        Type::Declared(id) => {
-            let declaration = &scope.declarations[*id];
-            if declaration.cyclic && !composite(&declaration.value) {
-                RAW_MESSAGE
-            } else {
-                scope.name(*id)
-            }
-        }
-        Type::String => "string",
-        Type::Integer | Type::Number => "json.Number",
-        Type::Boolean => "bool",
+        Type::String => Some("string"),
+        Type::Integer | Type::Number => Some("json.Number"),
+        Type::Boolean => Some("bool"),
         Type::Literal(literal) => match literal.kind {
-            LiteralKind::String => "string",
-            LiteralKind::Number => "json.Number",
-            LiteralKind::Bool(_) => "bool",
-            LiteralKind::Null | LiteralKind::Composite => RAW_MESSAGE,
+            LiteralKind::String => Some("string"),
+            LiteralKind::Number => Some("json.Number"),
+            LiteralKind::Bool(_) => Some("bool"),
+            LiteralKind::Null | LiteralKind::Composite => None,
         },
-        Type::Unknown
-        | Type::Never
-        | Type::Null
-        | Type::File
-        | Type::Array(_)
-        | Type::Tuple { .. }
-        | Type::Object { .. }
-        | Type::Union(_)
-        | Type::Intersection(_) => RAW_MESSAGE,
-    }
-}
-
-fn raw_json(value: &Type, scope: &Scope) -> bool {
-    let declarations = scope.declarations;
-    let mut value = value;
-    while let Type::Declared(id) = value
-        && !declarations[*id].cyclic
-    {
-        value = &declarations[*id].value;
-    }
-    let value = unwrap(value);
-    !composite(value) && type_name(value, scope) == RAW_MESSAGE
-}
-
-fn write_type(out: &mut String, value: &Type, scope: &Scope) {
-    let value = unwrap(value);
-    match value {
-        Type::Array(item) => {
-            out.push_str("[]");
-            write_type(out, item, scope);
-        }
-        Type::Object { fields, rest }
-            if go_struct(
-                fields.iter().map(|field| field.name.as_str()),
-                matches!(rest, Rest::Open { .. }),
-            ) =>
-        {
-            write_struct(out, fields, scope)
-        }
         Type::Object { fields, rest } => {
-            out.push_str("map[string]");
-            match rest {
-                Rest::Open { value, .. } if fields.is_empty() => write_type(out, value, scope),
-                Rest::Open { .. } | Rest::Implicit | Rest::Closed => out.push_str(RAW_MESSAGE),
-            }
+            let open = matches!(rest, Rest::Open { .. });
+            let typed = go_struct(fields.iter().map(|field| field.name.as_str()), open)
+                || value.map_value().is_some();
+            (!typed).then_some("map[string]json.RawMessage")
         }
-        Type::Unknown
-        | Type::Never
-        | Type::String
-        | Type::Integer
-        | Type::Number
-        | Type::Boolean
-        | Type::Null
-        | Type::Literal(_)
-        | Type::Tuple { .. }
-        | Type::Union(_)
-        | Type::Intersection(_)
-        | Type::Declared(_)
-        | Type::File => out.push_str(type_name(value, scope)),
+        _ => None,
     }
 }
 
-fn write_struct(out: &mut String, fields: &[Field], scope: &Scope) {
-    let mut names = Allocator::default();
-    out.push_str("struct {\n");
-    for field in fields {
-        let mut tag = field.name.clone();
-        if !field.required {
-            tag.push_str(",omitempty");
-        }
-        out.push('\t');
-        out.push_str(&names.unique(&type_identifier(&field.name)));
-        out.push(' ');
-        let pointer = !field.required
-            || matches!(field.value, Type::Declared(id) if scope.declarations[id].cyclic);
-        if pointer && !raw_json(&field.value, scope) {
-            out.push('*');
-        }
-        write_type(out, &field.value, scope);
-        out.push(' ');
-        out.push_str(&quoted(&format!("json:{}", quoted(&tag))));
-        out.push('\n');
-    }
-    out.push('}');
-}
-
-fn write_declaration(out: &mut String, name: &str, value: &Type, defined: bool, scope: &Scope) {
-    out.push_str("type ");
-    out.push_str(name);
-    out.push(' ');
-    if !defined {
-        out.push_str("= ");
-    }
-    write_type(out, value, scope);
-    out.push_str("\n\n");
-}
-
-fn schema_literal(schema: &Schema) -> String {
-    quote(&encode(schema.value()))
-}
-
-pub fn package(
-    catalogs: &BTreeMap<String, Catalog>,
-    contracts: &BTreeMap<String, Contract>,
-    declarations: &Declarations,
-) -> Vec<(&'static str, String)> {
-    let mut scope = Scope::new(declarations, Allocator::default());
-    let (mut types, mut source) = (String::new(), String::new());
-    for (binding, tools) in catalogs {
-        let client = scope.names.unique(&type_identifier(binding));
-        let mut method_names = Allocator::reserving(&["CallTool", "Prepare"]);
-        scope.name_declarations(binding, tools);
-        let mut methods = String::new();
-        let _ = write!(
-            source,
-            "\nvar {client} = _{client}{{_dependency: &holon.Dependency{{Name: {}, Tools: map[string]holon.ToolSchema{{",
-            quote(binding)
-        );
-        if !tools.is_empty() {
-            source.push('\n');
-        }
-        for (name, tool) in tools {
-            let schema = &contracts[binding].tools[name];
-            let method = method_names.unique(&type_identifier(name));
-            let symbols = [
-                scope.names.unique(&format!("{client}{method}Input")),
-                scope.names.unique(&format!("{client}{method}Output")),
-            ];
-            for (shape, symbol) in [&tool.input, &tool.output].into_iter().zip(&symbols) {
-                for &id in &shape.declared {
-                    let declaration = &declarations[id];
-                    write_declaration(
-                        &mut types,
-                        scope.name(id),
-                        &declaration.value,
-                        declaration.cyclic && composite(&declaration.value),
-                        &scope,
-                    );
-                }
-                write_declaration(&mut types, symbol, &shape.value, false, &scope);
-            }
-            let output = schema
-                .output
-                .as_ref()
-                .map_or_else(|| "\"\"".to_string(), schema_literal);
-            let _ = write!(
-                source,
-                "\t{}: {{\n\t\tInput:  {},\n\t\tOutput: {output},\n\t}},\n",
-                quote(name),
-                schema_literal(&schema.input)
-            );
-            let [input, output] = &symbols;
-            let _ = write!(
-                methods,
-                "\nfunc (client _{client}) {method}(ctx context.Context, input {input}) ({output}, error) {{\n\treturn holon.Call[{output}](ctx, client._dependency, {}, input)\n}}\n",
-                quote(name)
-            );
-            let _ = write!(
-                methods,
-                "\nfunc (_prepare{client}) {method}(input {input}) holon.ToolCall {{\n\treturn holon.ToolCall{{App: {}, Name: {}, Arguments: input}}\n}}\n",
-                quote(binding),
-                quote(name)
-            );
-        }
-        let _ = write!(
-            source,
-            "}}}}}}\n\ntype _{client} struct {{\n\t*_dependency\n\tPrepare _prepare{client}\n}}\n\ntype _prepare{client} struct{{}}\n{methods}"
-        );
-    }
-    let mut imports = Vec::new();
-    if catalogs.values().any(|tools| !tools.is_empty()) {
-        imports.push("\t\"context\"\n".to_string());
-    }
-    if !catalogs.is_empty() {
-        imports.push("\tholon \"github.com/holon-sh/sdk-go\"\n".to_string());
-        source = format!("\ntype _dependency = holon.Dependency\n{source}");
-    }
-    let header = if imports.is_empty() {
-        String::new()
-    } else {
-        format!("\nimport (\n{})\n", imports.join("\n"))
+fn alternative(value: &Type) -> (Option<&Type>, bool) {
+    let items = match value.unwrapped() {
+        Type::Union(items) => items,
+        value => return (Some(value), false),
     };
-    if types.contains("json.") {
-        types = format!("import \"encoding/json\"\n\n{types}");
+    let (mut chosen, mut nullable) = (None, false);
+    for item in items {
+        if null(item) {
+            nullable = true;
+        } else if *item != Type::Never {
+            let (Some(value), item_nullable) = alternative(item) else {
+                return (None, false);
+            };
+            let same = |chosen: &Type| {
+                chosen == value || fixed(chosen).is_some() && fixed(chosen) == fixed(value)
+            };
+            if !chosen.is_none_or(same) {
+                return (None, false);
+            }
+            chosen = Some(value);
+            nullable |= item_nullable;
+        }
     }
-    vec![
-        ("types.go", format!("package holon\n\n{types}")),
-        ("clients.go", format!("package holon\n{header}{source}")),
-    ]
+    (chosen, nullable)
+}
+
+fn struct_fields<'t>(
+    value: &'t Type,
+    declarations: &'t Declarations,
+    expand: bool,
+) -> Option<Vec<&'t Field>> {
+    let items = match value {
+        Type::Object { .. } => slice::from_ref(value),
+        Type::Intersection(items) => items,
+        _ => return None,
+    };
+    let Merged { fields, open } = declarations.merged(items, expand)?;
+    go_struct(fields.iter().map(|field| field.name.as_str()), open).then_some(fields)
+}
+
+struct Writer<'s> {
+    scope: &'s Scope<'s>,
+    declared: Map<DeclarationId, Kind>,
+    json: bool,
+    optional: bool,
+}
+
+impl Writer<'_> {
+    fn declared(&mut self, id: DeclarationId) -> Kind {
+        if let Some(kind) = self.declared.get(&id) {
+            return *kind;
+        }
+        let Declaration { value, cyclic, .. } = &self.scope.declarations[id];
+        let mut kind = self.kind(value, true);
+        kind.cyclic |= cyclic;
+        self.declared.insert(id, kind);
+        kind
+    }
+
+    fn kind(&mut self, value: &Type, expand: bool) -> Kind {
+        let (chosen, nullable) = alternative(value);
+        let form = match chosen {
+            Some(Type::Declared(id)) => {
+                let mut kind = self.declared(*id);
+                kind.nullable |= nullable;
+                return kind;
+            }
+            Some(value) if struct_fields(value, self.scope.declarations, expand).is_some() => {
+                Form::Value
+            }
+            Some(Type::Array(_) | Type::Object { .. }) => Form::Nilable,
+            Some(value) if fixed(value).is_some() => Form::Value,
+            Some(_) | None => Form::Raw,
+        };
+        Kind {
+            form,
+            nullable,
+            cyclic: false,
+        }
+    }
+
+    fn write_type(&mut self, value: &Type, expand: bool, indent: &str) -> String {
+        match alternative(value).0 {
+            Some(Type::Declared(id)) => self.scope.name(*id).into(),
+            Some(Type::Array(item)) => format!("[]{}", self.write_element(item, expand, indent)),
+            Some(value) if let Some(item) = value.map_value() => {
+                format!("map[string]{}", self.write_element(item, expand, indent))
+            }
+            Some(value)
+                if let Some(fields) = struct_fields(value, self.scope.declarations, expand) =>
+            {
+                let merged = matches!(value, Type::Intersection(_));
+                self.write_struct(&fields, expand && !merged, indent)
+            }
+            value => {
+                let text = value.and_then(fixed).unwrap_or(RAW_MESSAGE);
+                self.json |= text.contains("json.");
+                text.into()
+            }
+        }
+    }
+
+    fn write_element(&mut self, value: &Type, expand: bool, indent: &str) -> String {
+        let kind = self.kind(value, expand);
+        let pointer = if kind.nullable { kind.pointer() } else { "" };
+        format!("{pointer}{}", self.write_type(value, expand, indent))
+    }
+
+    fn write_struct(&mut self, fields: &[&Field], expand: bool, indent: &str) -> String {
+        let mut names = Allocator::default();
+        let mut rows = Vec::with_capacity(fields.len());
+        for field in fields {
+            let kind = self.kind(&field.value, expand);
+            let text = self.write_type(&field.value, expand, &format!("{indent}\t"));
+            let (text, omitted) = match (kind.form, field.required, kind.nullable) {
+                (Form::Raw, _, _) => (text, "omitempty"),
+                (_, false, true) => {
+                    self.optional = true;
+                    (format!("Optional[{text}]"), "omitzero")
+                }
+                (_, false, false) => (format!("*{text}"), "omitempty"),
+                (_, true, true) => (format!("{}{text}", kind.pointer()), ""),
+                (_, true, false) if kind.cyclic => (format!("*{text}"), ""),
+                (_, true, false) => (text, ""),
+            };
+            let tag = if field.required {
+                field.name.clone()
+            } else {
+                format!("{},{omitted}", field.name)
+            };
+            rows.push([
+                names.unique(&type_identifier(&field.name)),
+                text,
+                quoted(&format!("json:{}", quoted(&tag))),
+            ]);
+        }
+        let mut out = String::from("struct {\n");
+        for section in rows.split_inclusive(|[_, text, _]| text.contains('\n')) {
+            let aligned = |column: usize| {
+                let rows = section
+                    .iter()
+                    .filter(|row| column == 0 || !row[1].contains('\n'));
+                rows.map(|row| row[column].len()).max().unwrap_or(0)
+            };
+            let (names, types) = (aligned(0), aligned(1));
+            for [name, text, tag] in section {
+                let types = if text.contains('\n') { 0 } else { types };
+                let _ = writeln!(out, "{indent}\t{name:names$} {text:types$} {tag}");
+            }
+        }
+        out + indent + "}"
+    }
+
+    fn write_types(&mut self, catalog: &Catalog, symbols: &[[String; 3]]) -> String {
+        let mut types = String::new();
+        for (tool, [_, input, output]) in catalog.tools.values().zip(symbols) {
+            for (shape, symbol) in tool.shapes().zip([input, output]) {
+                for &id in &shape.declared {
+                    let Declaration { value, cyclic, .. } = &catalog.declarations[id];
+                    let recursive = *cyclic && self.declared(id).form != Form::Raw;
+                    let assign = if recursive { "" } else { "= " };
+                    let text = self.write_type(value, true, "");
+                    let _ = write!(types, "\ntype {} {assign}{text}\n", self.scope.name(id));
+                }
+                let text = self.write_type(&shape.value, true, "");
+                let _ = write!(types, "\ntype {symbol} = {text}\n");
+            }
+        }
+        let optional = if self.optional { OPTIONAL } else { "" };
+        let import = if self.json || self.optional {
+            "\nimport \"encoding/json\"\n"
+        } else {
+            ""
+        };
+        format!("{import}{optional}{types}")
+    }
+}
+
+fn write_client(tools: &Tools, symbols: &[[String; 3]]) -> String {
+    let structured = tools.values().any(|tool| tool.output.is_some());
+    let mut imports = vec!["\"context\""];
+    if !tools.is_empty() {
+        imports.push("\"encoding/json\"");
+    }
+    if structured {
+        imports.push("\"fmt\"");
+    }
+    let mut client = format!(
+        "\nimport (\n\t{}\n\n\t\"github.com/modelcontextprotocol/go-sdk/mcp\"\n)\n\n{CLIENT}",
+        imports.join("\n\t")
+    );
+    if !tools.is_empty() {
+        client.push_str(CALL);
+    }
+    if structured {
+        client.push_str(STRUCTURED);
+    }
+    let mut listed = String::new();
+    for ((name, tool), [method, input, output]) in tools.iter().zip(symbols) {
+        let (returned, call) = match tool.output {
+            Some(_) => (output.as_str(), format!("structured[{output}]")),
+            None => ("*mcp.CallToolResult", "call".to_string()),
+        };
+        let name = quoted(name);
+        let _ = write!(
+            client,
+            "\nfunc (c Client) {method}(ctx context.Context, input {input}) ({returned}, error) {{\n\treturn {call}(ctx, c.Caller, {name}, input)\n}}\n"
+        );
+        let schema = |schema: &Value| format!("json.RawMessage({})", quoted(&encode(schema)));
+        let input = schema(&tool.input);
+        let _ = write!(listed, "\t{{Name: {name}, InputSchema: {input}");
+        if let Some(output) = &tool.output {
+            let _ = write!(listed, ", OutputSchema: {}", schema(output));
+        }
+        listed.push_str("},\n");
+    }
+    if !listed.is_empty() {
+        listed.insert(0, '\n');
+    }
+    format!("{client}\nvar Tools = []*mcp.Tool{{{listed}}}\n")
+}
+
+pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
+    let package = server_identifier(name)?.to_ascii_lowercase();
+    if UNUSABLE_PACKAGES.contains(&package.as_str()) {
+        let reason = format!("gives the Go package name {package}, which nothing can import");
+        return Err(unusable(name, &reason));
+    }
+    let mut scope = Scope::new(catalog, Allocator::default());
+    let symbols: Vec<[String; 3]> = catalog
+        .methods(type_identifier)
+        .into_iter()
+        .map(|method| {
+            let input = scope.names.unique(&format!("{method}Input"));
+            let output = scope.names.unique(&format!("{method}Output"));
+            [method, input, output]
+        })
+        .collect();
+    let mut writer = Writer {
+        scope: &scope,
+        declared: Map::default(),
+        json: false,
+        optional: false,
+    };
+    let client = write_client(tools, &symbols);
+    let types = writer.write_types(catalog, &symbols);
+    Ok(vec![
+        ("client.go", format!("package {package}\n{client}")),
+        ("types.go", format!("package {package}\n{types}")),
+    ])
 }
