@@ -39,6 +39,11 @@ jobs:
           enable-cache: false
       - run: npm ci
       - run: npm test
+      - name: The wheel's host answers the examples
+        run: |
+          uv build --wheel
+          uv run --locked --project tooling --with dist/*.whl mypy --strict python typ_test.py
+          uv run --locked --project tooling --with dist/*.whl pytest typ_test.py
       - name: Install the SDKs and checkers
         run: |
           npm ci --prefix tooling

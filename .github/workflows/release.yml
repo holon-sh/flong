@@ -39,3 +39,20 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           npm view "@holon-sh/typ@$version" version > /dev/null 2>&1 || { npm version "$version" --no-git-tag-version && npm publish --tag latest; }
+  pypi:
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - name: Publish the tag's version unless it is published
+        run: |
+          uv version --frozen "${GITHUB_REF_NAME#v}"
+          uv build --wheel
+          uv publish --trusted-publishing always --check-url https://pypi.org/simple/

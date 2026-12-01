@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "typp"
+version = "0.0.0"
+description = "typ.wasm and a Python host that sends it one request"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = ["wasmtime>=51,<52"]
+
+[project.urls]
+Repository = "https://github.com/holon-sh/typ"
+
+[tool.hatch.build.targets.wheel]
+packages = ["python/typp"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"typ.wasm" = "typp/typ.wasm"
