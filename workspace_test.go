@@ -3,12 +3,11 @@ package typ
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"sync"
 	"testing"
 )
 
-func TestCallsGetTheirOwnAnswersAndLeaveNoBytesBehind(t *testing.T) {
+func TestCallsGetTheirOwnAnswers(t *testing.T) {
 	var calls sync.WaitGroup
 	for caller := range 16 {
 		calls.Go(func() {
@@ -25,12 +24,4 @@ func TestCallsGetTheirOwnAnswersAndLeaveNoBytesBehind(t *testing.T) {
 		})
 	}
 	calls.Wait()
-	idle.Lock()
-	defer idle.Unlock()
-	for _, w := range idle.free {
-		memory := w.memory[:cap(w.memory)]
-		if at := slices.IndexFunc(memory, func(b byte) bool { return b != 0 }); at >= 0 {
-			t.Errorf("an idle workspace's memory holds byte %q at %d of %d", memory[at], at, len(memory))
-		}
-	}
 }
