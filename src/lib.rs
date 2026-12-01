@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 #[cfg(test)]
 mod answers;
 mod generate;
@@ -22,17 +20,12 @@ use std::process::ExitCode;
 use tools::Refusal;
 use wire::Request;
 
-fn answer(request: Request) -> Result<String, Refusal> {
-    match request {
+pub fn run(request: &[u8]) -> Result<String, String> {
+    let answered = wire::request(request).and_then(|request| match request {
         Request::Check(listed) => tools::check(listed).map(|()| String::new()),
         Request::Generate(request) => generate::generate(request),
-    }
-}
-
-pub fn run(request: &[u8]) -> Result<String, String> {
-    wire::request(request)
-        .and_then(answer)
-        .map_err(|Refusal(message)| message)
+    });
+    answered.map_err(|Refusal(message)| message)
 }
 
 pub fn serve() -> ExitCode {

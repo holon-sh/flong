@@ -7,6 +7,9 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
+LAUNCHER = ROOT / "packaging/launcher"
+MANIFEST = json.loads((LAUNCHER / "package.json").read_text())
+REPOSITORY = MANIFEST["repository"]["url"].removeprefix("git+").removesuffix(".git")
 
 PLATFORMS = {
     "aarch64-apple-darwin": ("darwin", "arm64", "macosx_11_0_arm64"),
@@ -23,17 +26,15 @@ def npm_package(root: Path, manifest: dict[str, object]) -> None:
 
 
 def launcher(version: str, out: Path) -> None:
-    source = ROOT / "packaging/launcher"
     platforms = [f"@holon-sh/flong-{system}-{cpu}" for system, cpu, _ in PLATFORMS.values()]
-    manifest = json.loads((source / "package.json").read_text())
-    npm_package(out / "flong", manifest | {"version": version, "optionalDependencies": dict.fromkeys(platforms, version)})
-    shutil.copy(source / "flong.js", out / "flong")
+    npm_package(out / "flong", MANIFEST | {"version": version, "optionalDependencies": dict.fromkeys(platforms, version)})
+    shutil.copy(LAUNCHER / "flong.js", out / "flong")
 
 
 def platform_package(binary: Path, version: str, system: str, cpu: str, out: Path) -> None:
     name = f"flong-{system}-{cpu}"
-    repository = json.loads((ROOT / "packaging/launcher/package.json").read_text())["repository"]
-    npm_package(out / name, {"name": f"@holon-sh/{name}", "version": version, "license": "MIT", "repository": repository, "os": [system], "cpu": [cpu]})
+    shared = {key: MANIFEST[key] for key in ("description", "repository", "license")}
+    npm_package(out / name, shared | {"name": f"@holon-sh/{name}", "version": version, "os": [system], "cpu": [cpu]})
     shutil.copy(binary, out / name / "flong")
     (out / name / "flong").chmod(0o755)
 
@@ -45,7 +46,7 @@ def wheel(binary: Path, version: str, tag: str, out: Path) -> None:
     files = {
         f"flong-{version}.data/scripts/flong": binary.read_bytes(),
         f"{info}/licenses/LICENSE": (ROOT / "LICENSE").read_bytes(),
-        f"{info}/METADATA": f"Metadata-Version: 2.4\nName: flong\nVersion: {version}\nSummary: Typed clients for MCP servers\nLicense-Expression: MIT\nLicense-File: LICENSE\nProject-URL: Repository, https://github.com/holon-sh/flong\n".encode(),
+        f"{info}/METADATA": f"Metadata-Version: 2.4\nName: flong\nVersion: {version}\nSummary: {MANIFEST['description']}\nLicense-Expression: {MANIFEST['license']}\nLicense-File: LICENSE\nProject-URL: Repository, {REPOSITORY}\n".encode(),
         f"{info}/WHEEL": f"Wheel-Version: 1.0\nGenerator: flong\nRoot-Is-Purelib: false\n{tags}".encode(),
     }
     record = "".join(
@@ -62,7 +63,7 @@ def wheel(binary: Path, version: str, tag: str, out: Path) -> None:
 
 version, binaries, out = sys.argv[1].removeprefix("v"), Path(sys.argv[2]), Path(sys.argv[3])
 launcher(version, out)
-for binary in binaries.glob("flong-*"):
-    system, cpu, tag = PLATFORMS[binary.name.removeprefix("flong-")]
+for target, (system, cpu, tag) in PLATFORMS.items():
+    binary = binaries / f"flong-{target}"
     platform_package(binary, version, system, cpu, out)
     wheel(binary, version, tag, out)

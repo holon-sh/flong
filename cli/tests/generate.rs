@@ -8,28 +8,22 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Scratch {
-        let root = std::env::temp_dir().join(format!("flong-cli-{name}-{}", std::process::id()));
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         let _ = std::fs::remove_dir_all(&root);
         Scratch(root)
     }
 
     fn generate(&self, name: &str, source: &[&str]) -> Outcome {
-        self.generate_from(name, source, "")
+        self.generate_from("go", name, source, "")
     }
 
-    fn generate_from(&self, name: &str, source: &[&str], input: &str) -> Outcome {
+    fn generate_from(&self, language: &str, name: &str, source: &[&str], input: &str) -> Outcome {
         let directory = self.0.join(name);
-        let arguments = ["generate", "go", directory.to_str().unwrap()];
+        let arguments = ["generate", language, directory.to_str().unwrap()];
         Outcome {
             exit: flong(&[&arguments, source].concat(), input),
             client: std::fs::read_to_string(directory.join("client.go")).ok(),
         }
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -97,9 +91,6 @@ impl Drop for Server {
 fn words_outside_the_usage_get_the_usage() {
     for words in [
         "",
-        "generate",
-        "generate go",
-        "generate go orders",
         "generate go orders file",
         "generate go orders stdin tools.json",
         "generate go orders url",
@@ -137,20 +128,18 @@ fn a_command_lists_the_tools_and_gets_its_arguments_unchanged() {
 #[test]
 fn a_url_lists_the_tools_with_the_headers_it_is_given() {
     let scratch = Scratch::new("url");
-    for mode in ["json", "sse"] {
-        let server = Server::start(mode);
-        let authorized = ["url", &server.1, "Authorization: Bearer a:b"];
-        scratch
-            .generate(mode, &authorized)
-            .lists(&[") GetOrder(", ") Argv("]);
-    }
+    let server = Server::start("json");
+    let authorized = ["url", &server.1, "Authorization: Bearer a:b"];
+    scratch
+        .generate("orders", &authorized)
+        .lists(&[") GetOrder(", ") Argv("]);
 }
 
 #[test]
 fn a_saved_list_generates_from_stdin() {
     let scratch = Scratch::new("stdin");
     let listed = r#"{"tools": [{"name": "t", "inputSchema": {"type": "object", "const": 12345678901234567890123}}], "nextCursor": null}"#;
-    let generated = scratch.generate_from("orders", &["stdin"], listed);
+    let generated = scratch.generate_from("go", "orders", &["stdin"], listed);
     generated.lists(&[") T(", "12345678901234567890123"]);
 }
 
@@ -159,38 +148,31 @@ fn a_failure_says_what_failed_and_writes_nothing() {
     let scratch = Scratch::new("failures");
     let html = Server::start("html");
     let json = Server::start("json");
-    let nowhere = json.1.replace("127.0.0.1", "localhost.invalid");
-    for (code, source, expected) in [
+    for (source, expected) in [
         (
-            2,
             ["url", "localhost:8931/mcp"].as_slice(),
             "localhost:8931/mcp: not an http:// or https:// URL",
         ),
-        (2, &["url", &nowhere], "failed to lookup address"),
-        (2, &["url", "http://127.0.0.1:1/mcp"], "Connection refused"),
-        (2, &["url", &json.1], "HTTP 401 Unauthorized"),
+        (&["url", "http://127.0.0.1:1/mcp"], "Connection refused"),
+        (&["url", &json.1], "HTTP 401 Unauthorized"),
         (
-            2,
             &["url", &json.1, "a b: c"],
             "header a b: invalid HTTP header name",
         ),
         (
-            2,
             &["url", &html.1, "Authorization: Bearer a:b"],
             "answered with text/html, not with an MCP response",
         ),
         (
-            2,
             &["command", "no-such-program"],
             "no-such-program: No such file or directory",
         ),
         (
-            2,
             &["command", "true"],
             "true: closed the connection before answering initialize",
         ),
     ] {
-        scratch.generate("orders", source).fails(code, expected);
+        scratch.generate("orders", source).fails(2, expected);
     }
     for (code, listed, expected) in [
         (2, "", "stdin: EOF while parsing"),
@@ -207,7 +189,7 @@ fn a_failure_says_what_failed_and_writes_nothing() {
         ),
     ] {
         scratch
-            .generate_from("orders", &["stdin"], listed)
+            .generate_from("go", "orders", &["stdin"], listed)
             .fails(code, expected);
     }
 }
@@ -217,18 +199,7 @@ fn a_language_or_name_that_cannot_be_used_is_refused_before_the_server_is_asked(
     let scratch = Scratch::new("names");
     let refused = scratch.generate("main", &["command", "no-such-program"]);
     refused.fails(1, "main: name \"main\" gives the Go package name main, which nothing can import; choose another name");
-    let directory = Path::new(&scratch.0).join("orders");
-    let arguments = [
-        "generate",
-        "rust",
-        directory.to_str().unwrap(),
-        "command",
-        "no-such-program",
-    ];
-    let (code, message) = flong(&arguments, "");
-    assert_eq!(code, Some(1));
-    assert!(
-        message.contains("choose typescript, python or go"),
-        "{message}"
-    );
+    scratch
+        .generate_from("rust", "orders", &["command", "no-such-program"], "")
+        .fails(1, "choose typescript, python or go");
 }

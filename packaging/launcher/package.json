@@ -6,7 +6,6 @@
     "url": "git+https://github.com/holon-sh/flong.git"
   },
   "license": "MIT",
-  "type": "module",
   "bin": "flong.js",
   "engines": {
     "node": ">=22"

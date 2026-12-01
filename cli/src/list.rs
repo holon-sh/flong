@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::error::Error;
 
-use http::{HeaderName, HeaderValue, Uri};
+use reqwest::Url;
+use reqwest::header::{HeaderName, HeaderValue};
 use rmcp::service::{ClientInitializeError, RunningService};
 use rmcp::transport::streamable_http_client::{
     StreamableHttpClientTransportConfig, StreamableHttpError,
@@ -10,11 +11,7 @@ use rmcp::transport::{StreamableHttpClientTransport, TokioChildProcess};
 use rmcp::{RoleClient, ServiceExt};
 
 pub fn from_url(url: &str, headers: Vec<(&str, &str)>) -> Result<String, String> {
-    let uri = Uri::try_from(url);
-    if !matches!(
-        uri.as_ref().map(Uri::scheme_str),
-        Ok(Some("http" | "https"))
-    ) {
+    if !Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https")) {
         return Err(format!("{url}: not an http:// or https:// URL"));
     }
     let mut sent = HashMap::new();

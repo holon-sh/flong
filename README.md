@@ -21,7 +21,7 @@ flong generate <language> <directory> stdin
 flong run
 ```
 
-`<language>` is `typescript`, `python` or `go`. The last part of `<directory>` is the server's name in the generated code. `stdin` is a saved `tools/list` result. `flong run` reads one request on stdin and writes its answer on stdout.
+The last part of `<directory>` is the server's name in the generated code. `stdin` is a saved `tools/list` result. `flong run` reads one request on stdin and writes its answer on stdout.
 
 | Exit code | |
 |---|---|

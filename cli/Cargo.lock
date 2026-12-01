@@ -166,10 +166,8 @@ name = "flong-cli"
 version = "0.0.0"
 dependencies = [
  "flong",
- "http",
  "reqwest",
  "rmcp",
- "rustls",
  "rustls-graviola",
  "serde_json",
  "tokio",

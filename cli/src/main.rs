@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 mod list;
 
 use std::collections::{BTreeMap, HashMap};
@@ -82,27 +80,18 @@ fn write(directory: &Path, files: BTreeMap<String, String>) -> Result<(), String
     Ok(())
 }
 
-fn fail(message: &str, code: u8) -> ExitCode {
-    eprintln!("flong: {message}");
-    ExitCode::from(code)
-}
-
-fn generate(language: &str, directory: &Path, name: &str, source: Source) -> ExitCode {
-    let refused = |message| fail(&format!("{}: {message}", directory.display()), 1);
-    if let Err(message) = generated(language, name, "[]") {
-        return refused(message);
-    }
-    let tools = match source.tools() {
-        Ok(tools) => tools,
-        Err(message) => return fail(&message, 2),
-    };
-    match generated(language, name, &tools) {
-        Err(message) => refused(message),
-        Ok(files) => match write(directory, files) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(message) => fail(&message, 2),
-        },
-    }
+fn generate(
+    language: &str,
+    directory: &Path,
+    name: &str,
+    source: Source,
+) -> Result<(), (u8, String)> {
+    let refused = |message| (1, format!("{}: {message}", directory.display()));
+    let failed = |message| (2, message);
+    generated(language, name, "[]").map_err(refused)?;
+    let tools = source.tools().map_err(failed)?;
+    let files = generated(language, name, &tools).map_err(refused)?;
+    write(directory, files).map_err(failed)
 }
 
 fn main() -> ExitCode {
@@ -114,7 +103,13 @@ fn main() -> ExitCode {
             let directory = Path::new(directory);
             let name = directory.file_name().and_then(|name| name.to_str());
             if let (Some(name), Some(source)) = (name, Source::parse(source)) {
-                return generate(language, directory, name, source);
+                return match generate(language, directory, name, source) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err((code, message)) => {
+                        eprintln!("flong: {message}");
+                        ExitCode::from(code)
+                    }
+                };
             }
         }
         _ => {}

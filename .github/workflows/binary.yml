@@ -8,6 +8,16 @@ on:
 permissions:
   contents: read
 jobs:
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - name: flong.wasm is built from src
+        run: |
+          scripts/build
+          git diff --exit-code go/flong.wasm
   build:
     strategy:
       matrix:
@@ -23,9 +33,7 @@ jobs:
       - run: rustup toolchain install && rustup target add ${{ matrix.target }}
       - run: cargo test --locked --release --target ${{ matrix.target }}
         working-directory: cli
-      - run: cargo build --locked --release --target ${{ matrix.target }}
-        working-directory: cli
-      - name: The binary answers every example and generates every language
+      - name: The binary answers every example and writes a client
         run: |
           mkdir binaries
           cp cli/target/${{ matrix.target }}/release/flong binaries/flong-${{ matrix.target }}
@@ -55,7 +63,7 @@ jobs:
       - name: Build the npm packages and the wheels
         run: |
           python3 packaging/package.py ${{ inputs.tag }} binaries packages
-          for package in packages/*/; do npm pack "./$package" --pack-destination packages; done
+          npm pack ./packages/*/ --pack-destination packages
       - name: npx and uvx run the packaged binary
         run: |
           packaging/check npx --yes --package ./packages/holon-sh-flong-[0-9]*.tgz --package ./packages/holon-sh-flong-linux-x64-*.tgz flong

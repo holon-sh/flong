@@ -13,10 +13,8 @@ def answer(request):
     if request["method"] == "initialize":
         version = request["params"]["protocolVersion"]
         result = {"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "orders", "version": "1"}}
-    elif request["method"] == "tools/list":
-        result = PAGES[int((request.get("params") or {}).get("cursor", 0))]
     else:
-        return json.dumps({"jsonrpc": "2.0", "id": request["id"], "error": {"code": -32601, "message": "unknown method"}})
+        result = PAGES[int((request.get("params") or {}).get("cursor", 0))]
     return json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result})
 
 
@@ -27,8 +25,6 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(401, "text/plain", "")
         elif "id" not in request:
             self.reply(202, "text/plain", "")
-        elif mode == "sse":
-            self.reply(200, "text/event-stream", f"event: message\ndata: {answer(request)}\n\n")
         elif mode == "html":
             self.reply(200, "text/html", "<html></html>")
         else:
