@@ -155,7 +155,10 @@ fn interfaces<'c>(
                     value: value.clone(),
                     required: true,
                 });
-                let definitions = Type::object(named.collect(), Rest::Closed);
+                let definitions = Type::Object {
+                    fields: named.collect(),
+                    rest: Rest::Closed,
+                };
                 for (i, value) in [&shape.value, &definitions].into_iter().enumerate() {
                     let export = &mut exports[index + 2 * i];
                     let _ = write!(export, "    {}: ", quoted(name));

@@ -4,6 +4,7 @@ use crate::quote::{quote, quote_to_ascii};
 use crate::schema::{Literal, LiteralKind};
 use crate::share::{Catalog, DeclarationId, Declarations, Field, Rest, Scope, Shape, Type};
 use std::collections::{BTreeMap, BTreeSet};
+use std::ptr;
 
 pub const OWN_TYPES: &str = "_own.py";
 
@@ -129,6 +130,7 @@ struct Emitter<'s, 'd> {
     scope: &'s mut Scope<'d>,
     shapes: Vec<String>,
     emitted: BTreeSet<DeclarationId>,
+    merged: Map<*const Field, String>,
     declaring: bool,
     merging: bool,
     files: bool,
@@ -140,6 +142,7 @@ impl<'s, 'd> Emitter<'s, 'd> {
             scope,
             shapes: Vec::new(),
             emitted: BTreeSet::new(),
+            merged: Map::default(),
             declaring: false,
             merging: false,
             files: false,
@@ -226,6 +229,11 @@ impl<'s, 'd> Emitter<'s, 'd> {
                 }
             }
             Type::Intersection(items) => {
+                if let [only @ Type::Declared(id)] = items.as_slice()
+                    && typed_dict(&declarations[*id].value)
+                {
+                    return self.render(only, name);
+                }
                 let inline = !self.merging;
                 self.merging = true;
                 let rendered = self.merge(items, name, inline);
@@ -244,38 +252,46 @@ impl<'s, 'd> Emitter<'s, 'd> {
                 format!("_builtins.dict[_builtins.str, {rendered}]")
             }
             Type::Object { fields, .. } => {
-                let mut rendered = Vec::with_capacity(fields.len());
-                for field in fields {
-                    let mut member = self.render(
-                        &field.value,
-                        &format!("{name}{}", type_identifier(&field.name)),
-                    );
-                    if !field.required {
-                        member = format!("_typing.NotRequired[{member}]");
-                    }
-                    rendered.push(format!("{}: {member}", quoted(&field.name)));
-                }
-                let name = self.scope.names.unique(name);
-                self.shapes.push(format!(
-                    "{name} = _typing.TypedDict({}, {{{}}})",
-                    quote(&name),
-                    rendered.join(", ")
-                ));
-                name
+                let members: Vec<String> = fields
+                    .iter()
+                    .map(|field| self.member(field, name))
+                    .collect();
+                self.dictionary(&members, name)
             }
             Type::Unknown => "_builtins.object".into(),
         }
     }
 
+    fn member(&mut self, field: &Field, name: &str) -> String {
+        let mut member = self.render(
+            &field.value,
+            &format!("{name}{}", type_identifier(&field.name)),
+        );
+        if !field.required {
+            member = format!("_typing.NotRequired[{member}]");
+        }
+        format!("{}: {member}", quoted(&field.name))
+    }
+
+    fn dictionary(&mut self, members: &[String], name: &str) -> String {
+        let name = self.scope.names.unique(name);
+        self.shapes.push(format!(
+            "{name} = _typing.TypedDict({}, {{{}}})",
+            quote(&name),
+            members.join(", ")
+        ));
+        name
+    }
+
     fn merge(&mut self, items: &[Type], name: &str, inline: bool) -> String {
         let declarations = self.scope.declarations;
-        let mut combined: BTreeMap<&str, &Field> = BTreeMap::new();
+        let mut combined: BTreeMap<&str, (&Field, bool)> = BTreeMap::new();
         for item in items {
-            let item = match item {
+            let (item, declared) = match item {
                 Type::Declared(id) if inline || !declarations[*id].cyclic => {
-                    &declarations[*id].value
+                    (&declarations[*id].value, true)
                 }
-                item => item,
+                item => (item, false),
             };
             let Type::Object { fields, .. } = item else {
                 return "_builtins.object".into();
@@ -283,15 +299,29 @@ impl<'s, 'd> Emitter<'s, 'd> {
             for field in fields {
                 if combined
                     .get(field.name.as_str())
-                    .is_some_and(|previous| *previous != field)
+                    .is_some_and(|(previous, _)| *previous != field)
                 {
                     return "_builtins.object".into();
                 }
-                combined.insert(&field.name, field);
+                combined.insert(&field.name, (field, declared));
             }
         }
-        let fields = combined.into_values().cloned().collect();
-        self.render(&Type::object(fields, Rest::Implicit), name)
+        if combined.is_empty() {
+            return "_builtins.dict[_builtins.str, _builtins.object]".into();
+        }
+        let mut members = Vec::with_capacity(combined.len());
+        for (field, declared) in combined.into_values() {
+            if let Some(member) = self.merged.get(&ptr::from_ref(field)) {
+                members.push(member.clone());
+                continue;
+            }
+            let member = self.member(field, name);
+            if declared {
+                self.merged.insert(field, member.clone());
+            }
+            members.push(member);
+        }
+        self.dictionary(&members, name)
     }
 
     fn input(&mut self, value: &Type, name: &str) -> (String, Vec<String>) {

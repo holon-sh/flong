@@ -47,16 +47,6 @@ pub struct Field {
     pub required: bool,
 }
 
-impl Type {
-    pub fn object(fields: Vec<Field>, rest: Rest) -> Type {
-        let rest = match rest {
-            Rest::Implicit if !fields.is_empty() => Rest::Closed,
-            rest => rest,
-        };
-        Type::Object { fields, rest }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DeclarationId(usize);
 
