@@ -520,9 +520,12 @@ fn generate(
         let tools_name = owner.scope.names.unique(&format!("{own_name}Tools"));
         owner.scope.name_declarations(own, own_tools);
         let mut methods_list = Vec::new();
-        for (name, tool) in own_tools.iter().filter(|(name, _)| identifier(name)) {
-            let prefix = format!("{own_name}{}", type_identifier(name));
+        for (name, tool) in own_tools {
             owner.declare(&tool.input);
+            if !identifier(name) {
+                continue;
+            }
+            let prefix = format!("{own_name}{}", type_identifier(name));
             let (_, arguments) = owner.input(&tool.input.value, &format!("{prefix}Input"));
             methods_list.push(owner.tool(&mut owned, &prefix, prepares(&arguments), name));
         }

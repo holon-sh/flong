@@ -278,6 +278,17 @@ fn python_writes_the_fields_of_a_merged_definition_once_for_every_merge() {
 }
 
 #[test]
+fn python_declares_a_recursive_type_first_used_by_an_own_tool_it_does_not_list() {
+    let schema = r##"{"type": "object", "properties": {"n": {"$ref": "#/$defs/Node"}}, "$defs": {"Node": {"type": "object", "properties": {"next": {"$ref": "#/$defs/Node"}}}}}"##;
+    let files = files(&generate(&format!(
+        r#", "target": "python", "own": "self", "own_tools": {{"tools": [{{"name": "a-first", "inputSchema": {schema}}}, {{"name": "second", "inputSchema": {schema}}}]}}"#
+    )));
+    let own = &files["_own.py"];
+    assert!(own.contains(r#"SelfInputNode = _typing.TypedDict("SelfInputNode""#));
+    assert!(!own.contains("a-first"));
+}
+
+#[test]
 fn tool_names_follow_the_mcp_rule() {
     for (name, valid) in [
         (String::new(), false),
