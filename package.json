@@ -1,0 +1,27 @@
+{
+  "name": "@holon-sh/typ",
+  "description": "typ.wasm and a Node.js host that sends it one request",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/holon-sh/typ.git"
+  },
+  "license": "MIT",
+  "type": "module",
+  "exports": "./typ.js",
+  "files": [
+    "typ.js",
+    "typ.d.ts",
+    "typ.wasm"
+  ],
+  "scripts": {
+    "prepack": "tsc",
+    "test": "tsc && node --test typ.test.ts"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "typescript": "7.0.2"
+  }
+}

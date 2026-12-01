@@ -37,6 +37,8 @@ jobs:
         with:
           python-version: '3.12'
           enable-cache: false
+      - run: npm ci
+      - run: npm test
       - name: Install the SDKs and checkers
         run: |
           npm ci --prefix tooling

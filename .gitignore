@@ -1,3 +1,6 @@
 target/
 tooling/node_modules/
 tooling/.venv/
+/node_modules/
+/*.js
+/*.d.ts

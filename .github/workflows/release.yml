@@ -1,7 +1,7 @@
 name: Release
 on:
   push:
-    tags: ['v*']
+    tags: ['v*-dev.*']
 permissions:
   contents: write
 jobs:
@@ -22,3 +22,20 @@ jobs:
           sha256sum typ.wasm > typ.wasm.sha256
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --notes ""
           gh release upload "$GITHUB_REF_NAME" typ.wasm typ.wasm.sha256 --clobber
+  npm:
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Publish the tag's version unless it is published
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          npm view "@holon-sh/typ@$version" version > /dev/null 2>&1 || { npm version "$version" --no-git-tag-version && npm publish --tag latest; }
