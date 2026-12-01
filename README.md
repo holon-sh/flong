@@ -12,10 +12,10 @@ npm install @holon-sh/typ
 import { readFileSync } from "node:fs";
 import { run } from "@holon-sh/typ";
 
-const files = JSON.parse(run(readFileSync("examples/generate.json", "utf8")));
+const outcome = run(readFileSync("examples/generate.json", "utf8"));
 ```
 
-`run` takes a request and returns the answer as text; a refusal throws an `Error` with typ's message.
+`run` takes a request and returns `{ kind: "answered", answer }` or `{ kind: "refused", reason }`.
 
 `typ.wasm` also runs under any WASI preview 1 runtime: one JSON request on stdin, one answer on stdout. [FORMAT.md](FORMAT.md) describes the requests and answers, and [examples/](examples) holds a request for each function.
 
@@ -36,7 +36,7 @@ Tests:
 ```bash
 go test ./...
 cargo test
-node --test typ.test.js
+npm ci && npm test
 ```
 
 The tests that run Node, Python and the type checkers against generated clients need `tooling/` installed and the `toolchains` tag:

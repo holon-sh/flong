@@ -13,7 +13,15 @@
     "typ.d.ts",
     "typ.wasm"
   ],
+  "scripts": {
+    "prepack": "tsc",
+    "test": "tsc && node --test typ.test.ts"
+  },
   "publishConfig": {
     "access": "public"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "typescript": "7.0.2"
   }
 }
