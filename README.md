@@ -1,16 +1,17 @@
 # flong
 
+<img src=".github/flong.svg" width="100" alt="The letter f cut out of a block, beside a solid letter l">
+
 `flong` generates type-safe clients for [MCP servers](https://modelcontextprotocol.io/docs/learn/server-concepts), in Python, TypeScript and Go. A generated client calls its server through the language's official MCP SDK.
 
 ## Install
 
 ```sh
-npx @holon-sh/flong                  # npm
-uvx flong                            # PyPI
-go get github.com/holon-sh/flong/go  # Go library
+npx @holon-sh/flong  # npm
+uvx flong            # PyPI
 ```
 
-Each [release](https://github.com/holon-sh/flong/releases) has the binary for macOS and Linux, on arm64 and x64.
+Each [release](https://github.com/holon-sh/flong/releases) has the binary and the C library for macOS and Linux, on arm64 and x64.
 
 ## Example
 
@@ -224,12 +225,20 @@ flong run
 flong run < examples/generate-go.json
 ```
 
-```go
-import flong "github.com/holon-sh/flong/go"
+## Library
 
-files, err := flong.Generate(flong.GenerateRequest{
-	Target: flong.TargetGo,
-	Name:   "orders",
-	Tools:  []json.RawMessage{[]byte(`{"name": "get_order", "inputSchema": {"type": "object"}}`)},
-})
+A request is the same JSON in every language. Rust calls `flong::run`. A language that calls C links `libflong-<target>.a` and includes `flong.h`. On Linux it links with glibc, which may be static.
+
+```c
+#include "flong.h"
+
+flong_outcome outcome = flong_run(request, strlen(request));
+if (outcome.status == FLONG_ANSWERED) fwrite(outcome.text, 1, outcome.length, stdout);
+flong_free(outcome);
 ```
+
+| Status | `text` |
+|---|---|
+| `FLONG_ANSWERED` | the answer |
+| `FLONG_REFUSED` | the rule that the language, the name or a tool breaks |
+| `FLONG_FAILED` | why flong could not answer, such as a panic |
