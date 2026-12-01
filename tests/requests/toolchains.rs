@@ -3,16 +3,15 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::answers::{files, generate, named, read};
-use crate::json::Value;
+use crate::{TARGETS, files, generate, named, strings};
 
-const ORDERS: &str = include_str!("../testdata/orders.json");
+const ORDERS: &str = include_str!("../../testdata/orders.json");
 
 const LISTS: [(&str, &str); 6] = [
     ("orders", ORDERS),
-    ("mysql", include_str!("../testdata/nested-types.json")),
-    ("schemas", include_str!("../testdata/kitchen-sink.json")),
-    ("shapes", include_str!("../testdata/shapes.json")),
+    ("mysql", include_str!("../../testdata/nested-types.json")),
+    ("schemas", include_str!("../../testdata/kitchen-sink.json")),
+    ("shapes", include_str!("../../testdata/shapes.json")),
     ("empty", "[]"),
     (
         "strings",
@@ -48,8 +47,8 @@ impl Scratch {
 
     fn go(name: &str) -> Scratch {
         let app = Scratch::new(name);
-        app.write("go.mod", include_str!("../tooling/go.mod"));
-        app.write("go.sum", include_str!("../tooling/go.sum"));
+        app.write("go.mod", include_str!("../../tooling/go.mod"));
+        app.write("go.sum", include_str!("../../tooling/go.sum"));
         app
     }
 
@@ -510,19 +509,6 @@ func main() {
     app.run("go", &["run", "optional.go"]);
 }
 
-fn strings(value: &Value) -> BTreeSet<String> {
-    let Value::Array(items) = value else {
-        panic!("not an array: {value:?}");
-    };
-    items
-        .iter()
-        .map(|item| match item {
-            Value::String(text) => text.clone(),
-            _ => panic!("not a string: {item:?}"),
-        })
-        .collect()
-}
-
 fn calls(target: &str, tools: &str) -> BTreeSet<String> {
     let python = installed(".venv/bin/python").to_str().unwrap().to_string();
     let (file, program, command): (_, _, &[&str]) = match target {
@@ -605,7 +591,8 @@ func main() {
     let app = Scratch::go(&format!("calls-{target}-{}", tools.len()));
     app.write_client(target, "tools", tools);
     app.write(file, program);
-    strings(&read(app.run(command[0], &command[1..]).as_bytes()))
+    let calls = strings(&app.run(command[0], &command[1..]));
+    calls.into_iter().collect()
 }
 
 #[test]
@@ -618,7 +605,7 @@ fn every_language_reads_back_each_tool_name() {
         .map(|chunk| chunk.iter().collect())
         .collect::<BTreeSet<String>>();
     let tools = named(names.iter().map(String::as_str));
-    for target in ["typescript", "python", "go"] {
+    for target in TARGETS {
         let called = calls(target, &tools);
         let called = called.iter().map(|call| call.split_once(' ').unwrap().1);
         let names: BTreeSet<&str> = names.iter().map(String::as_str).collect();

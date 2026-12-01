@@ -1,5 +1,3 @@
-#[cfg(test)]
-mod answers;
 mod generate;
 mod golang;
 mod json;
@@ -8,8 +6,6 @@ mod python;
 mod schema;
 mod sha256;
 mod share;
-#[cfg(test)]
-mod toolchains;
 mod tools;
 mod typescript;
 mod wire;

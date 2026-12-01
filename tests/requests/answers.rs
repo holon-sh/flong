@@ -1,49 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::json::{Reader, Value, quoted};
-
-const TARGETS: [&str; 3] = ["typescript", "python", "go"];
-
-fn run(request: &str) -> Result<String, String> {
-    crate::run(request.into())
-}
-
-pub fn read(text: &[u8]) -> Value {
-    let mut reader = Reader::new(text);
-    let value = reader.value().unwrap();
-    reader.end().unwrap();
-    value
-}
-
-pub fn files(request: &str) -> BTreeMap<String, String> {
-    let answer = run(request).unwrap_or_else(|refusal| panic!("refused: {refusal}"));
-    let Value::Object(files) = &mut read(answer.as_bytes()) else {
-        panic!("generate answered {answer}");
-    };
-    std::mem::take(files)
-        .into_iter()
-        .map(|(name, mut text)| match &mut text {
-            Value::String(text) => (name, std::mem::take(text)),
-            _ => panic!("{name} is not text"),
-        })
-        .collect()
-}
-
-pub fn generate(target: &str, name: &str, tools: &str) -> String {
-    let name = quoted(name);
-    format!(r#"{{"generate": {{"target": "{target}", "name": {name}, "tools": {tools}}}}}"#)
-}
+use crate::{TARGETS, files, generate, named, quoted, run};
 
 fn check(tools: &str) -> String {
     format!(r#"{{"check": {tools}}}"#)
-}
-
-pub fn named<'n>(names: impl IntoIterator<Item = &'n str>) -> String {
-    let tools = names.into_iter().map(|name| {
-        let name = quoted(name);
-        format!(r#"{{"name": {name}, "inputSchema": {{"type": "object"}}}}"#)
-    });
-    format!("[{}]", tools.collect::<Vec<_>>().join(","))
 }
 
 fn property(schema: &str) -> String {
