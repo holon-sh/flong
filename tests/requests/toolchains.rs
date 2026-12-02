@@ -110,30 +110,39 @@ fn generated_typescript_type_checks_against_the_official_client() {
 import { client, tools, ToolError, type Caller, type Client, type Inputs, type Outputs, type Result, type Tool } from "./orders/index.mjs";
 import { client as mysql } from "./mysql/index.mjs";
 import { client as empty } from "./empty/index.mjs";
+import { client as schemas } from "./schemas/index.mjs";
 declare const official: Official;
 const caller: Caller = official;
 const orders = client(official);
 export const minimal: Inputs["get_order"] = { orderId: "1" };
 // @ts-expect-error
 export const missing: Inputs["get_order"] = { count: 1 };
-export const total: Promise<number> = orders("get_order", { orderId: "1" }).then(order => order.total);
-export const unstructured: Promise<Awaited<ReturnType<Official["callTool"]>>> = orders("then", {});
-export const loose: Promise<Result> = client(caller)("then", {});
+export const total: Promise<number> = orders.get_order({ orderId: "1" }).then(order => order.total);
+export const unstructured: Promise<Awaited<ReturnType<Official["callTool"]>>> = orders.then({});
+export const bare: Promise<Awaited<ReturnType<Official["callTool"]>>> = orders.then();
+export const loose: Promise<Result> = client(caller).then({});
+export const quoted = [schemas(official)["runtime.run"]({ code: "1" }), schemas(official)["123"](), schemas(official).class()];
 export const output: Outputs["get_order"] = { total: 1 };
 export const listed: readonly Tool[] = tools;
 export const typed: Client = client(caller);
 export const failure = (error: unknown): Result | undefined => error instanceof ToolError ? error.result : undefined;
 export const others = [mysql(official), empty(official)];
 // @ts-expect-error
-orders("get_orders", { orderId: "1" });
+orders.get_orders({ orderId: "1" });
 // @ts-expect-error
-orders("get_order", {});
+orders.get_order({});
 // @ts-expect-error
-orders("get_order", { orderId: "1" }).then(order => order.subtotal);
+orders.get_order();
+// @ts-expect-error
+orders.get_order({ orderId: "1" }).then(order => order.subtotal);
+// @ts-expect-error
+schemas(official)["runtime.run"]();
+// @ts-expect-error
+schemas(official).runtime_run({ code: "1" });
 // @ts-expect-error
 client({ callTool: async (name: string) => ({ name }) });
 // @ts-expect-error
-empty(official)("any", {});
+empty(official).any({});
 "#,
     );
     app.write(
@@ -393,13 +402,14 @@ const results = {
   failed: { isError: true, content: [{ type: "text", text: "no such order" }] },
   missing: { content: [{ type: "text", text: "two" }] },
 };
-const call = await (async () => client({ callTool: async params => (sent.push(params), results[params.arguments.orderId ?? "missing"]) }))();
-assert.deepEqual(await call("get_order", { orderId: "ok" }), { total: 2 });
+const orders = client({ callTool: async params => (sent.push(params), results[params.arguments.orderId ?? "missing"]) });
+assert.deepEqual(await orders.get_order({ orderId: "ok" }), { total: 2 });
 assert.deepEqual(sent, [{ name: "get_order", arguments: { orderId: "ok" } }]);
 for (const orderId of ["failed", "missing"])
-  await assert.rejects(call("get_order", { orderId }), error => error instanceof ToolError && error.tool === "get_order" && error.result === results[orderId]);
-await assert.rejects(call("get_order", { orderId: "failed" }), /no such order/);
-assert.equal(await call("then", {}), results.missing);
+  await assert.rejects(orders.get_order({ orderId }), error => error instanceof ToolError && error.tool === "get_order" && error.result === results[orderId]);
+await assert.rejects(orders.get_order({ orderId: "failed" }), /no such order/);
+assert.equal(await orders.then(), results.missing);
+assert.deepEqual(sent.at(-1), { name: "then", arguments: {} });
 assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["get_order", ["inputSchema", "name", "outputSchema"]], ["then", ["inputSchema", "name"]]]);
 "#,
     );
@@ -547,12 +557,22 @@ func main() {
     app.run("go", &["run", "optional.go"]);
 }
 
-fn calls(target: &str, tools: &str) -> BTreeSet<String> {
+fn calls(target: &str, tools: &str) -> BTreeSet<(String, String)> {
     let python = installed(".venv/bin/python").to_str().unwrap().to_string();
     let (file, program, command): (_, _, &[&str]) = match target {
         "typescript" => (
             "main.mjs",
-            "import { tools } from \"./tools/index.mjs\";\nconsole.log(JSON.stringify(tools.map(tool => `tools ${tool.name}`)));\n",
+            r#"import { client } from "./tools/index.mjs";
+
+const called = [];
+const methods = client({ callTool: async ({ name }) => (called.push(name), {}) });
+const calls = [];
+for (const [method, call] of Object.entries(methods)) {
+  await call();
+  calls.push(method, called.at(-1));
+}
+console.log(JSON.stringify(calls));
+"#,
             &["node", "main.mjs"],
         ),
         "python" => (
@@ -576,7 +596,7 @@ for name, method in vars(tools.Tools).items():
         except LookupError:
             pass
 assert sorted(called) == sorted(tool["name"] for tool in tools.TOOLS)
-print(json.dumps([f"{method} {name}" for method, name in zip(methods, called, strict=True)]))
+print(json.dumps([text for pair in zip(methods, called, strict=True) for text in pair]))
 "#,
             &[&python, "main.py"],
         ),
@@ -607,7 +627,7 @@ func main() {
 	for i := range client.NumMethod() {
 		method := client.Method(i)
 		method.Call([]reflect.Value{reflect.ValueOf(context.Background()), reflect.Zero(method.Type().In(1))})
-		calls = append(calls, client.Type().Method(i).Name+" "+r.called[i])
+		calls = append(calls, client.Type().Method(i).Name, r.called[i])
 	}
 	listed := map[string]bool{}
 	for _, tool := range tools.Tools {
@@ -630,7 +650,10 @@ func main() {
     app.write_client(target, "tools", tools);
     app.write(file, program);
     let calls = strings(&app.run(command[0], &command[1..]));
-    calls.into_iter().collect()
+    let pairs = calls
+        .chunks(2)
+        .map(|pair| (pair[0].clone(), pair[1].clone()));
+    pairs.collect()
 }
 
 #[test]
@@ -645,7 +668,7 @@ fn every_language_reads_back_each_tool_name() {
     let tools = named(names.iter().map(String::as_str));
     for target in TARGETS {
         let called = calls(target, &tools);
-        let called = called.iter().map(|call| call.split_once(' ').unwrap().1);
+        let called = called.iter().map(|(_, name)| name.as_str());
         let names: BTreeSet<&str> = names.iter().map(String::as_str).collect();
         assert!(
             called.collect::<BTreeSet<_>>() == names,
@@ -668,6 +691,7 @@ fn each_tool_gets_one_method() {
         "ÅInput",
     ];
     for (target, methods) in [
+        ("typescript", tools),
         (
             "python",
             [
@@ -698,7 +722,7 @@ fn each_tool_gets_one_method() {
         let expected = methods
             .iter()
             .zip(tools)
-            .map(|(method, tool)| format!("{method} {tool}"));
+            .map(|(method, tool)| (method.to_string(), tool.to_string()));
         assert_eq!(calls(target, &named(tools)), expected.collect(), "{target}");
     }
 }
