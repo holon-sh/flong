@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 192" width="720" height="192" role="img" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+  <title>Time to generate a client for a 100-tool MCP server</title>
+  <desc>flong 12 ms, mcporter 205 ms, TanStack AI 266 ms, mcp-client-gen 1,688 ms, mcpygen 2,414 ms.</desc>
+  <text x="148" y="31" text-anchor="end" fill="#1F2328" font-weight="600">flong</text>
+  <path d="M160 16.0 h1.12 a1.12 1.12 0 0 1 1.12 1.12 v17.76 a1.12 1.12 0 0 1 -1.12 1.12 h-1.12 z" fill="#E8472B"/>
+  <text x="170.2" y="31" fill="#1F2328" font-weight="600">12 ms</text>
+  <text x="148" y="67" text-anchor="end" fill="#1F2328">mcporter</text>
+  <path d="M160 52.0 h33.32 a4.00 4.00 0 0 1 4.00 4.00 v12.00 a4.00 4.00 0 0 1 -4.00 4.00 h-33.32 z" fill="#8C959F"/>
+  <text x="205.3" y="67" fill="#59636E">205 ms</text>
+  <text x="148" y="103" text-anchor="end" fill="#1F2328">TanStack AI</text>
+  <path d="M160 88.0 h44.55 a4.00 4.00 0 0 1 4.00 4.00 v12.00 a4.00 4.00 0 0 1 -4.00 4.00 h-44.55 z" fill="#8C959F"/>
+  <text x="216.5" y="103" fill="#59636E">266 ms</text>
+  <text x="148" y="139" text-anchor="end" fill="#1F2328">mcp-client-gen</text>
+  <path d="M160 124.0 h303.64 a4.00 4.00 0 0 1 4.00 4.00 v12.00 a4.00 4.00 0 0 1 -4.00 4.00 h-303.64 z" fill="#8C959F"/>
+  <text x="475.6" y="139" fill="#59636E">1,688 ms</text>
+  <text x="148" y="175" text-anchor="end" fill="#1F2328">mcpygen</text>
+  <path d="M160 160.0 h436.00 a4.00 4.00 0 0 1 4.00 4.00 v12.00 a4.00 4.00 0 0 1 -4.00 4.00 h-436.00 z" fill="#8C959F"/>
+  <text x="608.0" y="175" fill="#59636E">2,414 ms</text>
+  <path d="M159.5 8 v180" stroke="#D1D9E0"/>
+</svg>

@@ -4,6 +4,17 @@
 
 `flong` generates type-safe clients for [MCP servers](https://modelcontextprotocol.io/docs/learn/server-concepts), in Python, TypeScript and Go. A generated client calls its server through the language's official MCP SDK.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/benchmark-dark.svg">
+    <img src=".github/benchmark-light.svg" width="720" alt="Bar chart of the time each tool takes to generate a client: flong 12 ms, mcporter 205 ms, TanStack AI 266 ms, mcp-client-gen 1,688 ms, mcpygen 2,414 ms.">
+  </picture>
+</p>
+
+<p align="center">
+  <i>Generating a client for a 100-tool MCP server on localhost.</i>
+</p>
+
 ## Install
 
 ```sh
