@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ptr;
@@ -160,7 +161,7 @@ fn key_of(kind: &Kind) -> Key {
         let key = member.node.key.borrow();
         recursive |= key.recursive;
         append_string(encoding, member.definition.as_bytes());
-        append_key(encoding, &key, |reference| {
+        append_key(encoding, &key, &mut |reference| {
             *numbers.entry(reference).or_insert_with(|| {
                 unkeyed.push(reference);
                 unkeyed.len() - 1
@@ -194,7 +195,7 @@ fn key_of(kind: &Kind) -> Key {
     }
 }
 
-fn append_key(encoding: &mut Vec<u8>, key: &Key, mut number: impl FnMut(usize) -> usize) {
+fn append_key(encoding: &mut Vec<u8>, key: &Key, number: &mut dyn FnMut(usize) -> usize) {
     append_string(encoding, digest(key));
     append_uvarint(encoding, key.unkeyed.len() as u64);
     for &reference in &key.unkeyed {
@@ -309,7 +310,7 @@ pub fn parse_shape(root: &Value, cyclic: &mut Vec<Cyclic>) -> Result<ParsedShape
         .references
         .iter()
         .filter_map(|reference| match reference.cached {
-            Cached::Declared(recursive) => Some((reference.pointer.as_str(), recursive)),
+            Cached::Declared(recursive) => Some((&*reference.pointer, recursive)),
             Cached::Empty | Cached::Inline { .. } => None,
         })
         .collect();
@@ -325,11 +326,17 @@ pub fn parse_shape(root: &Value, cyclic: &mut Vec<Cyclic>) -> Result<ParsedShape
     })
 }
 
-fn escape_pointer_token(token: &str) -> String {
-    token.replace('~', "~0").replace('/', "~1")
+fn escape_pointer_token(token: &str) -> Cow<'_, str> {
+    if !token.bytes().any(|byte| matches!(byte, b'~' | b'/')) {
+        return token.into();
+    }
+    token.replace('~', "~0").replace('/', "~1").into()
 }
 
-fn decode_fragment(fragment: &str) -> Option<String> {
+fn decode_fragment(fragment: &str) -> Option<Cow<'_, str>> {
+    if !fragment.as_bytes().contains(&b'%') {
+        return Some(fragment.into());
+    }
     let mut pieces = fragment.split('%');
     let mut decoded = pieces.next()?.as_bytes().to_vec();
     for piece in pieces {
@@ -344,16 +351,20 @@ fn decode_fragment(fragment: &str) -> Option<String> {
         decoded.push(byte);
         decoded.extend_from_slice(rest);
     }
-    String::from_utf8(decoded).ok()
+    String::from_utf8(decoded).ok().map(Cow::Owned)
 }
 
-fn unescape_pointer_token(token: &str) -> String {
-    token.replace("~1", "/").replace("~0", "~")
+fn unescape_pointer_token(token: &str) -> Cow<'_, str> {
+    if !token.as_bytes().contains(&b'~') {
+        return token.into();
+    }
+    token.replace("~1", "/").replace("~0", "~").into()
 }
 
 fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)> {
     let path = decode_fragment(fragment)?;
-    let (mut target, mut pointer) = (root, String::from("#"));
+    let (mut target, mut pointer) = (root, String::with_capacity(path.len() + 1));
+    pointer.push('#');
     if path.is_empty() {
         return Some((target, pointer));
     }
@@ -361,7 +372,7 @@ fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)> {
         let token = unescape_pointer_token(token);
         let step = match target {
             Value::Object(object) => {
-                target = object.get(&token)?;
+                target = object.get(&*token)?;
                 escape_pointer_token(&token)
             }
             Value::Array(items) => {
@@ -370,7 +381,7 @@ fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)> {
                 }
                 let index = usize::try_from(token.parse::<i64>().ok()?).ok()?;
                 target = items.get(index)?;
-                index.to_string()
+                index.to_string().into()
             }
             _ => return None,
         };
@@ -461,7 +472,7 @@ enum Waiting {
 struct Reference<'a> {
     target: &'a Value,
     definition: String,
-    pointer: String,
+    pointer: Box<str>,
     state: State,
     stack_index: usize,
     cached: Cached,
@@ -492,7 +503,7 @@ impl<'a> Parser<'a, '_> {
             self.references.push(Reference {
                 target,
                 definition: definition.to_string(),
-                pointer,
+                pointer: pointer.into_boxed_str(),
                 state: State::Unchecked,
                 stack_index: 0,
                 cached: Cached::Empty,
@@ -511,7 +522,7 @@ impl<'a> Parser<'a, '_> {
         let id = self.place(target, "", pointer);
         let found = &mut self.references[id];
         if found.definition.is_empty() {
-            found.definition.clone_from(&found.pointer);
+            found.definition = found.pointer.to_string();
         }
         Ok(id)
     }
@@ -694,7 +705,7 @@ impl<'a> Parser<'a, '_> {
             append_key(
                 &mut encoding,
                 &declared.value.node.key.borrow(),
-                |reference| {
+                &mut |reference| {
                     *numbers.entry(reference).or_insert_with(|| {
                         members.push(reference);
                         members.len() - 1

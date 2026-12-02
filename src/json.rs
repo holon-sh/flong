@@ -375,28 +375,55 @@ fn decode_rune(bytes: &[u8]) -> Option<(char, usize)> {
     text.chars().next().map(|rune| (rune, width))
 }
 
+static ESCAPES: [u8; 256] = {
+    let mut escapes = [0; 256];
+    let mut byte = 0;
+    while byte < escapes.len() {
+        escapes[byte] = match byte as u8 {
+            b'"' => b'"',
+            b'\\' => b'\\',
+            0x8 => b'b',
+            0xc => b'f',
+            b'\n' => b'n',
+            b'\r' => b'r',
+            b'\t' => b't',
+            0..0x20 | b'<' | b'>' | b'&' | 0xe2 | 0xef => b'u',
+            _ => 0,
+        };
+        byte += 1;
+    }
+    escapes
+};
+
 fn write_string(out: &mut String, text: &str) {
     out.push('"');
-    let mut start = 0;
-    for (at, rune) in text.char_indices() {
-        let escape = match rune {
-            '"' => "\\\"",
-            '\\' => "\\\\",
-            '\u{8}' => "\\b",
-            '\u{c}' => "\\f",
-            '\n' => "\\n",
-            '\r' => "\\r",
-            '\t' => "\\t",
-            '<' | '>' | '&' | '\u{2028}' | '\u{2029}' | '\u{feff}' | '\0'..='\u{1f}' => "",
-            _ => continue,
+    let (bytes, mut start, mut at) = (text.as_bytes(), 0, 0);
+    let escaped = |byte: &u8| ESCAPES[usize::from(*byte)] != 0;
+    while let Some(skip) = bytes[at..].iter().position(escaped) {
+        at += skip;
+        let (byte, escape) = (bytes[at], ESCAPES[usize::from(bytes[at])]);
+        let (rune, width) = match (byte, &bytes[at + 1..]) {
+            (0xe2, [0x80, 0xa8, ..]) => (0x2028, 3),
+            (0xe2, [0x80, 0xa9, ..]) => (0x2029, 3),
+            (0xef, [0xbb, 0xbf, ..]) => (0xfeff, 3),
+            (0xe2 | 0xef, _) => {
+                at += 3;
+                continue;
+            }
+            _ => (u32::from(byte), 1),
         };
         out.push_str(&text[start..at]);
-        if escape.is_empty() {
-            let _ = write!(out, "\\u{:04x}", u32::from(rune));
-        } else {
-            out.push_str(escape);
+        out.push('\\');
+        out.push(char::from(escape));
+        if escape == b'u' {
+            for shift in [12, 8, 4, 0] {
+                out.push(char::from(
+                    b"0123456789abcdef"[(rune >> shift & 0xf) as usize],
+                ));
+            }
         }
-        start = at + rune.len_utf8();
+        at += width;
+        start = at;
     }
     out.push_str(&text[start..]);
     out.push('"');
