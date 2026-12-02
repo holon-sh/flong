@@ -17,13 +17,14 @@ const CLIENT: &str = r#"export class ToolError extends Error {
 }
 const text = result => Array.isArray(result.content) ? result.content.filter(part => part.type === "text").map(part => part.text).join("\n") : "";
 export function client(caller) {
-  return async (tool, input) => {
+  const call = async (tool, structured, input) => {
     const result = await caller.callTool({ name: tool, arguments: input });
     if (result.isError) throw new ToolError(tool, result, text(result) || "the tool failed");
-    if (!tools.find(({ name }) => name === tool)?.outputSchema) return result;
+    if (!structured) return result;
     if (typeof result.structuredContent !== "object" || result.structuredContent === null) throw new ToolError(tool, result, "the tool declares an output schema and its result has no structured content");
     return result.structuredContent;
   };
+  return Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, input)]));
 }
 "#;
 
@@ -32,7 +33,7 @@ export declare const tools: readonly Tool[];
 export interface Result { readonly [key: string]: unknown }
 export interface Caller<R extends Result = Result> { callTool(params: { name: string; arguments?: Record<string, unknown> }): Promise<R> }
 export declare class ToolError extends Error { readonly tool: string; readonly result: Result }
-export type Client<R extends Result = Result> = <T extends keyof Inputs & string>(tool: T, input: Inputs[T]) => Promise<T extends keyof Outputs ? Outputs[T] : R>;
+export type Client<R extends Result = Result> = { readonly [T in keyof Inputs]: (...input: {} extends Inputs[T] ? [input?: Inputs[T]] : [input: Inputs[T]]) => Promise<T extends keyof Outputs ? Outputs[T] : R> };
 export declare function client<R extends Result>(caller: Caller<R>): Client<R>;
 ";
 

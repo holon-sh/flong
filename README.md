@@ -62,16 +62,16 @@ import { client } from "./clients/huggingface/index.mjs";
 export async function main(mcp: Client) {
   const huggingface = client(mcp);
 
-  await huggingface("hub_repo_search", { query: "llama" });
+  await huggingface.hub_repo_search({ query: "llama" });
 
-  await huggingface("hub_repo_search", { limit: "3" });
+  await huggingface.hub_repo_search({ limit: "3" });
   // error TS2322: Type 'string' is not assignable to type 'number'.
 
-  await huggingface("hub_repo_details", {});
-  // error TS2345: Argument of type '{}' is not assignable to parameter of type '{ config?: string | undefined; limit?: number | undefined; offset?: number | undefined; operations?: ("overview" | "dataset_structure" | "dataset_preview")[] | undefined; repo_ids: string[]; repo_type?: "dataset" | ... 2 more ... | undefined; split?: string | undefined; }'.
+  await huggingface.hub_repo_details();
+  // error TS2554: Expected 1 arguments, but got 0.
 
-  await huggingface("hub_search", { query: "llama" });
-  // error TS2345: Argument of type '"hub_search"' is not assignable to parameter of type '"hf_fs" | "hf_whoami" | "hub_repo_details" | "hub_repo_search"'.
+  await huggingface.hub_search({ query: "llama" });
+  // error TS2339: Property 'hub_search' does not exist on type 'Client<{ [x: string]: unknown; content: ({ type: "text"; text: string; annotations?: { audience?: ("user" | "assistant")[] | undefined; priority?: number | undefined; lastModified?: string | undefined; } | undefined; _meta?: Record<...> | undefined; } | { ...; } | { ...; } | { ...; } | { ...; })[]; _meta?: { ...; } ...'.
 }
 ```
 
@@ -162,14 +162,14 @@ import { client } from "./clients/bar/index.mjs";
 export async function main(mcp: Client) {
   const bar = client(mcp);
 
-  const greeting = await bar("greet", { name: "world" });
+  const greeting = await bar.greet({ name: "world" });
   greeting.result;
 
-  await bar("greet", { name: 1 });
+  await bar.greet({ name: 1 });
   // error TS2322: Type 'number' is not assignable to type 'string'.
 
-  await bar("hello", { name: "world" });
-  // error TS2345: Argument of type '"hello"' is not assignable to parameter of type '"greet"'.
+  await bar.hello({ name: "world" });
+  // error TS2339: Property 'hello' does not exist on type 'Client<{ [x: string]: unknown; content: ({ type: "text"; text: string; annotations?: { audience?: ("user" | "assistant")[] | undefined; priority?: number | undefined; lastModified?: string | undefined; } | undefined; _meta?: Record<...> | undefined; } | { ...; } | { ...; } | { ...; } | { ...; })[]; _meta?: { ...; } ...'.
 
   greeting.text;
   // error TS2339: Property 'text' does not exist on type 'OutputGreetOutput'.
