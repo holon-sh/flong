@@ -16,12 +16,12 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/benchmark-dark.svg">
-    <img src=".github/benchmark-light.svg" width="720" alt="Bar chart of the time each tool takes to generate a client: flong 12 ms, mcporter 205 ms, TanStack AI 266 ms, mcp-client-gen 1,688 ms, mcpygen 2,414 ms.">
+    <img src=".github/benchmark-light.svg" width="720" alt="Bar chart of the median time each tool takes to write a client: holon-sh/flong 12 ms, openclaw/mcporter 205 ms, tanstack/ai 266 ms.">
   </picture>
 </p>
 
 <p align="center">
-  <i>Generating a client for a 100-tool MCP server on localhost.</i>
+  <i>Median time to write a client for one MCP server with 100 tools.</i>
 </p>
 
 ## Install
