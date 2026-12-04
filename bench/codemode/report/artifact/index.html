@@ -44,121 +44,102 @@
   .rp dt { font-weight: var(--cds-font-weight-medium); margin-top: var(--cds-gap-sm); }
   .rp dd { margin: 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
   .rp a { color: inherit; }
+  .rp-sw-muted { background: var(--cds-chart-muted); }
+  #public-table td:nth-child(2), #public-table td:nth-child(5) { min-width: 180px; }
 </style>
 
 <article class="rp" data-read lang="en">
   <header id="top">
     <p class="rp-kicker">flong benchmark · December 2026 · Claude Haiku, Sonnet and Opus 5.5</p>
-    <h1>Do typed clients help AI agents use MCP tools?</h1>
-    <p class="rp-lede">On these tasks, types didn't change whether agents succeeded. But one fact the old client left out cost them a wasted round trip in about half of all runs. Putting the server's documentation into the client cut the cost of a run by <b data-draw="num" data-source="headline" data-field="docSaveLow" data-row="0" data-fmt="int" class="dash-skeleton">—</b>–<b data-draw="num" data-source="headline" data-field="docSaveHigh" data-row="0" data-fmt="int" class="dash-skeleton">—</b>%.</p>
+    <h1>Do flong's typed clients save AI agents tokens and money?</h1>
+    <p class="rp-lede">In TypeScript, yes. Describing the API to the agent with flong's types instead of raw JSON Schemas used <b data-draw="num" data-source="headline" data-field="tsTokensSaved" data-row="0" data-fmt="int" class="dash-skeleton">—</b>% fewer tokens and cost <b data-draw="num" data-source="headline" data-field="tsCostSaved" data-row="0" data-fmt="int" class="dash-skeleton">—</b>% less per run, with the same success. In Python, flong's module first cost more than the schemas; a new stub file cut <b data-draw="num" data-source="headline" data-field="stubSaved" data-row="0" data-fmt="f1" class="dash-skeleton">—</b>% off. Our test tasks turned out too easy to show whether types also help agents <i>succeed</i>; public benchmarks that could show it are listed at the end.</p>
   </header>
 
   <section id="minute">
     <h2>In one minute</h2>
     <div class="rp-cards">
+      <div class="rp-card" id="card-tokens">
+        <div class="rp-label">Tokens per run, TypeScript</div>
+        <div class="rp-big rp-good"><span data-draw="num" data-source="comparisons" data-where="key=ts_schemas" data-field="tokensChangePct" data-fmt="pct0" class="dash-skeleton">—</span></div>
+        <div class="rp-label">flong's types against raw JSON Schemas</div>
+      </div>
+      <div class="rp-card" id="card-cost">
+        <div class="rp-label">Cost per run, TypeScript</div>
+        <div class="rp-big rp-good"><span data-draw="num" data-source="comparisons" data-where="key=ts_schemas" data-field="costChangePct" data-fmt="pct0" class="dash-skeleton">—</span></div>
+        <div class="rp-label">95% range <span data-draw="num" data-source="comparisons" data-where="key=ts_schemas" data-field="costLowPct" data-fmt="pct0">—</span> to <span data-draw="num" data-source="comparisons" data-where="key=ts_schemas" data-field="costHighPct" data-fmt="pct0">—</span></div>
+      </div>
+      <div class="rp-card" id="card-stub">
+        <div class="rp-label">Cost per run, Python stub</div>
+        <div class="rp-big rp-good"><span data-draw="num" data-source="round1" data-where="key=cost_run" data-field="estimate" data-fmt="pct1" class="dash-skeleton">—</span></div>
+        <div class="rp-label">the stub against flong's full Python module</div>
+      </div>
       <div class="rp-card" id="card-success">
         <div class="rp-label">Runs passed, per setup</div>
         <div class="rp-big"><span data-draw="num" data-source="headline" data-field="passedMin" data-row="0" data-fmt="int" class="dash-skeleton">—</span>–<span data-draw="num" data-source="headline" data-field="passedMax" data-row="0" data-fmt="int" class="dash-skeleton">—</span></div>
-        <div class="rp-label">of <span data-draw="num" data-source="headline" data-field="runsPerSetup" data-row="0" data-fmt="int">—</span> in every setup: types didn't decide success</div>
-      </div>
-      <div class="rp-card" id="card-invalid">
-        <div class="rp-label">Invalid calls per run, TypeScript</div>
-        <div class="rp-big"><span data-draw="num" data-source="documentation" data-where="key=TypeScript, Conventional" data-field="invalidBefore" data-fmt="f2" class="dash-skeleton">—</span> → <span class="rp-good" data-draw="num" data-source="documentation" data-where="key=TypeScript, Conventional" data-field="invalidAfter" data-fmt="f2">—</span></div>
-        <div class="rp-label">once the client documented the page-size limit</div>
-      </div>
-      <div class="rp-card" id="card-docs">
-        <div class="rp-label">Cost per run with the documented client</div>
-        <div class="rp-big rp-good">−<span data-draw="num" data-source="headline" data-field="docSaveLow" data-row="0" data-fmt="int" class="dash-skeleton">—</span> to −<span data-draw="num" data-source="headline" data-field="docSaveHigh" data-row="0" data-fmt="int" class="dash-skeleton">—</span>%</div>
-        <div class="rp-label">in TypeScript and Python, both APIs</div>
-      </div>
-      <div class="rp-card" id="card-stub">
-        <div class="rp-label">Cost per run with the Python stub</div>
-        <div class="rp-big rp-good"><span data-draw="num" data-source="round1" data-where="key=cost_run" data-field="estimate" data-fmt="pct1" class="dash-skeleton">—</span></div>
-        <div class="rp-label">round 1 of the follow-up experiments</div>
+        <div class="rp-label">of <span data-draw="num" data-source="headline" data-field="runsPerSetup" data-row="0" data-fmt="int">—</span>: every setup succeeded, so success can't tell them apart</div>
       </div>
     </div>
     <ul class="rp-steps">
-      <li><b>Types work as documentation.</b> The models used every name, type and enum value correctly, even on an API with deliberately unfamiliar names.</li>
-      <li><b>One fact types can't hold caused the waste:</b> "at most 50 per page". Agents asked for 100, got an error, and tried again. Writing the limit into the client as a comment stopped it.</li>
-      <li><b>Checking the program before it runs bought nothing here,</b> because the models rarely made type mistakes. It's still good insurance: it caught <b data-draw="num" data-source="planted" data-where="outcome=Caught before anything ran" data-field="with" data-fmt="int">—</b> of <b data-draw="num" data-source="planted" data-row="0" data-field="mistakes" data-fmt="int">—</b> planted mistakes before anything ran.</li>
-      <li><b>An agent's cost is mostly its turns.</b> One extra round trip costs about half of a typical run, so removing a turn saves far more than shortening a description.</li>
-      <li><b>Both improvements are now flong pull requests:</b> <a href="https://github.com/holon-sh/flong/pull/41">#41</a> (documentation) and <a href="https://github.com/holon-sh/flong/pull/42">#42</a> (Python stub).</li>
+      <li><b>flong's types are a compact way to describe an API.</b> The same information takes far fewer tokens as TypeScript types than as JSON Schemas, and agents made no invalid calls with either.</li>
+      <li><b>Fewer tokens means a smaller bill, but not proportionally.</b> The API description is cached and re-read cheaply every turn, so cutting its tokens by two-fifths cut the cost of a run by about a tenth.</li>
+      <li><b>Turns cost far more than description tokens.</b> One extra round trip costs about half of a typical run. Any change that adds a turn wipes out the savings; any change that removes one beats them.</li>
+      <li><b>Type-checking each program before it runs costs more and gained nothing here,</b> because the models rarely made type mistakes. It is still insurance: it caught <b data-draw="num" data-source="planted" data-where="outcome=Caught before anything ran" data-field="with" data-fmt="int">—</b> of <b data-draw="num" data-source="planted" data-row="0" data-field="mistakes" data-fmt="int">—</b> deliberately planted mistakes.</li>
     </ul>
   </section>
 
   <section id="setup">
     <h2>What we tested</h2>
-    <p>An AI agent can use MCP tools in two ways. In <b>tool calling</b>, the model asks for one tool call per turn and reads each result. In <b>code mode</b>, it writes a short program against a client library, and the program makes the calls. flong generates that client from the server's tool list, with types:</p>
+    <p>An AI agent can use MCP tools in two ways. With <b>tool calling</b>, the model asks for one tool per turn and reads each result. With <b>code mode</b>, it writes a short program against a client library, and the program makes the calls. flong generates that client from the server's tool list. It describes each tool with types, and copies each tool's description and limits into comments:</p>
     <pre><code>export interface Inputs {
+  /**
+   * List orders, oldest first.
+   *
+   * Arguments:
+   * - limit: Page size, default 20, at most 50. (maximum 50, minimum 1)
+   */
   "orders_list": { "cursor"?: string; "limit"?: number; "status"?: ("pending" | "paid" | "shipped"); };
 }</code></pre>
-    <p>We built a small online-shop MCP server with 15 tools and 22 tasks: lookups, totals over many pages, single writes and multi-step workflows. Each task is graded automatically by the final answer or the final data. We published the shop twice: once with ordinary names, and once with deliberately unfamiliar names and shapes. Then we ran Claude Haiku, Sonnet and Opus 5.5 three times on every task in 12 setups, <b data-draw="num" data-source="headline" data-field="totalRuns" data-row="0" data-fmt="int">—</b> runs in all. The setups differ in three things:</p>
-    <ul class="rp-steps">
-      <li><b>What the model is shown:</b> raw JSON Schemas, flong's types as they were, or flong's types with the schema's descriptions and limits as comments.</li>
-      <li><b>The language:</b> TypeScript or Python.</li>
-      <li><b>Whether each program must pass a type check</b> (<code>tsc</code> or <code>mypy</code>) before it runs.</li>
-    </ul>
-    <p class="rp-note">Ranges like [−32%, −12%] are 95% ranges: the true effect is very likely inside them. They're computed by resampling whole tasks, because runs of one task tend to go the same way.</p>
-  </section>
-
-  <section id="mistake">
-    <h2>One missing fact caused all the wasted calls</h2>
-    <p>With flong's old types, agents made about one invalid call in every other run, and it was always the same mistake. The type said <code>limit?: number</code>, which can't express "at most 50", so the agent asked for 100:</p>
-    <pre><code>const r = await shop.customers_search({ tag: "vip", limit: 100, cursor: c });
-// → error: arguments/limit must be &lt;= 50
-const r = await shop.customers_search({ tag: "vip", limit: 50, cursor: c });   // next turn</code></pre>
-    <h3 id="invalid-title">Invalid calls per run, by setup</h3>
-    <div class="rp-legend"><span><i class="rp-sw" data-swatch="0"></i>Conventional API</span><span><i class="rp-sw" data-swatch="1"></i>Unfamiliar API</span></div>
-    <div class="rp-chartbox dash-skeleton" id="invalid-chart" data-draw="invalid" data-source="setups"></div>
-    <p class="rp-caption">Only setups shown flong's old types made them. Setups shown the raw JSON Schemas, which state the limit, made none.</p>
-  </section>
-
-  <section id="docs">
-    <h2>Putting the documentation in the client fixed it</h2>
-    <p>The documented client adds each tool's description, plus a line for every argument with a description or a limit its type can't show:</p>
-    <pre><code>/**
- * List orders, oldest first.
- *
- * Arguments:
- * - limit: Page size, default 20, at most 50. (maximum 50, minimum 1)
- */</code></pre>
-    <p>Invalid calls went to zero, each paginated task saved a round trip, and runs got cheaper. The saving comes from turns: every turn sends the whole conversation back to the model.</p>
-    <h3 id="docs-title">Change in cost per run with the documented client</h3>
-    <div class="rp-legend"><span><i class="rp-sw" data-swatch="0"></i>Conventional API</span><span><i class="rp-sw" data-swatch="1"></i>Unfamiliar API</span><span>Line: 95% range</span></div>
-    <div class="rp-chartbox dash-skeleton" id="docs-chart" data-draw="docs-range" data-source="documentation"></div>
+    <p>Without flong, the model has to read the same API as raw JSON Schemas, which say the same things in more words.</p>
+    <p>We built a small online-shop MCP server with 15 tools, and 22 tasks: lookups, totals over many pages, single changes and multi-step workflows. Each task is graded automatically by its final answer or the shop's final data. The server came in two versions, one with typical names and one with deliberately unusual names and shapes, to make sure the models weren't just recognising a familiar pattern. They behaved the same on both, so the numbers below combine them.</p>
+    <p>We ran Claude Haiku, Sonnet and Opus 5.5 on every task three times in each of these setups:</p>
     <div class="rp-tablewrap">
-      <table id="docs-table" data-source="documentation" data-row-key="key">
-        <thead><tr><th data-field="change">Change</th><th data-field="api">API</th><th class="rp-num" data-field="invalidBefore">Invalid calls, before</th><th class="rp-num" data-field="invalidAfter">after</th><th class="rp-num" data-field="turnsBefore">Turns, before</th><th class="rp-num" data-field="turnsAfter">after</th><th class="rp-num" data-field="costChangePct">Cost change</th><th class="rp-num">95% range</th></tr></thead>
-        <tbody data-draw="docs-table"></tbody>
+      <table id="setups-table" data-source="setups" data-row-key="setup">
+        <thead><tr><th data-field="label">Setup</th><th class="rp-num" data-field="passed">Runs passed</th><th class="rp-num" data-field="invalidPerRun">Invalid calls per run</th><th class="rp-num" data-field="turns">Turns per run</th><th class="rp-num" data-field="tokensPerRun">Tokens per run</th><th class="rp-num" data-field="costPerRun">Cost per run</th></tr></thead>
+        <tbody data-draw="setups-table"></tbody>
       </table>
     </div>
+    <p class="rp-note">A type check means the program had to pass <code>tsc --strict</code> or <code>mypy --strict</code> before it ran. Ranges like "−15% to −4%" below are 95% ranges: the true effect is very likely inside them. They're computed by resampling whole tasks, because runs of one task tend to go the same way.</p>
+  </section>
+
+  <section id="tokens">
+    <h2>flong's TypeScript types describe the API in fewer tokens</h2>
+    <h3 id="tokens-title">Tokens per run, by setup</h3>
+    <div class="rp-legend"><span><i class="rp-sw" data-swatch="0"></i>With flong</span><span><i class="rp-sw rp-sw-muted"></i>Without flong</span></div>
+    <div class="rp-chartbox dash-skeleton" id="tokens-chart" data-draw="tokens" data-source="setups"></div>
+    <p>A run's tokens are mostly the API description, read again on every turn, plus the model's own output. TypeScript types say "this field is a string, that one is one of three words" far more briefly than JSON Schema does. flong's Python module was the exception: it included all of the client's code and long names like <code>_typing.Union[...]</code>, so it took <i>more</i> tokens than the schemas. That's why flong now ships a stub (below).</p>
   </section>
 
   <section id="cost">
-    <h2>Code mode costs less, and flong's TypeScript types are the cheapest description</h2>
-    <p>Calling tools one at a time cost <b data-draw="num" data-source="setups" data-where="api=Conventional&amp;setup=A" data-field="costPerRun" data-fmt="usd4">—</b> per run on the conventional API, more than twice as much as code mode. flong's documented TypeScript client was the cheapest setup: <b data-draw="num" data-source="setups" data-where="api=Conventional&amp;setup=H" data-field="costPerRun" data-fmt="usd4">—</b>. It described the API as well as the raw schemas, in fewer tokens. The generated Python module was bigger than the schemas it replaced, which the stub below fixes.</p>
+    <h2>…and that makes runs cheaper</h2>
     <h3 id="cost-title">Cost per run, by setup</h3>
-    <div class="rp-legend"><span><i class="rp-sw" data-swatch="0"></i>Conventional API</span><span><i class="rp-sw" data-swatch="1"></i>Unfamiliar API</span></div>
+    <div class="rp-legend"><span><i class="rp-sw" data-swatch="0"></i>With flong</span><span><i class="rp-sw rp-sw-muted"></i>Without flong</span></div>
     <div class="rp-chartbox dash-skeleton" id="cost-chart" data-draw="cost" data-source="setups"></div>
-  </section>
-
-  <section id="checks">
-    <h2>Type-checking first: little gain here, but good insurance</h2>
-    <p>Running <code>tsc --strict</code> on each program before it ran changed nothing measurable, because once models could see the types they made almost no type mistakes. Python's <code>mypy --strict</code> made runs more expensive, mostly by complaining about style, such as unannotated helper functions. Agents also reached for escape hatches like <code>any</code> in about a third of runs unless those were banned.</p>
-    <p>To see what a checker does when mistakes <i>do</i> happen, we planted realistic ones in correct programs, such as a misspelled field or reading <code>o.total</code> when the field is <code>o.totalCents</code>. Then we ran each altered program with and without a check.</p>
-    <h3 id="planted-title">Where <span data-draw="num" data-source="planted" data-row="0" data-field="mistakes" data-fmt="int">—</span> planted mistakes surfaced</h3>
-    <div class="rp-legend"><span><i class="rp-sw" data-swatch="0"></i>Caught before anything ran</span><span><i class="rp-sw" data-swatch="1"></i>Rejected by the server</span><span><i class="rp-sw" data-swatch="2"></i>Program crashed</span><span><i class="rp-sw" data-swatch="3"></i>Wrong answer, no error</span><span><i class="rp-sw" data-swatch="4"></i>Wrong once results pass one page</span></div>
-    <div class="rp-chartbox dash-skeleton" id="planted-chart" data-draw="planted" data-source="planted" style="min-height: 120px"></div>
-    <p>The checker's real value is in the silent cases. Without it, <b data-draw="num" data-source="planted" data-where="outcome=Wrong answer, no error" data-field="without" data-fmt="int">—</b> mistakes gave a wrong answer with no error, and <b data-draw="num" data-source="planted" data-where="outcome=Wrong once results pass one page" data-field="without" data-fmt="int">—</b> more went wrong only once results ran past the first page. It can't catch mistakes of meaning, such as a wrong date range, and these models rarely made the type mistakes it can catch.</p>
+    <div class="rp-tablewrap">
+      <table id="compare-table" data-source="comparisons" data-row-key="key">
+        <thead><tr><th data-field="change">Change</th><th data-field="language">Language</th><th class="rp-num" data-field="tokensChangePct">Tokens</th><th class="rp-num" data-field="costChangePct">Cost</th><th class="rp-num">95% range for cost</th><th class="rp-num" data-field="turnsChange">Turns</th></tr></thead>
+        <tbody data-draw="compare-table" data-keys="ts_schemas py_schemas ts_tools"></tbody>
+      </table>
+    </div>
+    <p>Each row compares the same model on the same task and attempt in both setups. Code mode with flong cost well under half as much as tool calling, because a program does in one turn what tool calling needs several turns for.</p>
   </section>
 
   <section id="money">
     <h2>Where an agent's money goes</h2>
-    <p>We labelled every turn of every run. A perfect code-mode run needs two turns: one program and one answer. Every other turn is either <b>recovery</b>, after a program failed, or <b>exploration</b>, after a program succeeded without writing anything.</p>
+    <p>We labelled every turn of every run. A perfect code-mode run needs two turns: one program and one answer. Every other turn is either <b>recovery</b>, after a program failed, or <b>exploration</b>, after a program succeeded without changing anything.</p>
     <h3 id="parts-title">Cost per run, split by what it was spent on</h3>
     <div class="rp-legend"><span><i class="rp-sw" data-swatch="0"></i>One program and the answer</span><span><i class="rp-sw" data-swatch="1"></i>Recovery turns</span><span><i class="rp-sw" data-swatch="2"></i>Exploration turns</span></div>
-    <div class="rp-chartbox dash-skeleton" id="parts-chart" data-draw="parts" data-source="cost_parts" style="min-height: 300px"></div>
-    <p>The documentation removed recovery turns entirely. Most of what's left is exploration, and it isn't confusion about the API: it happens at the same rate whatever the model is shown. The model usually reads the records it's about to change, then changes them in a second program. Better types won't remove that.</p>
+    <div class="rp-chartbox dash-skeleton" id="parts-chart" data-draw="parts" data-source="cost_parts" style="min-height: 140px"></div>
+    <p>With flong there were almost no recovery turns, because agents made no invalid calls. The remaining extra cost is exploration: the model reading the records it's about to change, then changing them in a second program. It happens just as often with JSON Schemas, so it isn't confusion about the API, and better types won't remove it.</p>
     <h3 id="turn-title">What one more turn costs</h3>
     <div class="rp-tablewrap">
       <table id="turn-table" data-source="turn_cost" data-row-key="model">
@@ -166,31 +147,67 @@ const r = await shop.customers_search({ tag: "vip", limit: 50, cursor: c });   /
         <tbody data-draw="turn-table"></tbody>
       </table>
     </div>
-    <p class="rp-caption">A typical run is the documented TypeScript client on the conventional API.</p>
+    <p class="rp-caption">A typical run is TypeScript with flong.</p>
+  </section>
+
+  <section id="checks">
+    <h2>Checking types before running: more cost, no gain here</h2>
+    <div class="rp-tablewrap">
+      <table id="check-table" data-source="comparisons" data-row-key="key">
+        <thead><tr><th data-field="change">Change</th><th data-field="language">Language</th><th class="rp-num" data-field="tokensChangePct">Tokens</th><th class="rp-num" data-field="costChangePct">Cost</th><th class="rp-num">95% range for cost</th><th class="rp-num" data-field="turnsChange">Turns</th></tr></thead>
+        <tbody data-draw="compare-table" data-keys="ts_check py_check"></tbody>
+      </table>
+    </div>
+    <p>Once models could see flong's types, they made almost no type mistakes, so a check had little to catch. In Python, <code>mypy --strict</code> also complained about style, such as helper functions without annotations, which cost extra turns. To see what a check does when mistakes <i>do</i> happen, we planted realistic ones in correct programs, such as reading <code>o.total</code> when the field is <code>o.totalCents</code>:</p>
+    <h3 id="planted-title">Where <span data-draw="num" data-source="planted" data-row="0" data-field="mistakes" data-fmt="int">—</span> planted mistakes surfaced</h3>
+    <div class="rp-legend"><span><i class="rp-sw" data-swatch="0"></i>Caught before anything ran</span><span><i class="rp-sw" data-swatch="1"></i>Rejected by the server</span><span><i class="rp-sw" data-swatch="2"></i>Program crashed</span><span><i class="rp-sw" data-swatch="3"></i>Wrong answer, no error</span><span><i class="rp-sw" data-swatch="4"></i>Wrong once results pass one page</span></div>
+    <div class="rp-chartbox dash-skeleton" id="planted-chart" data-draw="planted" data-source="planted" style="min-height: 120px"></div>
+    <p>Without a check, <b data-draw="num" data-source="planted" data-where="outcome=Wrong answer, no error" data-field="without" data-fmt="int">—</b> mistakes gave a wrong answer with no error at all. A check is insurance against mistakes these models rarely made.</p>
   </section>
 
   <section id="round1">
-    <h2>A smaller Python client: <span data-draw="num" data-source="round1" data-where="key=cost_run" data-field="estimate" data-fmt="pct1">—</span> cost per run</h2>
-    <p>The Python module shown to agents included all of the client's code and long spellings like <code>_typing.Union[_typing.Literal["a"], ...]</code>. flong now also writes a stub, <code>__init__.pyi</code>, with only the types, signatures and documentation. That made the prompt almost a third shorter. We wrote down what should happen and four pass/fail checks <i>before</i> testing it, then ran <b data-draw="num" data-source="round1" data-where="key=quality" data-field="high" data-fmt="int">—</b> matched pairs of runs: the module against the stub.</p>
+    <h2>flong for Python: a stub cut cost by a further <span data-draw="num" data-source="headline" data-field="stubSaved" data-row="0" data-fmt="f1">—</span>%</h2>
+    <p>flong now also writes <code>__init__.pyi</code>, a stub with only the types, signatures and documentation, spelled compactly. That made the Python prompt almost a third shorter. We wrote down what should happen and four pass/fail checks <i>before</i> testing it, then ran <b data-draw="num" data-source="round1" data-where="key=quality" data-field="high" data-fmt="int">—</b> matched pairs of runs: the full module against the stub.</p>
     <div class="rp-tablewrap">
       <table id="r1-table" data-source="round1" data-row-key="key">
         <thead><tr><th data-field="check">Check</th><th data-field="predicted">Predicted</th><th class="rp-num" data-field="estimate">Measured</th><th class="rp-num">95% range</th><th data-field="passed">Result</th></tr></thead>
         <tbody data-draw="r1-table"></tbody>
       </table>
     </div>
-    <p class="rp-caption">One thing wasn't predicted: runs took longer in wall time (last row), with a range that only just excludes zero. Nothing in the change explains it, so it's being watched.</p>
+    <p class="rp-caption">Wall time per run rose (last row), with a range that only just excludes zero. Nothing in the change explains it, so it's being watched. The stub hasn't yet been compared with JSON Schemas directly.</p>
+  </section>
+
+  <section id="saturated">
+    <h2>Why our benchmark is "saturated"</h2>
+    <p>This isn't a public benchmark. We built the shop and its 22 tasks ourselves, to study how the API description affects an agent. Most tasks need one or two short programs, and current Claude models finished almost every run in every setup. A benchmark is "saturated" when every contender scores at or near the top: it can no longer tell them apart on that measure.</p>
+    <p>It still measured tokens and cost, which vary even when every run succeeds, so the savings above are real. What it can't show:</p>
+    <ul class="rp-steps">
+      <li><b>Whether types help agents succeed.</b> With nothing failing, there's nothing to prevent. On a harder benchmark, a failed run costs its whole bill, so "cost per <i>successful</i> task" would also capture any effect on success.</li>
+      <li><b>How savings scale.</b> Our server has 15 tools. Real servers often have far more (see the survey below), and long tasks re-read the description many more times, so description savings could matter more there.</li>
+    </ul>
+  </section>
+
+  <section id="public">
+    <h2>Public benchmarks that could answer the question</h2>
+    <div class="rp-tablewrap">
+      <table id="public-table" data-source="public_benchmarks" data-row-key="key">
+        <thead><tr><th data-field="benchmark">Benchmark</th><th data-field="tests">What it tests</th><th class="rp-num" data-field="bestScore">Best score</th><th class="rp-num" data-field="bestClaude">Best Claude</th><th data-field="notes">Notes</th><th data-field="source">Source</th></tr></thead>
+        <tbody data-draw="public-table"></tbody>
+      </table>
+    </div>
+    <p><b>Our pick: MCPMark.</b> Its tasks run on real MCP servers whose schemas we didn't write, and they're graded by scripts. Its leaderboard records tokens per task, a baseline to compare against. The best models are near its ceiling, but Claude Sonnet 5.5 and Haiku 5.5 aren't on it and likely have room, which is where flong could change success as well as cost. Its Filesystem and PostgreSQL tasks (51 of them) run locally with no outside accounts. We would run each task in code mode twice on the same servers, once with flong's client and once with the raw schemas, and compare tokens, cost and success. <b>Toolathlon</b> is the harder alternative: longer tasks with many more tools, where description size matters most, but it's more work to set up. A small pilot on either would measure the starting success rate before any money is spent on the full comparison.</p>
   </section>
 
   <section id="servers">
     <h2>What real MCP servers look like</h2>
-    <p>To check the shop is realistic, we started public MCP servers locally and analysed their tool lists. They include GitHub, Notion, Playwright, Atlassian, Azure and AWS's servers.</p>
+    <p>We started public MCP servers locally and analysed their tool lists, including GitHub, Notion, Playwright, Atlassian, Azure and AWS's servers.</p>
     <div class="rp-cards">
       <div class="rp-card"><div class="rp-label">Servers surveyed</div><div class="rp-big" data-draw="num" data-source="servers" data-where="key=servers" data-field="value" data-fmt="int">—</div><div class="rp-label"><span data-draw="num" data-source="servers" data-where="key=tools" data-field="value" data-fmt="int">—</span> tools in all</div></div>
-      <div class="rp-card"><div class="rp-label">Declare structured results</div><div class="rp-big" data-draw="num" data-source="servers" data-where="key=structured" data-field="value" data-fmt="int">—</div><div class="rp-label">servers; most return plain text, so precise result types would help only a few</div></div>
-      <div class="rp-card"><div class="rp-label">Servers over 10k tokens</div><div class="rp-big" data-draw="num" data-source="servers" data-where="key=over10k" data-field="value" data-fmt="int">—</div><div class="rp-label">descriptions are <span data-draw="num" data-source="servers" data-where="key=descriptions" data-field="value" data-fmt="pct1">—</span> of a tool list, and types don't shrink them</div></div>
-      <div class="rp-card"><div class="rp-label">flong generates cleanly</div><div class="rp-big" data-draw="num" data-source="servers" data-where="key=flongOk" data-field="value" data-fmt="int">—</div><div class="rp-label">servers, in TypeScript and Python. GitLab's are refused because its schemas omit a type; a fix is queued</div></div>
+      <div class="rp-card"><div class="rp-label">Servers over 10k tokens</div><div class="rp-big" data-draw="num" data-source="servers" data-where="key=over10k" data-field="value" data-fmt="int">—</div><div class="rp-label">of tool list, which every turn re-reads</div></div>
+      <div class="rp-card"><div class="rp-label">Share that is descriptions</div><div class="rp-big" data-draw="num" data-source="servers" data-where="key=descriptions" data-field="value" data-fmt="pct1">—</div><div class="rp-label">of a tool list's text: types alone don't shrink it</div></div>
+      <div class="rp-card"><div class="rp-label">flong generates cleanly</div><div class="rp-big" data-draw="num" data-source="servers" data-where="key=flongOk" data-field="value" data-fmt="int">—</div><div class="rp-label">servers in TypeScript and Python; GitLab is refused, and a fix is queued</div></div>
     </div>
-    <p>Paging is done <b data-draw="num" data-source="servers" data-where="key=conventions" data-field="value" data-fmt="int">—</b> different ways, and only <b data-draw="num" data-source="servers" data-where="key=pagedNext" data-field="value" data-fmt="int">—</b> of <b data-draw="num" data-source="servers" data-where="key=paged" data-field="value" data-fmt="int">—</b> paged tools say in their result schema where the next page is. So a generic "fetch every page" helper can't be generated reliably. Limits written only in prose are common, and the documented client already carries them, because it copies the descriptions.</p>
+    <p>So on large servers, the next saving is in how much description an agent is shown, for example a short index of tools with details on demand. That's the first idea to test on a harder benchmark.</p>
   </section>
 
   <section id="changed">
@@ -198,18 +215,7 @@ const r = await shop.customers_search({ tag: "vip", limit: 50, cursor: c });   /
     <ul class="rp-steps">
       <li><b><a href="https://github.com/holon-sh/flong/pull/41">PR #41</a>:</b> generated clients carry each tool's description and its arguments' limits as comments, in TypeScript, Python and Go.</li>
       <li><b><a href="https://github.com/holon-sh/flong/pull/42">PR #42</a>:</b> Python clients come with an <code>__init__.pyi</code> stub, and spell types compactly.</li>
-      <li><b>Dropped:</b> a check that validated arguments inside the client before calling. It refused a single call across all the runs that used it, and the server would have rejected that call anyway. It added a dependency, and it could refuse calls a server would accept.</li>
     </ul>
-  </section>
-
-  <section id="next">
-    <h2>What this can't tell us yet</h2>
-    <ul class="rp-steps">
-      <li><b>Whether types help agents succeed.</b> Every setup succeeded almost every time, so this needs harder tasks. In the MCPMark benchmark, the best model solves about half.</li>
-      <li><b>Whether the documentation effect generalises.</b> It rests on one limit in one server. Real schemas carry many such facts, but we haven't measured agents tripping on them.</li>
-      <li><b>Other models, harnesses and prompts.</b> We tested one model family, at one effort setting, with one prompt per setup.</li>
-    </ul>
-    <p>Next, with a $150 budget: a harder benchmark where Sonnet succeeds 40–80% of the time, including a 100-tool server and held-out tasks that are never used for tuning. Each change will be tested one at a time, as round 1 was. First up is showing large servers a short index of tools, with details loaded on demand.</p>
   </section>
 
   <details id="glossary">
@@ -217,10 +223,12 @@ const r = await shop.customers_search({ tag: "vip", limit: 50, cursor: c });   /
     <dl>
       <dt>Run</dt><dd>One model attempting one task once, from a fresh copy of the shop's data.</dd>
       <dt>Turn</dt><dd>One model response. In code mode, a turn usually sends one program.</dd>
+      <dt>Tokens</dt><dd>The units models read and write, and are billed by. Text the model has already read in the conversation is cached and costs a tenth as much to read again.</dd>
       <dt>Invalid call</dt><dd>A tool call whose arguments the tool's schema rules out, such as a page size of 100 when the maximum is 50.</dd>
-      <dt>Setup</dt><dd>A combination of language, what the model is shown, and whether programs are type-checked first.</dd>
-      <dt>Escape hatch</dt><dd>A way to switch type checking off for one expression, such as <code>any</code> in TypeScript or <code>cast</code> in Python.</dd>
-      <dt>Stub</dt><dd>A Python <code>.pyi</code> file with types and signatures but no code. Type checkers read it.</dd>
+      <dt>JSON Schema</dt><dd>The format MCP servers use to describe each tool's arguments and results.</dd>
+      <dt>Type check</dt><dd>Running <code>tsc</code> or <code>mypy</code> on the agent's program before it runs; a program with type errors is sent back instead of run.</dd>
+      <dt>Stub</dt><dd>A Python <code>.pyi</code> file with types and signatures but no code.</dd>
+      <dt>Saturated</dt><dd>A benchmark on which every contender scores at or near the top, so it can't tell them apart.</dd>
       <dt>95% range</dt><dd>The range the true effect very likely falls in, from resampling whole tasks.</dd>
     </dl>
     <p class="rp-note">Full report with every table: <code>bench/codemode/REPORT.md</code> on the branch <code>claude/ai-code-mode-mcp-benchmarks-bk84xa</code>.</p>
@@ -230,15 +238,15 @@ const r = await shop.customers_search({ tag: "vip", limit: 50, cursor: c });   /
 <script>
   dash.calc("headline", {
     title: "Headline numbers",
-    description: "Ranges across the setups and the documentation change, worked out from those two sources.",
-    inputs: ["setups", "documentation"],
-    fn: (setups, documentation) => {
+    description: "Ranges and savings worked out from the setups, comparisons and round 1 sources.",
+    inputs: ["setups", "comparisons", "round1"],
+    fn: (setups, comparisons, round1) => {
       const passed = setups.map((r) => +r.passed);
-      const saved = documentation.map((r) => -r.costChangePct);
+      const ts = comparisons.find((r) => r.key === "ts_schemas") ?? {};
+      const stub = round1.find((r) => r.key === "cost_run") ?? {};
       return [{
-        passedMin: Math.min(...passed), passedMax: Math.max(...passed), runsPerSetup: +setups[0].runs,
-        totalRuns: setups.reduce((n, r) => n + +r.runs, 0),
-        docSaveLow: Math.min(...saved), docSaveHigh: Math.max(...saved),
+        passedMin: Math.min(...passed), passedMax: Math.max(...passed), runsPerSetup: +setups[0]?.runs,
+        tsTokensSaved: -ts.tokensChangePct, tsCostSaved: -ts.costChangePct, stubSaved: -stub.estimate,
       }];
     },
   });
@@ -296,87 +304,88 @@ const r = await shop.customers_search({ tag: "vip", limit: 50, cursor: c });   /
 
   document.querySelectorAll("[data-swatch]").forEach((el) => { el.style.background = dash.colors[+el.dataset.swatch % dash.colors.length]; });
 
+  window.color = (i) => dash.colors[i % dash.colors.length];
+
   dash.draw("num", (el) => {
     const d = dash.data(el.dataset.source);
     el.classList.toggle("dash-skeleton", d.status === "loading");
     const row = d.status === "ok" && Array.isArray(d.data) ? rp.rowOf(el, d.data) : undefined;
     const v = row ? row[el.dataset.field] : undefined;
-    el.textContent = v == null || v === "" ? "—" : (rp.fmt[el.dataset.fmt] || String)(+v);
+    el.textContent = v == null || v === "" || Number.isNaN(+v) ? "—" : (rp.fmt[el.dataset.fmt] || String)(+v);
   });
 </script>
 
 <script>
-  // Grouped bars per setup, one bar per API.
-  const ORDER = ["A", "B", "PB", "E", "C", "D", "F", "PC", "H", "I", "PH", "PI"];
-  const APIS = ["Conventional", "Unfamiliar"];
-  window.color = (i) => dash.colors[i % dash.colors.length];
-  const grouped = (el, field, fmt, label) => {
+  // One bar per setup; flong's setups in the series color, the others muted.
+  const bars = (el, field, fmt, tick, label) => {
     const d = dash.data("setups");
     if (!rp.ready(el, d)) return;
-    const rows = d.data;
-    const setups = ORDER.filter((s) => rows.some((r) => r.setup === s));
-    const width = Math.max(280, el.clientWidth), height = setups.length * 30 + 26;
+    const rows = d.data, keys = rows.map((r) => r.setup);
+    const width = Math.max(280, el.clientWidth), height = rows.length * 28 + 26;
     const { wrap, svg, tip } = rp.frame(el, width, height, label);
-    const { t, width: lw } = rp.yLabels(svg, setups, (s) => rows.find((r) => r.setup === s).label);
-    const left = Math.min(lw + 10, width * 0.48), right = 58, bottom = height - 22;
+    const { t, width: lw } = rp.yLabels(svg, keys, (s) => rows.find((r) => r.setup === s).label);
+    const left = Math.min(lw + 10, width * 0.5), right = 64, bottom = height - 22;
     rp.fit(t, left - 10);
     const x = d3.scaleLinear().domain([0, d3.max(rows, (r) => +r[field]) || 1]).nice().range([left, width - right]);
-    const y = d3.scaleBand().domain(setups).range([0, bottom]).paddingInner(0.22);
-    const sub = d3.scaleBand().domain(APIS).range([0, y.bandwidth()]).paddingInner(0.12);
+    const y = d3.scaleBand().domain(keys).range([0, bottom]).padding(0.25);
     t.attr("x", left - 8).attr("y", (s) => y(s) + y.bandwidth() / 2);
-    rp.axis(svg, x, bottom, width, fmt);
-    const bars = svg.append("g").selectAll("rect").data(rows.filter((r) => setups.includes(r.setup))).join("rect")
-      .attr("x", left).attr("y", (r) => y(r.setup) + sub(r.api)).attr("height", sub.bandwidth())
-      .attr("width", (r) => Math.max(0, x(+r[field]) - left)).attr("rx", 2)
-      .style("fill", (r) => color(APIS.indexOf(r.api)));
-    svg.append("g").selectAll("text").data(rows.filter((r) => setups.includes(r.setup) && +r[field] > 0)).join("text")
-      .attr("class", "rp-value").attr("x", (r) => x(+r[field]) + 4).attr("y", (r) => y(r.setup) + sub(r.api) + sub.bandwidth() / 2)
-      .attr("dy", "0.35em").text((r) => fmt(+r[field]));
-    rp.tooltip(bars, wrap, tip, (r) => [`${r.label} · ${r.api} API`, `${label.split(",")[0]}: ${fmt(+r[field])}`, `Passed ${r.passed} of ${r.runs} runs`]);
+    rp.axis(svg, x, bottom, width, tick);
+    const flong = (r) => /flong/.test(r.label);
+    const g = svg.append("g").selectAll("rect").data(rows).join("rect")
+      .attr("x", left).attr("y", (r) => y(r.setup)).attr("height", y.bandwidth()).attr("width", (r) => Math.max(0, x(+r[field]) - left)).attr("rx", 2)
+      .style("fill", (r) => (flong(r) ? color(0) : "var(--cds-chart-muted)"));
+    svg.append("g").selectAll("text").data(rows).join("text").attr("class", "rp-value")
+      .attr("x", (r) => x(+r[field]) + 4).attr("y", (r) => y(r.setup) + y.bandwidth() / 2).attr("dy", "0.35em").text((r) => fmt(+r[field]));
+    rp.tooltip(g, wrap, tip, (r) => [r.label, `${label.split(",")[0]}: ${fmt(+r[field])}`, `Runs passed: ${r.passed} of ${r.runs}`]);
   };
-  dash.draw("invalid", (el) => grouped(el, "invalidPerRun", rp.fmt.f2, "Invalid calls per run, by setup and API"));
-  dash.draw("cost", (el) => grouped(el, "costPerRun", rp.fmt.usd4, "Cost per run, by setup and API"));
+  dash.draw("tokens", (el) => bars(el, "tokensPerRun", rp.fmt.int, d3.format("~s"), "Tokens per run, by setup"));
+  dash.draw("cost", (el) => bars(el, "costPerRun", rp.fmt.usd4, rp.fmt.usd4, "Cost per run, by setup"));
 
-  // The documentation change: estimate and 95% range per change and API.
-  dash.draw("docs-range", (el) => {
-    const d = dash.data("documentation");
-    if (!rp.ready(el, d)) return;
-    const rows = d.data;
-    const width = Math.max(280, el.clientWidth), height = rows.length * 30 + 26;
-    const { wrap, svg, tip } = rp.frame(el, width, height, "Change in cost per run with the documented client, with 95% ranges");
-    const keys = rows.map((r) => r.key);
-    const { t, width: lw } = rp.yLabels(svg, keys, (k) => k);
-    const left = Math.min(lw + 10, width * 0.48), right = 48, bottom = height - 22;
-    rp.fit(t, left - 10);
-    const x = d3.scaleLinear().domain([Math.min(-40, d3.min(rows, (r) => +r.costLowPct)), 0]).nice().range([left, width - right]);
-    const y = d3.scaleBand().domain(keys).range([0, bottom]).padding(0.3);
-    t.attr("x", left - 8).attr("y", (k) => y(k) + y.bandwidth() / 2);
-    rp.axis(svg, x, bottom, width, (v) => (v === 0 ? "0%" : `${d3.format("+.0f")(v)}%`));
-    svg.append("line").attr("x1", x(0)).attr("x2", x(0)).attr("y1", 0).attr("y2", bottom).style("stroke", "var(--cds-chart-reference)");
-    const g = svg.append("g").selectAll("g").data(rows).join("g").attr("transform", (r) => `translate(0,${y(r.key) + y.bandwidth() / 2})`);
-    g.append("line").attr("x1", (r) => x(+r.costLowPct)).attr("x2", (r) => x(+r.costHighPct)).style("stroke", (r) => color(APIS.indexOf(r.api))).style("stroke-width", 2);
-    g.append("circle").attr("cx", (r) => x(+r.costChangePct)).attr("r", 5).style("fill", (r) => color(APIS.indexOf(r.api))).style("stroke", "var(--color-bg)").style("stroke-width", 2);
-    g.append("text").attr("class", "rp-value").attr("x", (r) => x(+r.costHighPct) + 6).attr("dy", "0.35em").text((r) => `${d3.format("+.0f")(+r.costChangePct)}%`);
-    g.append("rect").attr("x", left).attr("y", -y.bandwidth() / 2).attr("width", width - left - right).attr("height", y.bandwidth()).style("fill", "transparent");
-    rp.tooltip(g, wrap, tip, (r) => [`${r.change} · ${r.api} API`, `Cost change ${d3.format("+.0f")(+r.costChangePct)}%`, `95% range ${d3.format("+.0f")(+r.costLowPct)}% to ${d3.format("+.0f")(+r.costHighPct)}%`]);
-  });
-
-  dash.draw("docs-table", (tbody) => {
-    const d = dash.data("documentation");
+  dash.draw("setups-table", (tbody) => {
+    const d = dash.data("setups");
     tbody.replaceChildren();
     if (d.status !== "ok") return;
-    const s0 = (v) => `${d3.format("+.0f")(+v)}%`;
+    for (const r of d.data) {
+      const tr = tbody.insertRow();
+      tr.dataset.key = encodeURIComponent(r.setup);
+      [r.label, `${r.passed} of ${r.runs}`, rp.fmt.f2(+r.invalidPerRun), rp.fmt.f2(+r.turns), rp.fmt.int(+r.tokensPerRun), rp.fmt.usd4(+r.costPerRun)]
+        .forEach((text, i) => { const td = tr.insertCell(); td.textContent = text; if (i) td.className = "rp-num"; });
+    }
+  });
+
+  // Paired comparisons; each table lists the rows named in its tbody's data-keys.
+  dash.draw("compare-table", (tbody) => {
+    const d = dash.data("comparisons");
+    tbody.replaceChildren();
+    if (d.status !== "ok") return;
+    const keys = (tbody.dataset.keys || "").split(" ");
+    for (const r of d.data.filter((r) => keys.includes(r.key))) {
+      const tr = tbody.insertRow();
+      tr.dataset.key = encodeURIComponent(r.key);
+      [r.change, r.language, rp.fmt.spct0(+r.tokensChangePct), rp.fmt.spct0(+r.costChangePct), `${rp.fmt.spct0(+r.costLowPct)} to ${rp.fmt.spct0(+r.costHighPct)}`, rp.fmt.s2(+r.turnsChange)]
+        .forEach((text, i) => { const td = tr.insertCell(); td.textContent = text; if (i > 1) td.className = "rp-num"; });
+    }
+  });
+
+  dash.draw("public-table", (tbody) => {
+    const d = dash.data("public_benchmarks");
+    tbody.replaceChildren();
+    if (d.status !== "ok") return;
     for (const r of d.data) {
       const tr = tbody.insertRow();
       tr.dataset.key = encodeURIComponent(r.key);
-      const cells = [r.change, r.api, rp.fmt.f2(+r.invalidBefore), rp.fmt.f2(+r.invalidAfter), rp.fmt.f2(+r.turnsBefore), rp.fmt.f2(+r.turnsAfter), s0(r.costChangePct), `${s0(r.costLowPct)} to ${s0(r.costHighPct)}`];
-      cells.forEach((text, i) => { const td = tr.insertCell(); td.textContent = text; if (i > 1) td.className = "rp-num"; });
+      const score = (v, who) => (v == null || v === "" ? "–" : `${rp.fmt.f1(+v)}% (${who})`);
+      [r.benchmark, r.tests, score(r.bestScore, r.bestModel), score(r.bestClaude, r.bestClaudeModel), r.notes].forEach((text, i) => {
+        const td = tr.insertCell(); td.textContent = text; if (i === 2 || i === 3) td.className = "rp-num";
+      });
+      const td = tr.insertCell();
+      if (/^https:\/\//.test(r.source)) { const a = document.createElement("a"); a.href = r.source; a.target = "_blank"; a.rel = "noopener"; a.textContent = `${r.sourceKind}, ${r.asOf}`; td.append(a); }
+      else td.textContent = `${r.sourceKind}, ${r.asOf}`;
     }
   });
 </script>
 
 <script>
-  const APIS = ["Conventional", "Unfamiliar"];
   // Planted mistakes: one stacked bar without a check, one with.
   dash.draw("planted", (el) => {
     const d = dash.data("planted");
@@ -404,32 +413,28 @@ const r = await shop.customers_search({ tag: "vip", limit: 50, cursor: c });   /
     rp.tooltip(g, wrap, tip, (s) => [`${s.name}`, `${s.outcome}: ${rp.fmt.int(s.v)} of ${rp.fmt.int(s.total)}`]);
   });
 
-  // Cost per run split into parts, one panel per API.
+  // Cost per run split into parts, one bar per setup.
   dash.draw("parts", (el) => {
     const d = dash.data("cost_parts");
     if (!rp.ready(el, d)) return;
-    const rows = d.data, order = ["B", "C", "H", "PC", "PH"], parts = [["necessary", "One program and the answer"], ["recovery", "Recovery turns"], ["exploration", "Exploration turns"]];
-    const panel = order.length * 26 + 30;
-    const width = Math.max(280, el.clientWidth), height = 2 * panel + 26;
-    const { wrap, svg, tip } = rp.frame(el, width, height, "Cost per run split into the necessary turns, recovery turns and exploration turns, by setup and API");
-    const { t, width: lw } = rp.yLabels(svg, APIS.flatMap((a) => order.map((s) => `${a}|${s}`)), (k) => rows.find((r) => `${r.api}|${r.setup}` === k)?.label ?? "");
-    const left = Math.min(lw + 10, width * 0.48), right = 58, bottom = height - 22;
+    const rows = d.data, parts = [["necessary", "One program and the answer"], ["recovery", "Recovery turns"], ["exploration", "Exploration turns"]];
+    const keys = rows.map((r) => r.setup);
+    const width = Math.max(280, el.clientWidth), height = rows.length * 32 + 26;
+    const { wrap, svg, tip } = rp.frame(el, width, height, "Cost per run split into the necessary turns, recovery turns and exploration turns, by setup");
+    const { t, width: lw } = rp.yLabels(svg, keys, (s) => rows.find((r) => r.setup === s).label);
+    const left = Math.min(lw + 10, width * 0.5), right = 64, bottom = height - 22;
     rp.fit(t, left - 10);
     const x = d3.scaleLinear().domain([0, d3.max(rows, (r) => +r.costPerRun) || 1]).nice().range([left, width - right]);
-    APIS.forEach((api, p) => svg.append("text").attr("class", "rp-ylabel").attr("x", 0).attr("y", p * panel + 12).style("font-weight", "600").text(`${api} API`));
-    const yOf = (r) => APIS.indexOf(r.api) * panel + 22 + order.indexOf(r.setup) * 26;
-    t.attr("x", left - 8).attr("y", (k) => { const [a, s] = k.split("|"); return APIS.indexOf(a) * panel + 22 + order.indexOf(s) * 26 + 9; });
+    const y = d3.scaleBand().domain(keys).range([0, bottom]).padding(0.3);
+    t.attr("x", left - 8).attr("y", (s) => y(s) + y.bandwidth() / 2);
     rp.axis(svg, x, bottom, width, rp.fmt.usd4);
-    const segs = rows.filter((r) => order.includes(r.setup)).flatMap((r) => {
-      let at = 0;
-      return parts.map(([k, name], i) => { const s = { r, name, i, at, v: +r[k] }; at += +r[k]; return s; });
-    });
+    const segs = rows.flatMap((r) => { let at = 0; return parts.map(([k, name], i) => { const s = { r, name, i, at, v: +r[k] }; at += +r[k]; return s; }); });
     const g = svg.append("g").selectAll("rect").data(segs.filter((s) => s.v > 0)).join("rect")
-      .attr("x", (s) => x(s.at)).attr("width", (s) => Math.max(0, x(s.at + s.v) - x(s.at) - 2)).attr("y", (s) => yOf(s.r)).attr("height", 18).attr("rx", 2)
+      .attr("x", (s) => x(s.at)).attr("width", (s) => Math.max(1, x(s.at + s.v) - x(s.at) - 2)).attr("y", (s) => y(s.r.setup)).attr("height", y.bandwidth()).attr("rx", 2)
       .style("fill", (s) => color(s.i));
-    svg.append("g").selectAll("text").data(rows.filter((r) => order.includes(r.setup))).join("text").attr("class", "rp-value")
-      .attr("x", (r) => x(+r.costPerRun) + 4).attr("y", (r) => yOf(r) + 9).attr("dy", "0.35em").text((r) => rp.fmt.usd4(+r.costPerRun));
-    rp.tooltip(g, wrap, tip, (s) => [`${s.r.label} · ${s.r.api} API`, `${s.name}: ${rp.fmt.usd5(s.v)}`, `Recovery ${s.r.recoveryPct}% · exploration ${s.r.explorationPct}% of the run's cost`]);
+    svg.append("g").selectAll("text").data(rows).join("text").attr("class", "rp-value")
+      .attr("x", (r) => x(+r.costPerRun) + 4).attr("y", (r) => y(r.setup) + y.bandwidth() / 2).attr("dy", "0.35em").text((r) => rp.fmt.usd4(+r.costPerRun));
+    rp.tooltip(g, wrap, tip, (s) => [s.r.label, `${s.name}: ${rp.fmt.usd5(s.v)}`, `Recovery ${s.r.recoveryPct}% · exploration ${s.r.explorationPct}% of the run's cost`]);
   });
 
   dash.draw("turn-table", (tbody) => {
