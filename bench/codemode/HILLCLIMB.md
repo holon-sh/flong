@@ -105,7 +105,7 @@ Each round follows the same procedure:
 
 - **One change per round**, compared pair by pair against a control run of the incumbent made the same day.
 - **Only train transcripts are read** when proposing changes.
-- **Held-out results are scored every round.** A change is kept only if held-out points the same way. The headline is a final confirmation run on held-out, with Opus added.
+- **Held-out results are scored every round.** A change is kept only if held-out points the same way. The headline is a final confirmation run on held-out, with Sonnet and Haiku; there are no Opus runs on the new benchmark (§6).
 - **Every attempt is logged, including losers,** in `hillclimb/log.md`, with a `vN/` directory per round: `change.md`, `change.patch`, `results.jsonl` and a summary.
 - **After two failed rounds in a row, stop and diagnose.** Re-run the cost breakdown and sort what's left into buckets before trying more changes.
 
@@ -121,3 +121,9 @@ Estimates come from the recorded per-episode costs, and from MCPMark's average o
    - The baseline, six rounds and an Opus confirmation together: $150–300.
 
 Runs need an API key. The one used earlier should be rotated.
+
+**Decided on 2026-12-04:**
+
+- Round 1 runs as described.
+- The server survey runs.
+- The new benchmark has a $150 ceiling, for fewer rounds and no Opus runs at all.
