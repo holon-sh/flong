@@ -7,9 +7,6 @@ use crate::schema::{Literal, LiteralKind};
 use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Scope, Type};
 use crate::tools::{Refusal, Tools, doc, encode_tools};
 
-const IMPORT: &str =
-    r#"import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";"#;
-
 const CLIENT: &str = r#"export class ToolError extends Error {
   constructor(tool, result, reason) {
     super(`${tool}: ${reason}`);
@@ -19,18 +16,15 @@ const CLIENT: &str = r#"export class ToolError extends Error {
   }
 }
 const text = result => Array.isArray(result.content) ? result.content.filter(part => part.type === "text").map(part => part.text).join("\n") : "";
-const validator = new AjvJsonSchemaValidator();
 export function client(caller) {
-  const call = async ({ name, inputSchema, outputSchema }, input) => {
-    const checked = validator.getValidator(inputSchema)(input);
-    if (!checked.valid) throw new TypeError(`${name}: invalid arguments: ${checked.errorMessage}`);
-    const result = await caller.callTool({ name, arguments: input });
-    if (result.isError) throw new ToolError(name, result, text(result) || "the tool failed");
-    if (outputSchema === undefined) return result;
-    if (typeof result.structuredContent !== "object" || result.structuredContent === null) throw new ToolError(name, result, "the tool declares an output schema and its result has no structured content");
+  const call = async (tool, structured, input) => {
+    const result = await caller.callTool({ name: tool, arguments: input });
+    if (result.isError) throw new ToolError(tool, result, text(result) || "the tool failed");
+    if (!structured) return result;
+    if (typeof result.structuredContent !== "object" || result.structuredContent === null) throw new ToolError(tool, result, "the tool declares an output schema and its result has no structured content");
     return result.structuredContent;
   };
-  return Object.fromEntries(tools.map(tool => [tool.name, (input = {}) => call(tool, input)]));
+  return Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, input)]));
 }
 "#;
 
@@ -184,7 +178,7 @@ pub fn package(_: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refus
     Ok(vec![
         (
             "index.mjs",
-            format!("{IMPORT}\n\nexport const tools = JSON.parse({listed});\n{CLIENT}"),
+            format!("export const tools = JSON.parse({listed});\n{CLIENT}"),
         ),
         (
             "index.d.mts",

@@ -58,20 +58,18 @@ impl Spelling {
     }
 }
 
-const IMPORTS: &str = "# mypy: disable-error-code=\"overload-cannot-match, import-untyped\"
+const IMPORTS: &str = "# mypy: disable-error-code=overload-cannot-match
 from __future__ import annotations
 
 import builtins as _builtins
 import json as _json
 import typing as _typing";
 
-const SDK_IMPORTS: &str = "import jsonschema as _jsonschema
-
-from mcp.types import CallToolResult as _CallToolResult
+const SDK_IMPORTS: &str = "from mcp.types import CallToolResult as _CallToolResult
 from mcp.types import TextContent as _TextContent";
 
 // The stub declares what the module exports, without the code: what a reader needs.
-const STUB_IMPORTS: &str = "# mypy: disable-error-code=\"overload-cannot-match\"";
+const STUB_IMPORTS: &str = "# mypy: disable-error-code=overload-cannot-match";
 
 const CALLER: &str = "class Caller(_typing.Protocol):
     async def call_tool(self, name: _builtins.str, arguments: _builtins.dict[_builtins.str, _typing.Any] | None = None) -> _CallToolResult: ...
@@ -90,16 +88,7 @@ def _complete(tool: _builtins.str, result: _CallToolResult) -> _CallToolResult:
 def _structured(tool: _builtins.str, result: _CallToolResult) -> _typing.Any:
     if _complete(tool, result).structured_content is None:
         raise ToolError(tool, result, \"the result has no structured content\")
-    return result.structured_content
-
-_INPUTS = {tool[\"name\"]: tool[\"inputSchema\"] for tool in TOOLS}
-
-def _arguments(tool: _builtins.str, arguments: _typing.Mapping[_builtins.str, _builtins.object]) -> _builtins.dict[_builtins.str, _typing.Any]:
-    try:
-        _jsonschema.validate(arguments, _INPUTS[tool])
-    except _jsonschema.ValidationError as error:
-        raise TypeError(f\"{tool}: invalid arguments at {error.json_path}: {error.message}\") from None
-    return {**arguments}";
+    return result.structured_content";
 
 fn identifier(name: &str) -> bool {
     let mut bytes = name.bytes();
@@ -399,7 +388,7 @@ fn write_method(
     doc: &[String],
 ) -> (String, String) {
     let name = quoted(tool);
-    let call = format!("await self._caller.call_tool({name}, _arguments({name}, arguments))");
+    let call = format!("await self._caller.call_tool({name}, {{**arguments}})");
     let output = format!("Outputs.{method}");
     let (returned, result) = if structured {
         let cast = quoted(&output);
