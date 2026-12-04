@@ -14,6 +14,7 @@
 //   PC  Python, flong types        flong's module (before tool docs), not checked
 //   PH  as PC, with flong's documented module and argument-checking client
 //   PI  as PH, and every program must pass mypy --strict, with no Any, cast or type: ignore
+//   PS  as PH, showing flong's stub (__init__.pyi) instead of the module: round 1 of HILLCLIMB.md
 
 import ts from "typescript";
 import fs from "node:fs";
@@ -24,27 +25,30 @@ import { fileURLToPath } from "node:url";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SUITES, CLIENT_NAME, type Suite } from "./suites.mts";
 
-export type SetupId = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "PB" | "PC" | "PH" | "PI";
+export type SetupId = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "PB" | "PC" | "PH" | "PI" | "PS";
 export const SETUPS: Record<SetupId, string> = {
   A: "tool-calling", B: "code-untyped", C: "code-typed-docs", D: "code-type-checked", E: "code-type-checked-full-docs",
   F: "code-type-checked-no-escapes", G: "code-type-checked-bare-schemas", H: "code-flong-docs", I: "code-flong-docs-checked-no-escapes",
   PB: "python-untyped", PC: "python-flong-types", PH: "python-flong-docs", PI: "python-flong-docs-mypy-no-escapes",
+  PS: "python-flong-stub",
 };
-const PYTHON = new Set<SetupId>(["PB", "PC", "PH", "PI"]);
+const PYTHON = new Set<SetupId>(["PB", "PC", "PH", "PI", "PS"]);
 export const isPython = (setup: SetupId) => PYTHON.has(setup);
 
 // ---- the generated clients: before tool docs, and with them -------------------------
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-type Version = "before" | "docs";
-const GENERATED: Record<Version, string> = { before: path.join(root, "generated"), docs: path.join(root, "generated-docs") };
-const versionOf = (setup: SetupId): Version => ["H", "I", "PH", "PI"].includes(setup) ? "docs" : "before";
+// generated/ is flong before tool docs, generated-docs/ with them, generated-compact/ with the Python stub.
+type Version = "before" | "docs" | "compact";
+const GENERATED: Record<Version, string> = { before: path.join(root, "generated"), docs: path.join(root, "generated-docs"), compact: path.join(root, "generated-compact") };
+const versionOf = (setup: SetupId): Version => setup === "PS" ? "compact" : ["H", "I", "PH", "PI"].includes(setup) ? "docs" : "before";
 const read = (version: Version, suite: Suite, file: string) => fs.readFileSync(path.join(GENERATED[version], "clients", CLIENT_NAME[suite], file), "utf8");
 const bySuite = <T,>(f: (suite: Suite) => T): Record<Suite, T> => ({ standard: f("standard"), hard: f("hard") });
-const DECLARATIONS = { before: bySuite(s => read("before", s, "index.d.mts")), docs: bySuite(s => read("docs", s, "index.d.mts")) };
+const DECLARATIONS = { before: bySuite(s => read("before", s, "index.d.mts")), docs: bySuite(s => read("docs", s, "index.d.mts")), compact: bySuite(s => read("compact", s, "index.d.mts")) };
 // The module as the model sees it: without the embedded JSON Schemas, which would describe the API a second time.
 const pythonModule = (version: Version, suite: Suite) => read(version, suite, "__init__.py").replace(/^TOOLS: .*$/m, "TOOLS: _builtins.list[_builtins.dict[_builtins.str, _typing.Any]] = [...]  # omitted");
-const PYTHON_MODULES = { before: bySuite(s => pythonModule("before", s)), docs: bySuite(s => pythonModule("docs", s)) };
+// The stub has no code and no embedded schemas, so it is shown as generated.
+const PYTHON_MODULES = { before: bySuite(s => pythonModule("before", s)), docs: bySuite(s => pythonModule("docs", s)), compact: bySuite(s => read("compact", s, "__init__.pyi")) };
 const PYTHON_CLASS: Record<Suite, string> = { standard: "Shop", hard: "ShopHard" };
 const load = async (version: Version, suite: Suite) => (await import(path.join(GENERATED[version], "clients", CLIENT_NAME[suite], "index.mjs"))).client;
 const FLONG_CLIENTS = { before: { standard: await load("before", "standard"), hard: await load("before", "hard") }, docs: { standard: await load("docs", "standard"), hard: await load("docs", "hard") } };
@@ -87,7 +91,7 @@ export function systemPrompt(setup: SetupId, suite: Suite = "standard"): string 
     case "G": return `${systemPrompt("D", suite)}\n\nThe same tools' JSON Schemas:\n\n${schemas(suite, bare)}`;
     case "F": case "I": return `${RULES}\n\n${CODE_RULES}\n${TS_GATE}${TS_NO_ESCAPES}\n\n${declared(version, suite)}\n\n${descriptions(suite)}`;
     case "PB": return `${RULES}\n\n${pythonRules(suite)}\n\nThe tools, with their JSON Schemas:\n\n${schemas(suite)}\n\n${descriptions(suite)}`;
-    case "PC": case "PH": return `${RULES}\n\n${pythonRules(suite)}\n\n${moduled(version, suite)}\n\n${descriptions(suite)}`;
+    case "PC": case "PH": case "PS": return `${RULES}\n\n${pythonRules(suite)}\n\n${moduled(version, suite)}\n\n${descriptions(suite)}`;
     case "PI": return `${RULES}\n\n${pythonRules(suite)}\n${PY_GATE}\n\n${moduled(version, suite)}\n\n${descriptions(suite)}`;
   }
 }

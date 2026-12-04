@@ -1,0 +1,4 @@
+[project]
+name = "bench-clients"
+version = "0"
+dependencies = ["mcp==2.3.0"]

@@ -55,6 +55,7 @@ for (const [id, from, to] of [
     F: ["export interface Inputs", "may not opt out"], G: ["export interface Inputs", '"inputSchema"'], H: ["export interface Inputs", "/**"],
     I: ["export interface Inputs", "/**", "may not opt out"], PB: ['"inputSchema"', "async def main"], PC: ["class Inputs", "async def main"],
     PH: ["class Inputs", '"""'], PI: ["class Inputs", '"""', "mypy --strict"],
+    PS: ["class Inputs", '"""', "Literal[\"free\", \"pro\", \"enterprise\"]"],
   };
   for (const setup of Object.keys(SETUPS) as (keyof typeof SETUPS)[]) for (const suite of ["standard", "hard"] as const) {
     const prompt = systemPrompt(setup, suite);
@@ -75,6 +76,7 @@ for (const [id, from, to] of [
     ["I", (t: (typeof TASKS)[number]) => suite === "standard" ? t.oracle : HARD_ORACLES[t.id]],
     ["PI", (t: (typeof TASKS)[number]) => PYTHON_ORACLES[suite][t.id]],
     ["PC", (t: (typeof TASKS)[number]) => PYTHON_ORACLES[suite][t.id]],
+    ["PS", (t: (typeof TASKS)[number]) => PYTHON_ORACLES[suite][t.id]],
   ] as const) {
     const results = await Promise.all(TASKS.map(async t => {
       const s = await openSession(suite);

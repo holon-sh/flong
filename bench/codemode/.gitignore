@@ -9,3 +9,6 @@ generated*/_p_*.py
 generated*/_r_*.jsonl
 generated*/clients/**/__pycache__
 generated*/__pycache__
+generated-compact/node_modules
+generated-compact/__program.mts
+results/hillclimb/*/transcripts/
