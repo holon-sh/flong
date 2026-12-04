@@ -1,7 +1,9 @@
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::thread;
 
 const SERVER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/server.py");
 
@@ -210,6 +212,46 @@ fn a_url_gets_its_servers_token_from_the_environment() {
         token("wrong").exits(2).names(TOKEN);
         token("right").exits(0);
     }
+}
+
+#[test]
+fn a_tls_failure_says_tls_and_suggests_http_when_the_server_does_not_speak_tls() {
+    let project = Project::new("tls-errors", &[("go.mod", GO_MOD)]);
+    let http = HttpServer::start("unauthorized");
+    let https = http.1.replacen("http://", "https://", 1);
+    let outcome = project.generate(&[&format!("orders={https}")]);
+    outcome.exits(2).names(&https);
+    outcome.names("did not speak TLS");
+    outcome.names(&http.1);
+    assert!(
+        !outcome.message.contains("InvalidContentType"),
+        "{}",
+        outcome.message
+    );
+    assert!(
+        !outcome.message.contains("MCP_TOKEN"),
+        "{}",
+        outcome.message
+    );
+    assert!(!project.0.join("clients").exists());
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!(
+        "https://127.0.0.1:{}/mcp",
+        listener.local_addr().unwrap().port()
+    );
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 512];
+        let _ = stream.read(&mut buf);
+        let _ = stream.write_all(&[0x15, 0x03, 0x03, 0x00, 0x02, 0x02, 0x28]);
+    });
+    let outcome = project.generate(&[&format!("orders={url}")]);
+    server.join().unwrap();
+    outcome.exits(2).names(&url);
+    outcome.names("TLS error:");
+    outcome.names("HandshakeFailure");
+    assert!(!outcome.message.contains("http://"), "{}", outcome.message);
 }
 
 #[test]
