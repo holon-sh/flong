@@ -48,7 +48,7 @@ flong generate -s huggingface=https://huggingface.co/mcp
 flong check
 ```
 
-A generated client calls its server through the language's official MCP SDK, and a wrong tool name or argument is a type error. Each method's documentation carries the tool's description and the limits its types can't express, such as a maximum.
+A generated client calls its server through the language's official MCP SDK, and a wrong tool name or argument is a type error.
 
 ### Python
 
