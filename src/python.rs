@@ -6,7 +6,7 @@ use crate::json::quoted;
 use crate::names::{Allocator, Map, ascii_words, server_identifier, type_identifier, unusable};
 use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
 use crate::share::{Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Scope, Type};
-use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, plain, section};
+use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, section};
 
 pub const KEYWORDS: [&str; 35] = [
     "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
@@ -296,15 +296,39 @@ fn map(item: &str) -> String {
     format!("_builtins.dict[_builtins.str, {item}]")
 }
 
-fn docstring(name: &str, tool: &Tool) -> String {
+const WIDTH: usize = 80;
+
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+fn wrap(line: &str, hang: usize) -> Vec<String> {
+    if line.chars().count() <= WIDTH {
+        return vec![line.into()];
+    }
+    let (mut lines, mut current) = (Vec::new(), line[..indent(line)].to_string());
+    for word in line.split_whitespace() {
+        let fresh = current.trim_start().is_empty();
+        if !fresh && current.chars().count() + 1 + word.chars().count() > WIDTH {
+            lines.push(mem::replace(&mut current, " ".repeat(hang)));
+        } else if !fresh {
+            current.push(' ');
+        }
+        current.push_str(word);
+    }
+    lines.push(current);
+    lines
+}
+
+fn docstring(tool: &Tool) -> String {
     let Doc {
         description,
         arguments,
         returns,
     } = doc(tool);
+    let described = description.len();
     let field = |path: &str, note: &str| format!("        {path}: {note}");
     let lines = paragraphs([
-        vec![format!("Calls the {} tool.", plain(name))],
         description,
         section(
             &["Args:", "    **arguments: The tool's arguments."],
@@ -317,17 +341,23 @@ fn docstring(name: &str, tool: &Tool) -> String {
             field,
         ),
     ]);
-    let escaped = lines.iter().map(|line| {
+    let mut source = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let quotes = if i == 0 { "\"\"\"" } else { "" };
         let line = line.replace('\\', "\\\\").replace('"', "\\\"");
-        format!("        {line}").trim_end().to_string()
-    });
-    let text = escaped.collect::<Vec<_>>().join("\n");
-    let close = if lines.len() == 1 { "" } else { "\n        " };
-    format!("\n        \"\"\"{}{close}\"\"\"", text.trim_start())
+        let line = format!("        {quotes}{line}");
+        let hang = if i < described { 0 } else { 4 };
+        source.extend(wrap(line.trim_end(), indent(&line) + hang));
+    }
+    match source.as_slice() {
+        [] => String::new(),
+        [line] if line.chars().count() + 3 <= WIDTH => format!("\n{line}\"\"\""),
+        lines => format!("\n{}\n        \"\"\"", lines.join("\n")),
+    }
 }
 
 fn write_method(name: &str, tool: &Tool, method: &str, arguments: &[String]) -> String {
-    let docstring = docstring(name, tool);
+    let docstring = docstring(tool);
     let name = quoted(name);
     let call = format!("await self._caller.call_tool({name}, {{**arguments}})");
     let output = format!("Outputs.{method}");

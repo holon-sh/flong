@@ -399,11 +399,16 @@ fn write_client(tools: &Tools, symbols: &[[String; 3]]) -> String {
         } = doc(tool);
         let item = |path: &str, note: &str| format!("  - {path}: {note}");
         let lines = paragraphs([
-            vec![format!("{method} calls the {} tool.", plain(name))],
             description,
             section(&["Arguments:"], &arguments, item),
             section(&["Returns:"], &returns, item),
         ]);
+        let lead = vec![format!("{method} calls the {} tool.", plain(name))];
+        let lines = if lines.is_empty() {
+            lines
+        } else {
+            paragraphs([lead, lines])
+        };
         client.push('\n');
         for line in lines {
             let line = format!("// {line}");
