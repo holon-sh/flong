@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::env;
 use std::error::Error;
 
@@ -16,20 +15,8 @@ pub struct Server<'a> {
 }
 
 enum Source<'a> {
-    Url(Cow<'a, str>),
+    Url(String),
     Command(&'a str),
-}
-
-impl<'a> Source<'a> {
-    fn parse(source: &'a str) -> Source<'a> {
-        if source.starts_with("http://") || source.starts_with("https://") {
-            Source::Url(Cow::Borrowed(source))
-        } else if has_port(source) {
-            Source::Url(Cow::Owned(format!("http://{source}")))
-        } else {
-            Source::Command(source)
-        }
-    }
 }
 
 fn has_port(source: &str) -> bool {
@@ -58,7 +45,13 @@ impl<'a> Server<'a> {
         match word.split_once('=') {
             Some((name, source)) if named(name) && !source.is_empty() => Ok(Server {
                 name,
-                source: Source::parse(source),
+                source: if source.starts_with("http://") || source.starts_with("https://") {
+                    Source::Url(source.into())
+                } else if has_port(source) {
+                    Source::Url(format!("http://{source}"))
+                } else {
+                    Source::Command(source)
+                },
             }),
             _ => Err(format!(
                 "-s {word}: write NAME=URL or NAME=COMMAND, with NAME in lower-case letters, digits and hyphens"
@@ -75,7 +68,7 @@ impl<'a> Server<'a> {
             Source::Command(command) => {
                 return list_command(command).map_err(|reason| format!("{command}: {reason}"));
             }
-            Source::Url(url) => url.as_ref(),
+            Source::Url(url) => url.as_str(),
         };
         let variable = format!("{}_MCP_TOKEN", self.directory().to_uppercase());
         let token = env::var(&variable).ok();
