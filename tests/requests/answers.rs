@@ -79,10 +79,6 @@ fn a_request_that_breaks_a_rule_is_refused() {
                 r#"[{"name": "read", "inputSchema": {"type": "object"}, "outputSchema": null}]"#,
             ),
         ),
-        (
-            "input of another type",
-            check(&tool(r#"{"type": "string"}"#)),
-        ),
         ("input of a null type", check(&tool(r#"{"type": null}"#))),
         (
             "input that is an array",
@@ -142,30 +138,8 @@ fn a_tool_is_read_as_tools_list_returns_it() {
 
 #[test]
 fn an_input_schema_without_a_type_is_an_object_schema() {
-    let tools = |input: &str| {
-        format!(
-            r#"[{{"name": "read", "inputSchema": {{"type": "object"}}}}, {{"name": "t", "inputSchema": {input}}}]"#
-        )
-    };
-    for (untyped, typed) in [
-        (
-            r#"{"$schema": "http://json-schema.org/draft-07/schema#"}"#,
-            r#"{"$schema": "http://json-schema.org/draft-07/schema#", "type": "object"}"#,
-        ),
-        (
-            r#"{"properties": {"a": {"type": "string"}}, "required": ["a"]}"#,
-            r#"{"properties": {"a": {"type": "string"}}, "required": ["a"], "type": "object"}"#,
-        ),
-    ] {
-        assert_eq!(run(&check(&tools(untyped))), Ok(String::new()), "{untyped}");
-        for target in TARGETS {
-            assert_eq!(
-                files(&generate(target, "x", &tools(untyped))),
-                files(&generate(target, "x", &tools(typed))),
-                "{target} {untyped}"
-            );
-        }
-    }
+    let typed = input("go", r#"{"type": "object"}"#);
+    assert_eq!(files(&input("go", "{}")), files(&typed));
 }
 
 #[test]

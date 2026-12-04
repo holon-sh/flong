@@ -40,7 +40,8 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
     if !matches!(typed, Value::String(typed) if typed == "object") {
         refuse!("{name}: inputSchema must have type object");
     }
-    let (input, output) = (Value::Object(std::mem::take(input)), listed.output);
+    let input = Value::Object(std::mem::take(input));
+    let output = listed.output;
     Ok((name, Tool { input, output }))
 }
 
