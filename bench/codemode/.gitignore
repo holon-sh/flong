@@ -1,3 +1,4 @@
 node_modules/
 generated/node_modules
 generated/__program.mts
+results/transcripts/

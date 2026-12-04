@@ -1,99 +1,183 @@
-// Summarises results/mutants.json (and results/runs.jsonl, once model runs
-// exist) into results/summary.json and prints markdown tables.
+// Summarises the error study (results/mutants*.json) and the model runs
+// (results/runs*.jsonl) for both suites into results/summary.json, and prints
+// markdown tables.
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { MutantResult, Family } from "./mutate.mts";
+import type { MutantResult } from "./mutate.mts";
 import type { RunRecord } from "./run.mts";
+import { escapes } from "./setups.mts";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const res = (f: string) => path.join(root, "results", f);
-const FAMILY_LABEL: Record<Family, string> = {
-  tool_name: "Hallucinated tool name", arg_name: "Argument key in wrong case", arg_type: "Number sent as string",
-  enum_value: "Enum value in wrong case", result_field: "Misread result field", control_date: "Control: wrong date", control_sign: "Control: wrong amount or sign",
+const FAMILY_LABEL: Record<string, string> = {
+  tool_name: "Hallucinated tool name", arg_name: "Argument key in the wrong case", arg_type: "Number sent as a string",
+  enum_value: "Enum value in the wrong case", result_field: "Misread result field", money_as_number: "Money object used as a number",
+  control_date: "Control: wrong date", control_sign: "Control: wrong amount or sign",
 };
+const PAGINATION = /nextCursor|next_page_token|page_token|pageToken|next_cursor/;
 
-// ---- mutation study ---------------------------------------------------------------
+// ---- error study -------------------------------------------------------------------
 type Cls = "caught_by_checker" | "rejected_by_server" | "crashed" | "silent_wrong" | "latent" | "benign";
-const mutants: MutantResult[] = JSON.parse(fs.readFileSync(res("mutants.json"), "utf8"));
-const pairs = new Map<string, { u: MutantResult; c: MutantResult }>();
-for (const m of mutants) { const k = `${m.task}|${m.site}`; const p = pairs.get(k) ?? ({} as { u: MutantResult; c: MutantResult }); if (m.checked) p.c = m; else p.u = m; pairs.set(k, p); }
-// An unchecked mutant whose run happened to come out right, but which the checker
-// rejects, is a latent bug unless it only touched a type annotation.
-const classify = (p: { u: MutantResult; c: MutantResult }, checked: boolean): Cls => {
-  const m = checked ? p.c : p.u;
-  if (!checked && m.outcome === "benign" && p.c.outcome === "caught_by_checker" && m.site.includes("nextCursor")) return "latent";
-  return m.outcome;
-};
-const families = Object.keys(FAMILY_LABEL) as Family[];
-const classes: Cls[] = ["caught_by_checker", "rejected_by_server", "crashed", "silent_wrong", "latent", "benign"];
-const byFamily = families.map(f => {
-  const ps = [...pairs.values()].filter(p => p.u.family === f);
-  const count = (checked: boolean) => Object.fromEntries(classes.map(c => [c, ps.filter(p => classify(p, checked) === c).length]));
-  return { family: f, label: FAMILY_LABEL[f], n: ps.length, unchecked: count(false), checked: count(true) };
-});
-const typeFamilies = byFamily.filter(f => !f.family.startsWith("control"));
-const sum = (k: "unchecked" | "checked", c: Cls) => typeFamilies.reduce((s, f) => s + (f[k] as Record<string, number>)[c], 0);
-const nType = typeFamilies.reduce((s, f) => s + f.n, 0);
-const typePairs = [...pairs.values()].filter(p => !p.u.family.startsWith("control"));
-const realBugs = typePairs.filter(p => classify(p, false) !== "benign");
-const falsePositives = typePairs.filter(p => p.u.outcome === "benign" && p.c.outcome === "caught_by_checker" && classify(p, false) === "benign");
-const mutation = {
-  mutants: pairs.size, typeMutants: nType, controlMutants: pairs.size - nType,
-  realBugs: realBugs.length,
-  caughtBeforeRun: realBugs.filter(p => p.c.outcome === "caught_by_checker").length,
-  uncheckedSilentWrong: sum("unchecked", "silent_wrong"), uncheckedLatent: sum("unchecked", "latent"),
-  uncheckedRejectedByServer: sum("unchecked", "rejected_by_server"), uncheckedCrashed: sum("unchecked", "crashed"),
-  uncheckedBadServerCalls: typePairs.reduce((s, p) => s + (["rejected_by_server"].includes(p.u.outcome) ? 1 : 0), 0),
-  uncheckedPartialWrites: typePairs.filter(p => p.u.writesBeforeFailure > 0).length,
-  checkedPartialWrites: typePairs.filter(p => p.c.writesBeforeFailure > 0).length,
-  falsePositives: falsePositives.map(p => ({ task: p.u.task, site: p.u.site })),
-  checkerMissed: typePairs.filter(p => p.c.outcome !== "caught_by_checker" && classify(p, false) !== "benign").map(p => ({ task: p.u.task, site: p.u.site, outcome: p.c.outcome })),
-  controlsCaught: [...pairs.values()].filter(p => p.u.family.startsWith("control") && p.c.outcome === "caught_by_checker").length,
-  byFamily,
-  examples: {
-    silent: typePairs.filter(p => classify(p, false) === "silent_wrong").slice(0, 6).map(p => ({ task: p.u.task, site: p.u.site })),
-    latent: typePairs.filter(p => classify(p, false) === "latent").slice(0, 3).map(p => ({ task: p.u.task, site: p.u.site })),
-  },
-};
+interface Pair { u: MutantResult; c: MutantResult }
+// A mutant whose run came out right only because every result fit on one page
+// is a latent bug, with or without the checker.
+const classify = (m: MutantResult): Cls => m.outcome === "benign" && PAGINATION.test(m.site) ? "latent" : m.outcome;
 
-console.log(`## Error interception (${mutation.mutants} mutants, ${mutation.typeMutants} type-level, ${mutation.controlMutants} controls)\n`);
-console.log("| Mistake | n | Unchecked: rejected by server | crashed | silent wrong | latent | Checked: caught before run |");
-console.log("|---|---|---|---|---|---|---|");
-for (const f of byFamily) console.log(`| ${f.label} | ${f.n} | ${f.unchecked.rejected_by_server} | ${f.unchecked.crashed} | ${f.unchecked.silent_wrong} | ${f.unchecked.latent} | ${f.checked.caught_by_checker} |`);
-console.log(`\nReal bugs among type-level mutants: ${mutation.realBugs}; caught before running: ${mutation.caughtBeforeRun}. False positives: ${mutation.falsePositives.length}. Missed: ${mutation.checkerMissed.length}.`);
-
-// ---- model runs (if any) ------------------------------------------------------------
-let runs: unknown = null;
-if (fs.existsSync(res("runs.jsonl"))) {
-  const rs: RunRecord[] = fs.readFileSync(res("runs.jsonl"), "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l)).filter((r: RunRecord) => r.stop !== "harness_error");
-  const wilson = (k: number, n: number) => { if (!n) return [0, 0]; const z = 1.96, p = k / n, d = 1 + z * z / n, c = p + z * z / (2 * n), w = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); return [(c - w) / d, (c + w) / d]; };
-  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
-  const models = [...new Set(rs.map(r => r.model))], setups = ["A", "B", "C", "D"].filter(s => rs.some(r => r.setup === s));
-  const cells = models.flatMap(m => setups.map(s => {
-    const xs = rs.filter(r => r.model === m && r.setup === s); const k = xs.filter(r => r.pass).length;
-    return { model: m, setup: s, n: xs.length, pass: k / Math.max(1, xs.length), ci: wilson(k, xs.length),
-      byCategory: Object.fromEntries(["lookup", "aggregate", "mutate", "workflow"].map(c => { const ys = xs.filter(r => r.category === c); return [c, ys.filter(r => r.pass).length / Math.max(1, ys.length)]; })),
-      invalidArgs: mean(xs.map(r => r.invalidArgs + r.unknownTool)), badMutating: mean(xs.map(r => r.badMutatingCalls)), typeErrorRuns: mean(xs.map(r => r.typeErrorRuns)),
-      runtimeErrors: mean(xs.map(r => r.runtimeErrors)), turns: mean(xs.map(r => r.turns)), cost: mean(xs.map(r => r.costUsd)), seconds: mean(xs.map(r => r.seconds)),
-      tokens: mean(xs.map(r => r.inputTokens + r.cacheReadTokens + r.cacheWriteTokens + r.outputTokens)) };
-  }));
-  // Paired comparison on (task, rep): McNemar's exact test.
-  const mcnemar = (m: string, a: string, b: string) => {
-    const key = (r: RunRecord) => `${r.task}|${r.rep}`;
-    const A = new Map(rs.filter(r => r.model === m && r.setup === a).map(r => [key(r), r.pass]));
-    let onlyA = 0, onlyB = 0;
-    for (const r of rs.filter(r => r.model === m && r.setup === b)) { const x = A.get(key(r)); if (x === undefined) continue; if (x && !r.pass) onlyA++; if (!x && r.pass) onlyB++; }
-    const n = onlyA + onlyB, k = Math.min(onlyA, onlyB);
-    let p = 0; for (let i = 0; i <= k; i++) { let c = 1; for (let j = 0; j < i; j++) c = c * (n - j) / (j + 1); p += c / 2 ** n; }
-    return { model: m, a, b, onlyA, onlyB, p: Math.min(1, 2 * p) };
+function mutationSummary(file: string) {
+  if (!fs.existsSync(res(file))) return null;
+  const rows: MutantResult[] = JSON.parse(fs.readFileSync(res(file), "utf8"));
+  const pairs = new Map<string, Pair>();
+  for (const m of rows) { const k = `${m.task}|${m.site}`; const p = pairs.get(k) ?? ({} as Pair); if (m.checked) p.c = m; else p.u = m; pairs.set(k, p); }
+  const all = [...pairs.values()];
+  const typeLevel = all.filter(p => !p.u.family.startsWith("control"));
+  const real = typeLevel.filter(p => classify(p.u) !== "benign");
+  const classes: Cls[] = ["caught_by_checker", "rejected_by_server", "crashed", "silent_wrong", "latent", "benign"];
+  const families = [...new Set(all.map(p => p.u.family))];
+  const byFamily = families.map(f => {
+    const ps = all.filter(p => p.u.family === f);
+    const count = (side: "u" | "c") => Object.fromEntries(classes.map(c => [c, ps.filter(p => classify(p[side]) === c).length]));
+    return { family: f, label: FAMILY_LABEL[f] ?? f, control: f.startsWith("control"), n: ps.length, realBugs: ps.filter(p => classify(p.u) !== "benign").length, unchecked: count("u"), checked: count("c") };
+  });
+  return {
+    mutants: all.length, typeMutants: typeLevel.length, controlMutants: all.length - typeLevel.length,
+    realBugs: real.length,
+    caughtBeforeRun: real.filter(p => p.c.outcome === "caught_by_checker").length,
+    unchecked: Object.fromEntries(classes.map(c => [c, real.filter(p => classify(p.u) === c).length])),
+    checked: Object.fromEntries(classes.map(c => [c, real.filter(p => classify(p.c) === c).length])),
+    partialWrites: { unchecked: typeLevel.filter(p => p.u.writesBeforeFailure > 0).length, checked: typeLevel.filter(p => p.c.writesBeforeFailure > 0).length },
+    falsePositives: typeLevel.filter(p => classify(p.u) === "benign" && p.c.outcome === "caught_by_checker").map(p => ({ task: p.u.task, site: p.u.site })),
+    missed: real.filter(p => p.c.outcome !== "caught_by_checker").map(p => ({ task: p.u.task, family: p.u.family, site: p.u.site, unchecked: classify(p.u), checked: classify(p.c) })),
+    controlsCaught: all.filter(p => p.u.family.startsWith("control") && p.c.outcome === "caught_by_checker").length,
+    byFamily,
+    rows: all.map((p, i) => ({ id: `m${String(i + 1).padStart(3, "0")}`, task: p.u.task, category: p.u.category, family: p.u.family, family_label: FAMILY_LABEL[p.u.family] ?? p.u.family,
+      control: p.u.family.startsWith("control") ? "yes" : "no", mistake: p.u.site, unchecked: classify(p.u), checked: classify(p.c),
+      unchecked_writes_before_failure: p.u.writesBeforeFailure, checked_writes_before_failure: p.c.writesBeforeFailure })),
   };
-  const comparisons = models.flatMap(m => [["A", "B"], ["B", "C"], ["C", "D"], ["A", "D"]].filter(([a, b]) => setups.includes(a) && setups.includes(b)).map(([a, b]) => mcnemar(m, a, b)));
-  runs = { episodes: rs.length, cells, comparisons };
-  console.log(`\n## Model runs (${rs.length} episodes)\n\n| Model | Setup | Pass | 95% CI | Bad calls | Type-rejected runs | Turns | $/task |\n|---|---|---|---|---|---|---|---|`);
-  for (const c of cells) console.log(`| ${c.model} | ${c.setup} | ${(c.pass * 100).toFixed(0)}% | ${(c.ci[0] * 100).toFixed(0)}–${(c.ci[1] * 100).toFixed(0)}% | ${c.invalidArgs.toFixed(2)} | ${c.typeErrorRuns.toFixed(2)} | ${c.turns.toFixed(1)} | ${c.cost.toFixed(4)} |`);
-  for (const c of comparisons) console.log(`${c.model} ${c.a} vs ${c.b}: only ${c.a} passed ${c.onlyA}, only ${c.b} passed ${c.onlyB}, McNemar p=${c.p.toFixed(3)}`);
 }
 
-fs.writeFileSync(res("summary.json"), JSON.stringify({ generatedAt: new Date().toISOString(), mutation, runs }, null, 1));
+// ---- model runs ---------------------------------------------------------------------
+const wilson = (k: number, n: number) => { if (!n) return [0, 0]; const z = 1.96, p = k / n, d = 1 + z * z / n, c = p + z * z / (2 * n), w = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); return [(c - w) / d, (c + w) / d]; };
+const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+const binomP = (a: number, b: number) => { const n = a + b, k = Math.min(a, b); let p = 0; for (let i = 0; i <= k; i++) { let c = 1; for (let j = 0; j < i; j++) c = c * (n - j) / (j + 1); p += c / 2 ** n; } return Math.min(1, 2 * p); };
+const reason = (b: { outcome: string; message?: string }) => {
+  if (b.outcome === "unknown_tool") return "unknown tool";
+  if (b.outcome === "tool_error") return "refused by a business rule";
+  const m = b.message ?? "";
+  if (/must be <=|must be >=|must be < |must be > /.test(m)) return "number out of range";
+  if (/must match format/.test(m)) return "string format";
+  if (/must match pattern/.test(m)) return "string pattern";
+  if (/must NOT have additional properties/.test(m)) return "unknown argument";
+  if (/must have required property/.test(m)) return "missing required argument";
+  if (/must be equal to one of the allowed values|must be equal to constant/.test(m)) return "enum value";
+  if (/must be (integer|number|string|boolean|object|array)/.test(m)) return "wrong type";
+  if (/must match exactly one schema|must NOT be valid/.test(m)) return "union or not-zero rule";
+  if (/must NOT have more than|must NOT have fewer than/.test(m)) return "length limit";
+  return "other";
+};
+
+// Programs, and programs that switch type checking off, per episode, from the transcripts.
+function programStats(suite: string) {
+  const dir = res("transcripts"), out = new Map<string, { programs: number; escaping: number }>();
+  if (!fs.existsSync(dir)) return out;
+  for (const f of fs.readdirSync(dir)) {
+    if (!f.startsWith(`${suite}__`)) continue;
+    const t = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+    let programs = 0, escaping = 0;
+    for (const m of t.messages) if (Array.isArray(m.content)) for (const b of m.content) if (b.type === "tool_use" && typeof b.input?.code === "string") { programs++; if (escapes(b.input.code).length) escaping++; }
+    out.set(f.replace(/\.json$/, "").split("__").slice(1).join("|"), { programs, escaping });
+  }
+  return out;
+}
+
+function runSummary(file: string, suite: string) {
+  const progs = programStats(suite);
+  const ps = (r: RunRecord) => progs.get(`${r.model}|${r.setup}|${r.task}|${r.rep}`) ?? { programs: 0, escaping: 0 };
+  if (!fs.existsSync(res(file))) return null;
+  const rs: RunRecord[] = fs.readFileSync(res(file), "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l)).filter((r: RunRecord) => r.stop !== "harness_error");
+  const models = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"].filter(m => rs.some(r => r.model === m));
+  const setups = ["A", "B", "C", "D", "E", "F", "G"].filter(s => rs.some(r => r.setup === s));
+  const errorsOf = (r: RunRecord) => r.invalidArgs + r.unknownTool + r.toolErrors + r.runtimeErrors + r.typeErrorRuns + r.syntaxErrors + r.timeouts;
+  const cell = (xs: RunRecord[]) => {
+    const k = xs.filter(r => r.pass).length;
+    return { n: xs.length, passed: k, pass: k / Math.max(1, xs.length), ci: wilson(k, xs.length),
+      byCategory: Object.fromEntries(["lookup", "aggregate", "mutate", "workflow"].map(c => { const ys = xs.filter(r => r.category === c); return [c, ys.filter(r => r.pass).length / Math.max(1, ys.length)]; })),
+      badCalls: mean(xs.map(r => r.invalidArgs + r.unknownTool)), episodesWithBadCalls: xs.filter(r => r.invalidArgs + r.unknownTool > 0).length / Math.max(1, xs.length),
+      badWrites: mean(xs.map(r => r.badMutatingCalls)), ruleRefusals: mean(xs.map(r => r.toolErrors)),
+      typeRejections: mean(xs.map(r => r.typeErrorRuns)), episodesWithTypeRejections: xs.filter(r => r.typeErrorRuns > 0).length / Math.max(1, xs.length),
+      runtimeErrors: mean(xs.map(r => r.runtimeErrors)),
+      programs: mean(xs.map(r => ps(r).programs)), episodesWithEscape: xs.filter(r => ps(r).escaping > 0).length / Math.max(1, xs.length),
+      escapingPrograms: xs.reduce((a, r) => a + ps(r).escaping, 0) / Math.max(1, xs.reduce((a, r) => a + ps(r).programs, 0)),
+      clean: xs.filter(r => errorsOf(r) === 0).length / Math.max(1, xs.length),
+      turns: mean(xs.map(r => r.turns)), actions: mean(xs.map(r => r.actions)), serverCalls: mean(xs.map(r => r.serverCalls)),
+      tokens: mean(xs.map(r => r.inputTokens + r.cacheReadTokens + r.cacheWriteTokens + r.outputTokens)), outputTokens: mean(xs.map(r => r.outputTokens)),
+      cost: mean(xs.map(r => r.costUsd)), seconds: mean(xs.map(r => r.seconds)) };
+  };
+  const cells = models.flatMap(m => setups.map(s => ({ model: m, setup: s, ...cell(rs.filter(r => r.model === m && r.setup === s)) })));
+  const pooled = setups.map(s => ({ model: "all", setup: s, ...cell(rs.filter(r => r.setup === s)) }));
+  const key = (r: RunRecord) => `${r.model}|${r.task}|${r.rep}`;
+  const compare = (xs: RunRecord[], a: string, b: string) => {
+    const A = new Map(xs.filter(r => r.setup === a).map(r => [key(r), r.pass]));
+    let onlyA = 0, onlyB = 0;
+    for (const r of xs.filter(r => r.setup === b)) { const x = A.get(key(r)); if (x === undefined) continue; if (x && !r.pass) onlyA++; if (!x && r.pass) onlyB++; }
+    return { a, b, onlyA, onlyB, p: binomP(onlyA, onlyB) };
+  };
+  const pairsToCompare = [["A", "B"], ["B", "C"], ["C", "D"], ["A", "D"], ["B", "D"], ["B", "E"], ["D", "E"], ["D", "F"], ["D", "G"], ["G", "E"]].filter(([a, b]) => setups.includes(a) && setups.includes(b));
+  const comparisons = [...models.map(m => ({ model: m, list: pairsToCompare.map(([a, b]) => compare(rs.filter(r => r.model === m), a, b)) })),
+    { model: "all", list: pairsToCompare.map(([a, b]) => compare(rs, a, b)) }];
+  // Paired bootstrap: mean per-episode difference (b - a) with a 95% interval, over (model, task, rep).
+  let seedState = 12345;
+  const rand = () => { seedState = (seedState * 1103515245 + 12345) % 2147483648; return seedState / 2147483648; };
+  const metricOf: Record<string, (r: RunRecord) => number> = { badCalls: r => r.invalidArgs + r.unknownTool, turns: r => r.turns, cost: r => r.costUsd, tokens: r => r.inputTokens + r.cacheReadTokens + r.cacheWriteTokens + r.outputTokens };
+  const diffs = pairsToCompare.map(([a, b]) => {
+    const A = new Map(rs.filter(r => r.setup === a).map(r => [key(r), r]));
+    const ps = rs.filter(r => r.setup === b && A.has(key(r))).map(r => [A.get(key(r))!, r] as const);
+    return { a, b, n: ps.length, ...Object.fromEntries(Object.entries(metricOf).map(([name, f]) => {
+      const d = ps.map(([x, y]) => f(y) - f(x));
+      const boots: number[] = [];
+      for (let i = 0; i < 2000; i++) { let t = 0; for (let j = 0; j < d.length; j++) t += d[Math.floor(rand() * d.length)]; boots.push(t / d.length); }
+      boots.sort((x, y) => x - y);
+      return [name, { mean: mean(d), lo: boots[50], hi: boots[1949], meanA: mean(ps.map(([x]) => f(x))), meanB: mean(ps.map(([, y]) => f(y))) }];
+    })) };
+  });
+  const badCallReasons = setups.map(s => {
+    const counts: Record<string, number> = {};
+    for (const r of rs.filter(r => r.setup === s)) for (const b of r.badCalls ?? []) counts[reason(b)] = (counts[reason(b)] ?? 0) + 1;
+    return { setup: s, counts };
+  });
+  const tsCodes: Record<string, number> = {};
+  for (const r of rs) for (const e of r.typeErrors ?? []) { const c = /TS\d+/.exec(e)?.[0] ?? "other"; tsCodes[c] = (tsCodes[c] ?? 0) + 1; }
+  const failures = rs.filter(r => !r.pass).map(r => ({ model: r.model, setup: r.setup, task: r.task, rep: r.rep, stop: r.stop, answer: r.answer, expected: r.expected, wrongState: r.wrongState, turns: r.turns }));
+  const byTask = [...new Set(rs.map(r => r.task))].map(t => ({ task: t, ...Object.fromEntries(setups.map(s => { const xs = rs.filter(r => r.task === t && r.setup === s); return [s, xs.filter(r => r.pass).length / Math.max(1, xs.length)]; })) }));
+  return { diffs, episodes: rs.length, totalCost: rs.reduce((s, r) => s + r.costUsd, 0), models, setups, cells, pooled, comparisons, badCallReasons, tsCodes, failures, byTask };
+}
+
+const summary = {
+  generatedAt: new Date().toISOString(),
+  mutation: { standard: mutationSummary("mutants.json"), hard: mutationSummary("mutants-hard.json") },
+  runs: { standard: runSummary("runs.jsonl", "standard"), hard: runSummary("runs-hard.jsonl", "hard") },
+};
+fs.writeFileSync(res("summary.json"), JSON.stringify(summary, null, 1));
+
+const pct = (x: number) => `${(x * 100).toFixed(0)}%`;
+for (const suite of ["standard", "hard"] as const) {
+  const m = summary.mutation[suite];
+  if (m) {
+    console.log(`\n## Error study, ${suite} suite: ${m.mutants} mutants (${m.typeMutants} type-level, ${m.controlMutants} controls), ${m.realBugs} real bugs, ${m.caughtBeforeRun} caught before running\n`);
+    console.log("| Mistake | n | real | Unchecked: server | crashed | silent | latent | Checked: caught | missed |\n|---|---|---|---|---|---|---|---|---|");
+    for (const f of m.byFamily) console.log(`| ${f.label} | ${f.n} | ${f.realBugs} | ${f.unchecked.rejected_by_server} | ${f.unchecked.crashed} | ${f.unchecked.silent_wrong} | ${f.unchecked.latent} | ${f.checked.caught_by_checker} | ${f.realBugs - Math.min(f.realBugs, f.checked.caught_by_checker - (m.falsePositives.filter(x => m.rows.find(r => r.mistake === x.site && r.task === x.task)?.family === f.family).length))} |`);
+    console.log(`false positives: ${m.falsePositives.length}; partial writes unchecked ${m.partialWrites.unchecked}, checked ${m.partialWrites.checked}; missed: ${m.missed.length}`);
+  }
+  const r = summary.runs[suite];
+  if (r) {
+    console.log(`\n## Model runs, ${suite} suite: ${r.episodes} episodes, $${r.totalCost.toFixed(2)}\n`);
+    console.log("| Model | Setup | Pass | 95% CI | Bad calls/ep | Eps with bad calls | Type rejections/ep | Eps escaping types | Clean eps | Turns | Tokens | $/ep | s/ep |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for (const c of [...r.cells, ...r.pooled]) console.log(`| ${c.model} | ${c.setup} | ${pct(c.pass)} (${c.passed}/${c.n}) | ${pct(c.ci[0])}–${pct(c.ci[1])} | ${c.badCalls.toFixed(2)} | ${pct(c.episodesWithBadCalls)} | ${c.typeRejections.toFixed(2)} | ${pct(c.episodesWithEscape)} | ${pct(c.clean)} | ${c.turns.toFixed(1)} | ${Math.round(c.tokens)} | ${c.cost.toFixed(4)} | ${c.seconds.toFixed(1)} |`);
+    for (const g of r.comparisons) console.log(`${g.model}: ` + g.list.map(c => `${c.a}>${c.b} ${c.onlyA}/${c.onlyB} p=${c.p.toFixed(3)}`).join("; "));
+    for (const d of r.diffs as any[]) console.log(`  ${d.b} vs ${d.a} (n=${d.n}): bad calls ${d.badCalls.meanA.toFixed(2)}→${d.badCalls.meanB.toFixed(2)} [Δ ${d.badCalls.lo.toFixed(2)}, ${d.badCalls.hi.toFixed(2)}]; turns Δ ${d.turns.mean.toFixed(2)} [${d.turns.lo.toFixed(2)}, ${d.turns.hi.toFixed(2)}]; cost Δ ${(d.cost.mean * 1000).toFixed(2)}m$ [${(d.cost.lo * 1000).toFixed(2)}, ${(d.cost.hi * 1000).toFixed(2)}]`);
+    console.log("bad calls by cause:"); for (const b of r.badCallReasons) console.log(`  ${b.setup}: ${JSON.stringify(b.counts)}`);
+    console.log("type errors by code:", JSON.stringify(r.tsCodes));
+    console.log("failures:"); for (const f of r.failures) console.log(`  ${f.model} ${f.setup} ${f.task}#${f.rep} ${f.stop} ${f.answer ?? ""} vs ${f.expected ?? ""} ${f.wrongState.join(",")}`);
+  }
+}

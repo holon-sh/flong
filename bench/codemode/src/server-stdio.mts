@@ -3,4 +3,4 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { seed } from "./data.mts";
 import { makeServer } from "./server.mts";
 
-await makeServer(seed(), []).connect(new StdioServerTransport());
+await makeServer(seed(), [], process.env.SUITE === "hard" ? "hard" : "standard").connect(new StdioServerTransport());

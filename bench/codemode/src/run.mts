@@ -11,32 +11,38 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { openSession } from "./server.mts";
+import type { Suite } from "./suites.mts";
 import { systemPrompt, modelTools, execute, callDirect, SETUPS, type SetupId } from "./setups.mts";
-import { TASKS, type Task } from "./tasks.mts";
+import { TASKS, normalize, diffKeys, type Task } from "./tasks.mts";
+import { seed } from "./data.mts";
 import { expectations, grade, type Expectation } from "./expect.mts";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const { values: opt } = parseArgs({ options: {
   models: { type: "string", default: "claude-sonnet-5-5,claude-haiku-5-5" },
+  suite: { type: "string", default: "standard" },
   setups: { type: "string", default: "A,B,C,D" },
   tasks: { type: "string", default: "" },
   reps: { type: "string", default: "3" },
   concurrency: { type: "string", default: "6" },
   effort: { type: "string", default: "medium" },
   "max-turns": { type: "string", default: "24" },
-  out: { type: "string", default: path.join(root, "results/runs.jsonl") },
+  out: { type: "string", default: "" },
 } });
 
 const MODELS = opt.models!.split(",");
+const SUITE = opt.suite as Suite;
+if (!opt.out) opt.out = path.join(root, SUITE === "standard" ? "results/runs.jsonl" : `results/runs-${SUITE}.jsonl`);
 const SETUP_IDS = opt.setups!.split(",") as SetupId[];
 const TASK_LIST = opt.tasks ? TASKS.filter(t => opt.tasks!.split(",").includes(t.id)) : TASKS;
 const REPS = Number(opt.reps), MAX_TURNS = Number(opt["max-turns"]);
 const client = new Anthropic({ maxRetries: 8, timeout: 600_000 });
 
 export interface RunRecord {
-  model: string; setup: SetupId; setupName: string; task: string; category: string; rep: number;
+  suite: string; model: string; setup: SetupId; setupName: string; task: string; category: string; rep: number;
   pass: boolean; answer?: string; expected?: unknown; wrongState: string[];
   stop: "answered" | "max_turns" | "refusal" | "max_tokens" | "harness_error"; error?: string;
+  badCalls: { tool: string; outcome: string; message?: string; args: unknown }[]; typeErrors: string[]; stateDiff?: Record<string, unknown>;
   turns: number; actions: number;
   serverCalls: number; invalidArgs: number; unknownTool: number; toolErrors: number; badMutatingCalls: number;
   typeErrorRuns: number; typeErrorCount: number; runtimeErrors: number; syntaxErrors: number; timeouts: number;
@@ -52,15 +58,15 @@ const PRICE: Record<string, { in: number; out: number; read: number }> = {
 
 async function episode(model: string, setup: SetupId, task: Task, rep: number, exp: Expectation): Promise<RunRecord> {
   const started = Date.now();
-  const s = await openSession();
+  const s = await openSession(SUITE);
   const rec: RunRecord = {
-    model, setup, setupName: SETUPS[setup], task: task.id, category: task.category, rep, pass: false, wrongState: [], stop: "max_turns",
+    suite: SUITE, model, setup, setupName: SETUPS[setup], task: task.id, category: task.category, rep, pass: false, wrongState: [], stop: "max_turns", badCalls: [], typeErrors: [],
     turns: 0, actions: 0, serverCalls: 0, invalidArgs: 0, unknownTool: 0, toolErrors: 0, badMutatingCalls: 0,
     typeErrorRuns: 0, typeErrorCount: 0, runtimeErrors: 0, syntaxErrors: 0, timeouts: 0,
     inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0, costUsd: 0, seconds: 0,
   };
-  const system: Anthropic.TextBlockParam[] = [{ type: "text", text: systemPrompt(setup), cache_control: { type: "ephemeral" } }];
-  const tools = modelTools(setup) as Anthropic.Tool[];
+  const system: Anthropic.TextBlockParam[] = [{ type: "text", text: systemPrompt(setup, SUITE), cache_control: { type: "ephemeral" } }];
+  const tools = modelTools(setup, SUITE) as Anthropic.Tool[];
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: task.prompt }];
   let finalText = "";
   try {
@@ -90,8 +96,8 @@ async function episode(model: string, setup: SetupId, task: Task, rep: number, e
           results.push({ type: "tool_result", tool_use_id: use.id, content: r.output, is_error: r.isError });
         } else {
           const code = String((use.input as { code?: unknown }).code ?? "");
-          const r = await execute(setup, code, s.client);
-          if (r.kind === "type_error") { rec.typeErrorRuns++; rec.typeErrorCount += r.typeErrors!.length; }
+          const r = await execute(setup, code, s.client, SUITE);
+          if (r.kind === "type_error") { rec.typeErrorRuns++; rec.typeErrorCount += r.typeErrors!.length; rec.typeErrors.push(...r.typeErrors!.slice(0, 5).map(e => e.slice(0, 300))); }
           if (r.kind === "runtime_error") rec.runtimeErrors++;
           if (r.kind === "syntax_error") rec.syntaxErrors++;
           if (r.kind === "timeout") rec.timeouts++;
@@ -109,8 +115,15 @@ async function episode(model: string, setup: SetupId, task: Task, rep: number, e
     if (c.outcome === "unknown_tool") rec.unknownTool++;
     if (c.outcome === "tool_error") rec.toolErrors++;
     if (c.mutating && c.outcome !== "ok") rec.badMutatingCalls++;
+    if (c.outcome !== "ok") rec.badCalls.push({ tool: c.tool, outcome: c.outcome, message: c.message?.slice(0, 300), args: c.args });
   }
+  const tdir = path.join(path.dirname(opt.out!), "transcripts");
+  fs.mkdirSync(tdir, { recursive: true });
+  fs.writeFileSync(path.join(tdir, `${SUITE}__${model}__${setup}__${task.id}__${rep}.json`), JSON.stringify({ system: setup, task: task.prompt, messages, finalText }));
   Object.assign(rec, grade(task, exp, s, finalText));
+  // Keep the parts of the final state that differ from the seed, so a grader fix can re-grade without rerunning.
+  const fin = normalize(s.db, task), base = normalize(seed(), task);
+  rec.stateDiff = Object.fromEntries(diffKeys(fin, base).map(k => [k, fin[k]]));
   const p = PRICE[model] ?? { in: 0, out: 0, read: 0 };
   rec.costUsd = (rec.inputTokens * p.in + rec.cacheWriteTokens * p.in * 1.25 + rec.cacheReadTokens * p.read + rec.outputTokens * p.out) / 1e6;
   rec.seconds = (Date.now() - started) / 1000;

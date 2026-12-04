@@ -16,6 +16,8 @@ import { fileURLToPath } from "node:url";
 import { openSession } from "./server.mts";
 import { execute } from "./setups.mts";
 import { TASKS, type Task } from "./tasks.mts";
+import { HARD_ORACLES } from "./tasks-hard.mts";
+import type { Suite } from "./suites.mts";
 import { expectations, grade, type Expectation } from "./expect.mts";
 import { seed } from "./data.mts";
 
@@ -27,6 +29,13 @@ const TOOL_ALIASES: Record<string, string> = {
   discount_create: "create_discount", ticket_create: "create_ticket", tickets_list: "list_tickets", customer_update: "update_customer",
   order_update_status: "update_order_status", inventory_adjust: "adjust_inventory", report_sales: "sales_report",
 };
+// Natural misreads of the hard suite's API: guessing the conventional name, or
+// using a money object as a number.
+const HARD_FIELD_ALIASES: Record<string, string> = {
+  data: "items", next_page_token: "next_cursor", customer_id: "customerId", sellable: "available", qty: "quantity", history: "events",
+  kind: "type", occurred_at: "at", deliver_by: "promisedBy", labels: "tags", plan: "tier", unit_price: "unitPrice", fulfillment: "shipping",
+  locations: "levels", speed: "method", email: "emailAddress", sku: "SKU",
+};
 const FIELD_ALIASES: Record<string, string> = {
   totalCents: "total", nextCursor: "next_cursor", available: "availableUnits", unitPriceCents: "unitPrice", customerId: "customer_id",
   promisedBy: "promised_by", levels: "stock", products: "items", orders: "items", customers: "items", tickets: "items",
@@ -34,13 +43,14 @@ const FIELD_ALIASES: Record<string, string> = {
 };
 const ENUM_KEYS = ["status", "reason", "carrier", "service", "tier", "priority", "category", "warehouse", "kind", "groupBy"];
 
-export type Family = "tool_name" | "arg_name" | "arg_type" | "enum_value" | "result_field" | "control_date" | "control_sign";
+export type Family = "tool_name" | "arg_name" | "arg_type" | "enum_value" | "result_field" | "money_as_number" | "control_date" | "control_sign";
 export const FAMILIES: Record<Family, string> = {
   tool_name: "Hallucinated tool name (order_get → get_order)",
   arg_name: "Argument key in the wrong case (orderId → order_id)",
   arg_type: "Number sent as a string (limit: 50 → \"50\")",
   enum_value: "Enum value in the wrong case (\"paid\" → \"Paid\")",
   result_field: "Misread result field (.totalCents → .total)",
+  money_as_number: "Money object used as a number (.total.amount → .total)",
   control_date: "Control: wrong date (2026-04-01 → 2026-03-01)",
   control_sign: "Control: wrong sign or amount (delta: 20 → -20)",
 };
@@ -57,7 +67,17 @@ function sites(code: string, re: RegExp, replace: (m: RegExpExecArray) => string
   return out;
 }
 
-export function mutants(code: string): Mutant[] {
+export function mutants(code: string, suite: Suite = "standard"): Mutant[] {
+  if (suite === "hard") return [
+    ...sites(code, /shop\.(\w+)\(/, m => TOOL_ALIASES[m[1]] && `shop.${TOOL_ALIASES[m[1]]}(`, "tool_name"),
+    ...sites(code, /\b([a-z]+_[a-z_]+)(\s*:)/, m => `${m[1].replace(/_([a-z])/g, (_, c) => c.toUpperCase())}${m[2]}`, "arg_name"),
+    ...sites(code, /\b(\w+)(\s*:\s*)(-?\d+)\b/, m => `${m[1]}${m[2]}"${m[3]}"`, "arg_type"),
+    ...sites(code, /\b(\w+)(\s*:\s*)"([a-z_]+)"/, m => ENUM_KEYS.includes(m[1]) || ["state", "location", "service_level", "type", "group_by", "plan"].includes(m[1]) ? `${m[1]}${m[2]}"${m[3][0].toUpperCase()}${m[3].slice(1)}"` : undefined, "enum_value"),
+    ...sites(code, /(\w|\]|\))\.(\w+)\b(?!\s*\()/, m => m[0].startsWith("shop") ? undefined : HARD_FIELD_ALIASES[m[2]] && `${m[1]}.${HARD_FIELD_ALIASES[m[2]]}`, "result_field"),
+    ...sites(code, /\.(total|unit_price)\.amount\b/, m => `.${m[1]}`, "money_as_number"),
+    ...sites(code, /"2026-(\d\d)-01T/, m => `"2026-${String(Math.max(1, Number(m[1]) - 1)).padStart(2, "0")}-01T`, "control_date"),
+    ...sites(code, /\b(delta|amount|percent_off|amount_off)(\s*:\s*)(\d+)\b/, m => m[1] === "delta" ? `${m[1]}${m[2]}-${m[3]}` : `${m[1]}${m[2]}${Math.max(1, Math.round(Number(m[3]) / 10))}`, "control_sign"),
+  ];
   return [
     ...sites(code, /shop\.(\w+)\(/, m => TOOL_ALIASES[m[1]] && `shop.${TOOL_ALIASES[m[1]]}(`, "tool_name"),
     ...sites(code, /\b([a-z]+[A-Z]\w*)(\s*:)/, m => `${m[1].replace(/[A-Z]/g, c => `_${c.toLowerCase()}`)}${m[2]}`, "arg_name"),
@@ -72,9 +92,11 @@ export function mutants(code: string): Mutant[] {
 type Outcome = "caught_by_checker" | "rejected_by_server" | "crashed" | "silent_wrong" | "benign";
 export interface MutantResult { task: string; category: string; family: Family; site: string; checked: boolean; outcome: Outcome; serverCalls: number; writesBeforeFailure: number; message: string }
 
+const SUITE: Suite = process.argv.includes("--hard") ? "hard" : "standard";
+
 async function run(task: Task, exp: Expectation, m: Mutant, checked: boolean): Promise<MutantResult> {
-  const s = await openSession();
-  const r = await execute(checked ? "D" : "C", m.code, s.client);
+  const s = await openSession(SUITE);
+  const r = await execute(checked ? "D" : "C", m.code, s.client, SUITE);
   const final = task.kind === "answer" ? (r.kind === "ok" && r.output.startsWith("=> ") ? `ANSWER: ${r.output.slice(3)}` : "") : "DONE";
   const g = grade(task, exp, s, final);
   const loud = s.log.some(c => c.outcome === "invalid_args" || c.outcome === "unknown_tool");
@@ -89,14 +111,14 @@ const exp = await expectations();
 const results: MutantResult[] = [];
 for (const task of TASKS) {
   const seen = new Map<string, number>();
-  for (const m of mutants(task.oracle)) {
+  for (const m of mutants(SUITE === "hard" ? HARD_ORACLES[task.id] : task.oracle, SUITE)) {
     const n = (seen.get(m.site) ?? 0) + 1; seen.set(m.site, n);
     if (n > 1) m.site = `${m.site} (occurrence ${n})`;
     for (const checked of [false, true]) results.push(await run(task, exp.get(task.id)!, m, checked));
   }
 }
 fs.mkdirSync(path.join(root, "results"), { recursive: true });
-fs.writeFileSync(path.join(root, "results/mutants.json"), JSON.stringify(results, null, 1));
+fs.writeFileSync(path.join(root, SUITE === "hard" ? "results/mutants-hard.json" : "results/mutants.json"), JSON.stringify(results, null, 1));
 
 const fams = Object.keys(FAMILIES) as Family[];
 const outcomes: Outcome[] = ["caught_by_checker", "rejected_by_server", "crashed", "silent_wrong", "benign"];

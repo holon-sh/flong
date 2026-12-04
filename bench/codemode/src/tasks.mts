@@ -179,14 +179,16 @@ for (const p of ps.products) { const inv = await shop.inventory_get({ sku: p.sku
 
 // ---- grading -------------------------------------------------------------------------
 
-const sortBy = <T,>(xs: T[]) => xs.map(x => JSON.stringify(x)).sort();
+// JSON with object keys sorted, so key order never decides a comparison.
+export const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x);
+const sortBy = <T,>(xs: T[]) => xs.map(x => canon(x)).sort();
 const ms = (s: unknown) => { const t = new Date(String(s)).getTime(); return Number.isNaN(t) ? String(s) : t; };
 
 export function normalize(db: Db, task?: Task) {
   const net = new Map<string, number>();
   for (const a of db.adjustments) net.set(`${a.sku}/${a.warehouse}/${a.reason}`, (net.get(`${a.sku}/${a.warehouse}/${a.reason}`) ?? 0) + a.delta);
   return {
-    customers: db.customers.map(c => ({ id: c.id, tier: c.tier, tags: [...c.tags].sort(), address: c.address })),
+    customers: db.customers.map(c => canon({ id: c.id, tier: c.tier, tags: [...c.tags].sort(), address: c.address })),
     orders: db.orders.map(o => ({ id: o.id, status: o.status })),
     refunds: sortBy(db.refunds.map(r => ({ orderId: r.orderId, amountCents: r.amountCents, reason: r.reason, ...(task?.refundLines ? { lines: sortBy(r.lines) } : {}) }))),
     shipments: sortBy(db.shipments.map(s => ({ orderId: s.orderId, carrier: s.carrier, service: s.service, packages: sortBy(s.packages) }))),
@@ -210,5 +212,5 @@ export function answersMatch(task: Task, got: string | undefined, want: unknown)
 }
 
 export function diffKeys(a: ReturnType<typeof normalize>, b: ReturnType<typeof normalize>) {
-  return (Object.keys(a) as (keyof typeof a)[]).filter(k => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+  return (Object.keys(a) as (keyof typeof a)[]).filter(k => canon(a[k]) !== canon(b[k]));
 }

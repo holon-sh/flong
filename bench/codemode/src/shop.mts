@@ -295,16 +295,23 @@ export const TOOLS: ToolDef[] = [
 
 const ajv = new Ajv({ allErrors: true, strict: false });
 (addFormats as unknown as (a: Ajv) => void)(ajv);
-const validators = new Map(TOOLS.map(t => [t.name, ajv.compile(t.inputSchema)]));
-const outputValidators = new Map(TOOLS.filter(t => t.outputSchema).map(t => [t.name, ajv.compile(t.outputSchema!)]));
 
 export type CallOutcome = "ok" | "invalid_args" | "unknown_tool" | "tool_error";
 export interface CallRecord { tool: string; args: unknown; outcome: CallOutcome; message?: string; mutating: boolean }
 
 export interface CallResult { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean }
 
-export function callTool(db: Db, log: CallRecord[], name: string, args: unknown): CallResult {
-  const tool = TOOLS.find(t => t.name === name);
+export function toolkit(tools: ToolDef[]) {
+  const validators = new Map(tools.map(t => [t.name, ajv.compile(t.inputSchema)]));
+  const outputValidators = new Map(tools.filter(t => t.outputSchema).map(t => [t.name, ajv.compile(t.outputSchema!)]));
+  const published = tools.map(({ name, description, inputSchema, outputSchema, annotations }) => ({
+    name, description, inputSchema, ...(outputSchema ? { outputSchema } : {}), ...(annotations ? { annotations } : {}),
+  }));
+  return { published, callTool: (db: Db, log: CallRecord[], name: string, args: unknown) => call(tools, validators, outputValidators, db, log, name, args) };
+}
+
+function call(tools: ToolDef[], validators: Map<string, ReturnType<Ajv["compile"]>>, outputValidators: Map<string, ReturnType<Ajv["compile"]>>, db: Db, log: CallRecord[], name: string, args: unknown): CallResult {
+  const tool = tools.find(t => t.name === name);
   const mutating = tool ? !tool.annotations?.readOnlyHint : false;
   const fail = (outcome: CallOutcome, message: string): CallResult => {
     log.push({ tool: name, args, outcome, message, mutating });
@@ -327,7 +334,5 @@ export function callTool(db: Db, log: CallRecord[], name: string, args: unknown)
   }
 }
 
-// The tool list as an MCP server would publish it (no handlers).
-export const published = TOOLS.map(({ name, description, inputSchema, outputSchema, annotations }) => ({
-  name, description, inputSchema, ...(outputSchema ? { outputSchema } : {}), ...(annotations ? { annotations } : {}),
-}));
+// The standard suite's tool list as an MCP server publishes it, and its caller.
+export const { published, callTool } = toolkit(TOOLS);
