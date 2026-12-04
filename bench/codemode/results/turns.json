@@ -17,6 +17,13 @@
     "answer": 1
    },
    "probes": 0.17676767676767677,
+   "exploreThenWrite": 0.7303370786516854,
+   "exploreInWriteTasks": 0.8651685393258427,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0006824799999999998,
+    "claude-sonnet-5-5": 0.0068686,
+    "claude-opus-5-5": 0.019776018181818185
+   },
    "share": {
     "recovery": 0,
     "exploration": 0.23771224623444817
@@ -45,6 +52,13 @@
     "answer": 1
    },
    "probes": 0,
+   "exploreThenWrite": 0.3506944444444444,
+   "exploreInWriteTasks": 0.5868055555555556,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.001494272803030303,
+    "claude-sonnet-5-5": 0.02165678484848484,
+    "claude-opus-5-5": 0.04509308181818181
+   },
    "share": null,
    "costByKind": {
     "input": 0.0008051307404916784,
@@ -70,6 +84,13 @@
     "answer": 1
    },
    "probes": 0.14646464646464646,
+   "exploreThenWrite": 0.7654320987654321,
+   "exploreInWriteTasks": 0.9135802469135802,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0008009159090909091,
+    "claude-sonnet-5-5": 0.00829516818181818,
+    "claude-opus-5-5": 0.023518754545454545
+   },
    "share": {
     "recovery": 0.23576203493319003,
     "exploration": 0.1846673775777384
@@ -98,6 +119,13 @@
     "answer": 1
    },
    "probes": 0.15656565656565657,
+   "exploreThenWrite": 0.7209302325581395,
+   "exploreInWriteTasks": 0.8837209302325582,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0008721111363636365,
+    "claude-sonnet-5-5": 0.008550239393939394,
+    "claude-opus-5-5": 0.023711754545454544
+   },
    "share": {
     "recovery": 0.2441190829667186,
     "exploration": 0.18703145697999277
@@ -126,6 +154,13 @@
     "answer": 1
    },
    "probes": 0.13636363636363635,
+   "exploreThenWrite": 0.6867469879518072,
+   "exploreInWriteTasks": 0.8554216867469879,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0006153715151515154,
+    "claude-sonnet-5-5": 0.006068378787878788,
+    "claude-opus-5-5": 0.017997612121212127
+   },
    "share": {
     "recovery": 0,
     "exploration": 0.280726971877767
@@ -154,6 +189,13 @@
     "answer": 1
    },
    "probes": 0.1111111111111111,
+   "exploreThenWrite": 0.6794871794871795,
+   "exploreInWriteTasks": 0.8205128205128205,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0006599012121212122,
+    "claude-sonnet-5-5": 0.006137709090909091,
+    "claude-opus-5-5": 0.01932692424242425
+   },
    "share": {
     "recovery": 0.005477816713043087,
     "exploration": 0.24731806281522498
@@ -182,6 +224,13 @@
     "answer": 1
    },
    "probes": 0.15656565656565657,
+   "exploreThenWrite": 0.7790697674418605,
+   "exploreInWriteTasks": 0.8837209302325582,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0007258613636363637,
+    "claude-sonnet-5-5": 0.007994087878787878,
+    "claude-opus-5-5": 0.02299845151515152
+   },
    "share": {
     "recovery": 0.24318816593065345,
     "exploration": 0.21894346916257768
@@ -210,6 +259,13 @@
     "answer": 1
    },
    "probes": 0.15151515151515152,
+   "exploreThenWrite": 0.6666666666666666,
+   "exploreInWriteTasks": 0.7816091954022989,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0008206082575757576,
+    "claude-sonnet-5-5": 0.008262884848484848,
+    "claude-opus-5-5": 0.0238175
+   },
    "share": {
     "recovery": 0.0035986488326023676,
     "exploration": 0.20960734230348713
@@ -238,6 +294,13 @@
     "answer": 1
    },
    "probes": 0.20707070707070707,
+   "exploreThenWrite": 0.8181818181818182,
+   "exploreInWriteTasks": 0.9090909090909091,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0007074189393939393,
+    "claude-sonnet-5-5": 0.007047748484848482,
+    "claude-opus-5-5": 0.018264209090909093
+   },
    "share": {
     "recovery": 0.006113480925091062,
     "exploration": 0.17527893554165577
@@ -266,6 +329,13 @@
     "answer": 1
    },
    "probes": 0.21212121212121213,
+   "exploreThenWrite": 0.8059701492537313,
+   "exploreInWriteTasks": 0.9253731343283582,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0007873995454545456,
+    "claude-sonnet-5-5": 0.007570221212121214,
+    "claude-opus-5-5": 0.018832984848484852
+   },
    "share": {
     "recovery": 0,
     "exploration": 0.1439894419811594
@@ -294,6 +364,13 @@
     "answer": 1
    },
    "probes": 0.23737373737373738,
+   "exploreThenWrite": 0.6931818181818182,
+   "exploreInWriteTasks": 0.8068181818181818,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0009740011363636365,
+    "claude-sonnet-5-5": 0.009534210606060606,
+    "claude-opus-5-5": 0.025856445454545452
+   },
    "share": {
     "recovery": 0.2077421135461626,
     "exploration": 0.17611704269371734
@@ -322,6 +399,13 @@
     "answer": 1
    },
    "probes": 0.19696969696969696,
+   "exploreThenWrite": 0.6944444444444444,
+   "exploreInWriteTasks": 0.875,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0011366124999999997,
+    "claude-sonnet-5-5": 0.010654992424242423,
+    "claude-opus-5-5": 0.022870306060606065
+   },
    "share": {
     "recovery": 0.09690652221820334,
     "exploration": 0.18145702268729388
@@ -350,6 +434,13 @@
     "answer": 1
    },
    "probes": 0.23737373737373738,
+   "exploreThenWrite": 0.7410714285714286,
+   "exploreInWriteTasks": 0.9017857142857143,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0008201343181818183,
+    "claude-sonnet-5-5": 0.007703274242424243,
+    "claude-opus-5-5": 0.020946021212121215
+   },
    "share": {
     "recovery": 0,
     "exploration": 0.26074160490580556
@@ -378,6 +469,13 @@
     "answer": 1
    },
    "probes": 0,
+   "exploreThenWrite": 0.32413793103448274,
+   "exploreInWriteTasks": 0.5689655172413793,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0015484748484848488,
+    "claude-sonnet-5-5": 0.021528704545454545,
+    "claude-opus-5-5": 0.04756797878787879
+   },
    "share": null,
    "costByKind": {
     "input": 0.0007912356789280397,
@@ -403,6 +501,13 @@
     "answer": 1
    },
    "probes": 0.23737373737373738,
+   "exploreThenWrite": 0.693069306930693,
+   "exploreInWriteTasks": 0.8712871287128713,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0008446181818181819,
+    "claude-sonnet-5-5": 0.008612465151515147,
+    "claude-opus-5-5": 0.02498729393939394
+   },
    "share": {
     "recovery": 0.23407723108428444,
     "exploration": 0.21780837908062134
@@ -431,6 +536,13 @@
     "answer": 1
    },
    "probes": 0.21717171717171718,
+   "exploreThenWrite": 0.6696428571428571,
+   "exploreInWriteTasks": 0.8392857142857143,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0009204753030303034,
+    "claude-sonnet-5-5": 0.008875706060606064,
+    "claude-opus-5-5": 0.026696118181818183
+   },
    "share": {
     "recovery": 0.2280122019503761,
     "exploration": 0.2424287143336584
@@ -459,6 +571,13 @@
     "answer": 1
    },
    "probes": 0.2676767676767677,
+   "exploreThenWrite": 0.7,
+   "exploreInWriteTasks": 0.8727272727272727,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0006609160606060605,
+    "claude-sonnet-5-5": 0.0067245651515151555,
+    "claude-opus-5-5": 0.019297160606060605
+   },
    "share": {
     "recovery": 0.005782521452310296,
     "exploration": 0.31410312942994967
@@ -487,6 +606,13 @@
     "answer": 1
    },
    "probes": 0.23737373737373738,
+   "exploreThenWrite": 0.6728971962616822,
+   "exploreInWriteTasks": 0.8878504672897196,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0007787830303030303,
+    "claude-sonnet-5-5": 0.006866260606060606,
+    "claude-opus-5-5": 0.019375948484848488
+   },
    "share": {
     "recovery": 0.007124756712555681,
     "exploration": 0.2691268932336203
@@ -515,6 +641,13 @@
     "answer": 1
    },
    "probes": 0.2222222222222222,
+   "exploreThenWrite": 0.7523809523809524,
+   "exploreInWriteTasks": 0.9142857142857143,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.000809892424242424,
+    "claude-sonnet-5-5": 0.008601551515151514,
+    "claude-opus-5-5": 0.02250771818181819
+   },
    "share": {
     "recovery": 0.22905554200879355,
     "exploration": 0.22133286891396856
@@ -543,6 +676,13 @@
     "answer": 1
    },
    "probes": 0.20202020202020202,
+   "exploreThenWrite": 0.6770833333333334,
+   "exploreInWriteTasks": 0.84375,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0009224090909090908,
+    "claude-sonnet-5-5": 0.008746909090909092,
+    "claude-opus-5-5": 0.024156639393939392
+   },
    "share": {
     "recovery": 0.001095591667980691,
     "exploration": 0.1958874289127137
@@ -571,6 +711,13 @@
     "answer": 1
    },
    "probes": 0.2777777777777778,
+   "exploreThenWrite": 0.7128712871287128,
+   "exploreInWriteTasks": 0.8613861386138614,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0007926204545454544,
+    "claude-sonnet-5-5": 0.007702095454545457,
+    "claude-opus-5-5": 0.020560721212121214
+   },
    "share": {
     "recovery": 0.0018248903678457213,
     "exploration": 0.23560991057478792
@@ -599,6 +746,13 @@
     "answer": 1
    },
    "probes": 0.3181818181818182,
+   "exploreThenWrite": 0.638095238095238,
+   "exploreInWriteTasks": 0.8,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0008410284848484849,
+    "claude-sonnet-5-5": 0.008291272727272729,
+    "claude-opus-5-5": 0.023429363636363637
+   },
    "share": {
     "recovery": 0.003256773729646339,
     "exploration": 0.23230356105227937
@@ -627,6 +781,13 @@
     "answer": 1
    },
    "probes": 0.30808080808080807,
+   "exploreThenWrite": 0.6285714285714286,
+   "exploreInWriteTasks": 0.8,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0010314410606060604,
+    "claude-sonnet-5-5": 0.010655399999999997,
+    "claude-opus-5-5": 0.029632618181818178
+   },
    "share": {
     "recovery": 0.21195089867576758,
     "exploration": 0.1807826072291864
@@ -655,6 +816,13 @@
     "answer": 1
    },
    "probes": 0.30808080808080807,
+   "exploreThenWrite": 0.6326530612244898,
+   "exploreInWriteTasks": 0.7959183673469388,
+   "meanCostByModel": {
+    "claude-haiku-5-5": 0.0012046766666666668,
+    "claude-sonnet-5-5": 0.011386446969696973,
+    "claude-opus-5-5": 0.024847221212121216
+   },
    "share": {
     "recovery": 0.09189254877727193,
     "exploration": 0.1827087884946952

@@ -32,15 +32,15 @@ const PRICE: Record<string, { in: number; out: number; read: number }> = {
 type Label = "program" | "recovery" | "exploration" | "answer";
 interface Episode {
   suite: string; model: string; setup: string; task: string; cost: number; turns: number;
-  labels: Label[]; probes: number; resultChars: number; programChars: number; visibleChars: number; outputTokens: number;
+  labels: Label[]; probes: number; exploreThenWrite: number; resultChars: number; programChars: number; visibleChars: number; outputTokens: number;
   costByKind: { input: number; cacheRead: number; cacheWrite: number; output: number };
 }
 
 const text = (c: any): string => typeof c === "string" ? c : JSON.stringify(c);
 
-function label(messages: any[]): Pick<Episode, "labels" | "probes" | "resultChars" | "programChars" | "visibleChars"> {
+function label(messages: any[]): Pick<Episode, "labels" | "probes" | "exploreThenWrite" | "resultChars" | "programChars" | "visibleChars"> {
   const labels: Label[] = [];
-  let probes = 0, resultChars = 0, programChars = 0, visibleChars = 0;
+  let probes = 0, exploreThenWrite = 0, resultChars = 0, programChars = 0, visibleChars = 0;
   let previous: { error: boolean; writes: boolean; probe: boolean } | undefined;
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
@@ -49,19 +49,22 @@ function label(messages: any[]): Pick<Episode, "labels" | "probes" | "resultChar
     for (const b of blocks) visibleChars += b.type === "text" ? b.text.length : b.type === "tool_use" ? JSON.stringify(b.input).length : 0;
     const uses = blocks.filter((b: any) => b.type === "tool_use");
     if (uses.length === 0) { labels.push("answer"); continue; }
-    labels.push(!previous ? "program" : previous.error ? "recovery" : previous.writes ? "program" : "exploration");
-    if (previous && !previous.error && !previous.writes && previous.probe) probes++;
     const code = uses.map((u: any) => u.input?.code ?? JSON.stringify(u.input)).join("\n");
+    const writes = WRITES.test(code) || uses.some((u: any) => WRITES.test(u.name + "("));
+    const l: Label = !previous ? "program" : previous.error ? "recovery" : previous.writes ? "program" : "exploration";
+    labels.push(l);
+    if (l === "exploration" && previous!.probe) probes++;
+    if (l === "exploration" && writes) exploreThenWrite++;
     programChars += code.length;
     const results = (messages[i + 1]?.content ?? []).filter((b: any) => b.type === "tool_result");
     resultChars += results.reduce((n: number, r: any) => n + text(r.content).length, 0);
     previous = {
       error: results.some((r: any) => r.is_error),
-      writes: WRITES.test(code) || uses.some((u: any) => WRITES.test(u.name + "(")),
+      writes,
       probe: PROBE.test(code),
     };
   }
-  return { labels, probes, resultChars, programChars, visibleChars };
+  return { labels, probes, exploreThenWrite, resultChars, programChars, visibleChars };
 }
 
 const episodes: Episode[] = [];
@@ -107,6 +110,10 @@ for (const suite of ["standard", "hard"]) for (const setup of setups) {
     suite, setup, episodes: es.length, cost,
     turns: { program: count(es, "program"), recovery: count(es, "recovery"), exploration: count(es, "exploration"), answer: count(es, "answer") },
     probes: mean(es, e => e.probes),
+    // Share of exploration turns whose own program writes: the model read, then wrote in a second program.
+    exploreThenWrite: es.reduce((n, e) => n + e.exploreThenWrite, 0) / Math.max(1, es.reduce((n, e) => n + e.labels.filter(x => x === "exploration").length, 0)),
+    exploreInWriteTasks: es.reduce((n, e) => n + (/^(mut|wf)-/.test(e.task) ? e.labels.filter(x => x === "exploration").length : 0), 0) / Math.max(1, es.reduce((n, e) => n + e.labels.filter(x => x === "exploration").length, 0)),
+    meanCostByModel: Object.fromEntries(Object.keys(PRICE).map(m => [m, mean(es.filter(e => e.model === m), e => e.cost)])),
     share: setup === "A" ? null : { recovery: turnCost("recovery") / cost, exploration: turnCost("exploration") / cost },
     costByKind: Object.fromEntries((["input", "cacheRead", "cacheWrite", "output"] as const).map(k => [k, mean(es, e => e.costByKind[k]) / cost])),
     chars: { result: mean(es, e => e.resultChars), program: mean(es, e => e.programChars) },
@@ -118,9 +125,9 @@ writeFileSync("results/turns.json", JSON.stringify({ slope, rows }, null, 1) + "
 
 const pct = (x: number) => `${(100 * x).toFixed(0)}%`;
 console.log("marginal cost of a turn:", Object.entries(slope).map(([m, s]) => `${m.replace("claude-", "")} $${s.toFixed(5)}`).join(", "));
-console.log("suite    setup  cost    | turns: prog recov explor answer probe | cost: recov explor | cost by kind: in read write out | chars: result program | thinking share of output");
+console.log("suite    setup  cost    | turns: prog recov explor answer probe then-write in-write-tasks | cost: recov explor | cost by kind: in read write out | chars: result program | thinking share of output");
 for (const r of rows) console.log([
-  r.suite.padEnd(8), r.setup.padEnd(5), `$${r.cost.toFixed(4)}`, "|", ...Object.values(r.turns).map(x => x.toFixed(2).padStart(5)), r.probes.toFixed(2).padStart(5),
+  r.suite.padEnd(8), r.setup.padEnd(5), `$${r.cost.toFixed(4)}`, "|", ...Object.values(r.turns).map(x => x.toFixed(2).padStart(5)), r.probes.toFixed(2).padStart(5), pct(r.exploreThenWrite).padStart(4), pct(r.exploreInWriteTasks).padStart(4),
   "|", r.share ? `${pct(r.share.recovery).padStart(5)} ${pct(r.share.exploration).padStart(6)}` : "    -      -",
   "|", ...Object.values(r.costByKind).map(x => pct(x).padStart(4)),
   "|", Math.round(r.chars.result), Math.round(r.chars.program), "|", pct(r.thinkingShareOfOutput),
