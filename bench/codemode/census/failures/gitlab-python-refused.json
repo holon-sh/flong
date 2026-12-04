@@ -1,0 +1,18 @@
+{
+ "request": {
+  "generate": {
+   "target": "python",
+   "name": "gitlab",
+   "tools": [
+    {
+     "name": "create_or_update_file",
+     "description": "Create or update a single file in a GitLab project",
+     "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#"
+     }
+    }
+   ]
+  }
+ },
+ "refusal": "create_or_update_file: inputSchema must have type object"
+}

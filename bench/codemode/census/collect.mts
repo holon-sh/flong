@@ -71,6 +71,8 @@ export const SPECS: Spec[] = [
   npx("heroku", "@heroku/mcp-server", "Heroku (Salesforce)", { env: { HEROKU_API_KEY: "dummy" } }),
   npx("mongodb", "mongodb-mcp-server", "MongoDB", { env: { MDB_MCP_TELEMETRY: "disabled" } }),
   npx("elasticsearch", "@elastic/mcp-server-elasticsearch", "Elastic", { env: { ES_URL: "http://127.0.0.1:9", ES_API_KEY: "dummy" } }),
+  // --mode all lists every tool (407 in 3.0.1). Measured once by hand: the default (namespace) mode lists 69 tools
+  // (72,545 chars of tools/list JSON) and --mode consolidated 156 (167,762 chars).
   npx("azure", "@azure/mcp", "Microsoft (Azure)", { args: () => ["server", "start", "--mode", "all"], env: { AZURE_MCP_COLLECT_TELEMETRY: "false" } }),
   npx("cloudflare", "@cloudflare/mcp-server-cloudflare", "Cloudflare", { args: () => ["run", "00000000000000000000000000000000"], env: { CLOUDFLARE_API_TOKEN: "dummy" } }),
   npx("browserbase", "@browserbasehq/mcp", "Browserbase", { env: { BROWSERBASE_API_KEY: "dummy", BROWSERBASE_PROJECT_ID: "dummy", GEMINI_API_KEY: "dummy" } }),

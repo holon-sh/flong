@@ -135,7 +135,7 @@ const PROSE: { label: string; re: RegExp; keywords: string[] }[] = [
   { label: "min / minimum / at least", re: /\bmin(imum)?\b|\bat least\b/i, keywords: ["minimum", "exclusiveMinimum", "minLength", "minItems", "enum", "const"] },
   { label: "between N and M", re: /\bbetween -?\d+(\.\d+)? and -?\d+/i, keywords: ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "minItems", "maxItems", "enum"] },
   { label: "default(s)", re: /\bdefault(s|ed)?\b/i, keywords: ["default"] },
-  { label: "enum in prose (one of / can be / supported values)", re: /\bone of\b|\bcan be (`|'|")|\b(supported|possible|valid|allowed|accepted) values\b|\bmust be (either|one of)\b/i, keywords: ["enum", "const"] },
+  { label: "enum in prose (one of / can be / supported values)", re: /\bone of:?\s*[`'"(]|\bcan be (`|'|")|\b(supported|possible|valid|allowed|accepted) values\b|\bmust be (either|one of)\b/i, keywords: ["enum", "const"] },
   { label: "must be", re: /\bmust be\b/i, keywords: [...KEYWORDS, "enum"] },
   { label: "ISO 8601 / RFC 3339 / YYYY-MM-DD", re: /ISO[ -]?8601|RFC ?3339|YYYY-MM-DD/i, keywords: ["format", "pattern"] },
   { label: "in cents / minor units", re: /\bin cents\b|smallest currency unit|minor units?/i, keywords: [] },
@@ -144,13 +144,14 @@ const PROSE: { label: string; re: RegExp; keywords: string[] }[] = [
 ];
 const NUMERIC = new Set(["max / maximum", "at most", "up to N", "min / minimum / at least", "between N and M"]);
 // A bound with its number: "maximum is 1000", "up to 3", "at least 1", "between 0.0 and 1.0".
-const NUMBERED_BOUND = /\b(max(imum)?|min(imum)?|at most|at least|up to|between|no more than|cannot exceed|limit(ed)? (to|of))\b[^.;]{0,25}?(?<![A-Za-z])\d/i;
+const NUMBERED_BOUND = /(?<!["'])\b(max(imum)?|min(imum)?|at most|at least|up to|between|no more than|cannot exceed|limit(ed)? (to|of))\b[^.;]{0,25}?(?<![A-Za-z])\d/i;
 
 // ---- pagination ---------------------------------------------------------------------
-const PAGINATION_NAME = /cursor|page_?token|after|before|offset|^page$|per_?page|page_?size|limit|start_?cursor/i;
+// The brief's pattern, plus Jira's start_at/startAt and skip, which census found in Atlassian and MongoDB-style tools.
+const PAGINATION_NAME = /cursor|page_?token|after|before|offset|^page$|per_?page|page_?size|limit|start_?cursor|^start_?at$|^skip$/i;
 const CURSOR = /cursor|page_?token|next_?token|continuation|^(after|before|starting_after|ending_before|marker)$/i;
 const PAGE = /^page(_?(num|number|index|no))?$/i;
-const OFFSET = /offset|^skip$/i;
+const OFFSET = /offset|^skip$|^start_?at$/i;
 const NOT_OFFSET = /utc_?offset|tz_?offset|time_?zone_?offset|seconds|minutes|time/i;
 const SIZE = /per_?page|page_?size|limit|max_?results|^top$/i;
 const NOT_SIZE = /rate|time|byte|delimiter|observation|check|threshold/i;
@@ -221,6 +222,7 @@ function analyzeServer(raw: Raw) {
     name: raw.name, package: raw.package, version: raw.version, publisher: raw.publisher,
     tools: tools.length, chars, tokens: Math.round(chars / 4),
     descriptionMedian: median(descLens), descriptionMax: Math.max(0, ...descLens), descriptionChars: descLens.reduce((a, b) => a + b, 0),
+    propertyDescriptionChars: [...walks.flatMap(w => [...w.input.props, ...w.output.props])].reduce((n, p) => n + p.description.length, 0),
     schemaChars: tools.reduce((n, t) => n + JSON.stringify(t.inputSchema ?? {}).length + (t.outputSchema ? JSON.stringify(t.outputSchema).length : 0), 0),
     withOutputSchema: count(tools, t => isObj(t.outputSchema)),
     outputKinds,
@@ -261,13 +263,21 @@ function proseFindings(all: ServerStats[]) {
       if (numbered) rows[i].proseOnlyWithNumber++;
       if (NUMERIC.has(rule.label) && numbered) (numericProseOnly.get(s.name) ?? numericProseOnly.set(s.name, new Set()).get(s.name)!).add(`${p.tool}.${p.path}`);
       // Numeric patterns make good examples only when they state a number.
-      if (!NUMERIC.has(rule.label) || numbered) examples.push({ label: rule.label, where: `${s.name}/${p.tool}.${p.path}`, text: p.description });
+      const goodDefault = !rule.label.startsWith("default") || /\bdefaults?( value)?(( is| to)\s*|:\s*|=\s*|\s+)[`'"\d]/i.test(p.description);
+      if ((!NUMERIC.has(rule.label) || numbered) && goodDefault) examples.push({ label: rule.label, where: `${s.name}/${p.tool}.${p.path}`, text: p.description });
     });
   }
   // Ten examples: round-robin over patterns, one per server at a time, short ones first.
   const chosen: typeof examples = [];
   const usedServers = new Set<string>();
-  const byLabel = PROSE.map(r => examples.filter(e => e.label === r.label && e.text.length <= 220).sort((a, b) => a.where.localeCompare(b.where)));
+  // Within a pattern, examples from the server that states it most often come first.
+  const serverOf = (e: { where: string }) => e.where.split("/")[0];
+  const byLabel = PROSE.map(r => {
+    const list = examples.filter(e => e.label === r.label && e.text.length <= 220);
+    const perServer = new Map<string, number>();
+    for (const e of list) perServer.set(serverOf(e), (perServer.get(serverOf(e)) ?? 0) + 1);
+    return list.sort((a, b) => perServer.get(serverOf(b))! - perServer.get(serverOf(a))! || a.where.localeCompare(b.where));
+  });
   for (let round = 0; chosen.length < 10 && round < 50; round++) {
     for (const list of byLabel) {
       const pick = list.find(e => !usedServers.has(e.where.split("/")[0]) && !chosen.includes(e)) ?? (round > 3 ? list.find(e => !chosen.includes(e)) : undefined);
@@ -298,8 +308,11 @@ function paginationFindings(all: ServerStats[]) {
   const paged = all.flatMap(s => s.paging.filter(p => p.kind && p.kind !== "limit only"));
   const serversByKind: Record<string, string[]> = {};
   for (const s of all) for (const k of new Set(s.paging.map(p => p.kind).filter(Boolean) as string[])) (serversByKind[k] ??= []).push(s.name);
+  const pagedServers = all.filter(s => s.paging.some(p => p.kind && p.kind !== "limit only"));
   return {
     kinds, serversByKind,
+    serversWithPagedTools: pagedServers.length,
+    serversMixingConventions: count(pagedServers, s => new Set(s.paging.filter(p => p.kind && p.kind !== "limit only").map(p => p.names.join(","))).size > 1),
     pagedTools: paged.length,
     pagedWithOutputSchema: count(paged, p => p.hasOutput),
     pagedWithOutputNextField: count(paged, p => p.outputNext),
@@ -390,6 +403,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       serversOver10kTokens: count(all, s => s.tokens > 10_000), serversOver25kTokens: count(all, s => s.tokens > 25_000),
       toolsMedianPerServer: median(all.map(s => s.tools)), tokensMedianPerServer: median(all.map(s => s.tokens)),
       descriptionShareOfChars: pct(sum(s => s.descriptionChars), sum(s => s.chars)),
+      allDescriptionsShareOfChars: pct(sum(s => s.descriptionChars + s.propertyDescriptionChars), sum(s => s.chars)),
     },
   };
   const prose = proseFindings(all);
@@ -397,7 +411,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const domain = domainFindings(all);
   const flongTotals = Object.keys(flong).length ? {
     typescriptOk: count(all, s => flong[s.name]?.typescript?.ok), pythonOk: count(all, s => flong[s.name]?.python?.ok),
-    dtsChars: sum(s => flong[s.name]?.typescript?.dtsChars ?? 0), pyChars: sum(s => flong[s.name]?.python?.chars ?? 0),
+    dtsChars: sum(s => flong[s.name]?.typescript?.dtsChars ?? 0), pyChars: sum(s => flong[s.name]?.python?.moduleChars ?? 0), pyiChars: sum(s => flong[s.name]?.python?.stubChars ?? 0),
+    rawCharsOfGenerated: sum(s => flong[s.name]?.typescript?.ok ? s.chars : 0),
     tscErrors: sum(s => flong[s.name]?.typescript?.typeErrors ?? 0), mypyErrors: sum(s => flong[s.name]?.python?.typeErrors ?? 0),
   } : null;
 
@@ -419,7 +434,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   out.push("## Servers\n");
   const head = ["server", "tools", "chars", "~tokens", "desc med/max", "outputSchema (structured)", "props", "described", "constrained props", "constrained tools", "excl. default", "paging (cur/page/off/lim)", "depth"];
   const fl = Object.keys(flong).length > 0;
-  if (fl) head.push("TS d.mts chars", "Py chars", "flong");
+  if (fl) head.push("TS d.mts chars", "Py .py chars", "Py .pyi chars", "flong");
   row(head); row(head.map(() => "---"));
   const pctCell = (x: number) => `${x}%`;
   for (const s of servers) {
@@ -427,19 +442,20 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (fl) {
       const f = s.flong;
       const status = !f ? "–" : [f.typescript?.ok ? (f.typescript.typeErrors ? `TS ${f.typescript.typeErrors} err` : "TS ok") : "TS refused", f.python?.ok ? (f.python.typeErrors ? `Py ${f.python.typeErrors} err` : "Py ok") : "Py refused"].join(", ");
-      cells.push(f?.typescript?.dtsChars ?? "–", f?.python?.chars ?? "–", status);
+      cells.push(f?.typescript?.dtsChars ?? "–", f?.python?.moduleChars ?? "–", f?.python?.stubChars ?? "–", status);
     }
     row(cells);
   }
   const t = totals;
   const totalCells: (string | number)[] = [`**total (${t.servers})**`, t.tools, t.chars, t.tokens, `${t.descriptionMedian}/${t.descriptionMax}`, `${t.outputSchemaShare}% (${pct(t.outputKinds.structured, t.tools)}%)`, t.properties, `${t.describedShare}%`, `${t.constrainedPropsShare}%`, `${t.toolsConstrainedShare}%`, `${t.toolsConstrainedNoDefaultShare}%`, `${paging.kinds["cursor/token"] ?? 0}/${paging.kinds["page number"] ?? 0}/${paging.kinds["offset/limit"] ?? 0}/${paging.kinds["limit only"] ?? 0}`, t.maxDepth];
-  if (fl && flongTotals) totalCells.push(flongTotals.dtsChars, flongTotals.pyChars, `TS ${flongTotals.typescriptOk}/${t.servers}, Py ${flongTotals.pythonOk}/${t.servers}; tsc ${flongTotals.tscErrors} err, mypy ${flongTotals.mypyErrors} err`);
+  if (fl && flongTotals) totalCells.push(flongTotals.dtsChars, flongTotals.pyChars, flongTotals.pyiChars, `TS ${flongTotals.typescriptOk}/${t.servers}, Py ${flongTotals.pythonOk}/${t.servers}; tsc ${flongTotals.tscErrors} err, mypy ${flongTotals.mypyErrors} err`);
   row(totalCells);
+  if (flongTotals) out.push("", `Generated declarations against the raw tools/list JSON of the same servers (${flongTotals.rawCharsOfGenerated} chars): TS d.mts ${pct(flongTotals.dtsChars, flongTotals.rawCharsOfGenerated)}%, Python .pyi ${pct(flongTotals.pyiChars, flongTotals.rawCharsOfGenerated)}%.`);
   out.push("", "\"constrained\": the property carries at least one keyword a type can't express (a `default: null` alone doesn't count); \"excl. default\": the same, ignoring `default`.");
   const m = t.medianServer;
   out.push(`Median over servers: outputSchema ${pctCell(m.outputSchemaShare)}, structured outputSchema ${pctCell(m.structuredOutputShare)}, described ${pctCell(m.describedShare)}, constrained props ${pctCell(m.constrainedPropsShare)}, constrained tools ${pctCell(m.toolsConstrainedShare)}, excl. default ${pctCell(m.toolsConstrainedNoDefaultShare)}.`);
   out.push(`Output schemas: ${t.withOutputSchema}/${t.tools} tools have one: ${t.outputKinds.structured} structured, ${t.outputKinds.wrapper} a single string/untyped wrapper such as {result: string}, ${t.outputKinds.empty} with no properties. Servers with any structured output schema: ${t.serversWithStructuredOutput}/${t.servers}.`);
-  out.push(`Servers with any outputSchema: ${t.serversWithAnyOutputSchema}/${t.servers}. Tools with annotations: ${t.withAnnotations}/${t.tools}. Descriptions are ${t.sizeDistribution.descriptionShareOfChars}% of tools/list characters. Median server: ${t.sizeDistribution.toolsMedianPerServer} tools, ${t.sizeDistribution.tokensMedianPerServer} tokens; ${t.sizeDistribution.serversOver10kTokens} servers over 10k tokens, ${t.sizeDistribution.serversOver25kTokens} over 25k.`);
+  out.push(`Servers with any outputSchema: ${t.serversWithAnyOutputSchema}/${t.servers}. Tools with annotations: ${t.withAnnotations}/${t.tools}. Tool descriptions are ${t.sizeDistribution.descriptionShareOfChars}% of tools/list characters, tool and property descriptions together ${t.sizeDistribution.allDescriptionsShareOfChars}%. Median server: ${t.sizeDistribution.toolsMedianPerServer} tools, ${t.sizeDistribution.tokensMedianPerServer} tokens; ${t.sizeDistribution.serversOver10kTokens} servers over 10k tokens, ${t.sizeDistribution.serversOver25kTokens} over 25k.`);
 
   out.push("", "## Constraint keywords on input properties\n");
   row(["keyword", "properties", "share of properties"]); row(["---", "---", "---"]);
@@ -457,7 +473,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   for (const e of prose.examples) out.push(`- [${e.label}] \`${e.where}\`: ${JSON.stringify(e.text)}`);
 
   out.push("", "## Pagination\n");
-  out.push(`Tools by convention: ${Object.entries(paging.kinds).map(([kk, n]) => `${kk} ${n} (${paging.serversByKind[kk]?.length ?? 0} servers)`).join(", ")}. Paged tools (cursor, page or offset): ${paging.pagedTools}; with an outputSchema: ${paging.pagedWithOutputSchema}; whose outputSchema has a next-cursor/has-more field: ${paging.pagedWithOutputNextField}. after/before properties that are time filters, not cursors: ${paging.timeFilterProperties}.`, "");
+  out.push(`Tools by convention: ${Object.entries(paging.kinds).map(([kk, n]) => `${kk} ${n} (${paging.serversByKind[kk]?.length ?? 0} servers)`).join(", ")}. Paged tools (cursor, page or offset): ${paging.pagedTools} in ${paging.serversWithPagedTools} servers (${paging.serversMixingConventions} of them use more than one set of paging properties); with an outputSchema: ${paging.pagedWithOutputSchema}; whose outputSchema has a next-cursor/has-more field: ${paging.pagedWithOutputNextField}. after/before properties that are time filters, not cursors: ${paging.timeFilterProperties}.`, "");
   row(["convention", "properties", "tools", "servers", "output next field"]); row(["---", "---", "---", "---", "---"]);
   for (const c of paging.conventions.filter(c => c.kind !== "limit only").slice(0, 25)) row([c.kind, c.names, c.tools, c.servers.join(", "), `${c.withOutputNext}/${c.tools}`]);
   const limitOnly = paging.conventions.filter(c => c.kind === "limit only");

@@ -1,0 +1,1212 @@
+{
+ "flong": "/home/user/flong/cli/target/release/flong",
+ "flongCommit": "93ca5182dd1b786b6b4da798d07e6ecca50ca441",
+ "flongBinaryModified": "2026-12-04T22:06:45.498Z",
+ "typecheck": {
+  "tsc": {
+   "command": "tsc -p /tmp/claude-0/s/613653166136/scratchpad/census-work/typecheck/ts",
+   "exit": 0,
+   "errors": 0,
+   "unattributed": []
+  },
+  "mypy": {
+   "command": "uv run --frozen --project /home/user/flong/tooling mypy --strict clients use_*.py (in /tmp/claude-0/s/613653166136/scratchpad/census-work/typecheck/py), then mypy --strict clients (in /tmp/claude-0/s/613653166136/scratchpad/census-work/typecheck/py-impl)",
+   "exit": 0,
+   "implExit": 0,
+   "errors": 0,
+   "unattributed": []
+  }
+ },
+ "servers": [
+  {
+   "name": "atlassian",
+   "tools": 98,
+   "rawChars": 121330,
+   "typescript": {
+    "ok": true,
+    "ms": 7,
+    "dtsChars": 88601,
+    "mjsChars": 94066,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 8,
+    "chars": 343577,
+    "moduleChars": 229139,
+    "stubChars": 114438,
+    "className": "Atlassian",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "aws-billing",
+   "tools": 50,
+   "rawChars": 328634,
+   "typescript": {
+    "ok": true,
+    "ms": 12,
+    "dtsChars": 322927,
+    "mjsChars": 89374,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 12,
+    "chars": 790624,
+    "moduleChars": 444959,
+    "stubChars": 345665,
+    "className": "AwsBilling",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "aws-cdk",
+   "tools": 7,
+   "rawChars": 8656,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 9547,
+    "mjsChars": 4942,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 28856,
+    "moduleChars": 17634,
+    "stubChars": 11222,
+    "className": "AwsCdk",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "aws-cloudwatch",
+   "tools": 19,
+   "rawChars": 90713,
+   "typescript": {
+    "ok": true,
+    "ms": 5,
+    "dtsChars": 82552,
+    "mjsChars": 70654,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 6,
+    "chars": 257648,
+    "moduleChars": 166068,
+    "stubChars": 91580,
+    "className": "AwsCloudwatch",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "aws-documentation",
+   "tools": 5,
+   "rawChars": 22438,
+   "typescript": {
+    "ok": true,
+    "ms": 3,
+    "dtsChars": 22326,
+    "mjsChars": 12951,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 3,
+    "chars": 62349,
+    "moduleChars": 38069,
+    "stubChars": 24280,
+    "className": "AwsDocumentation",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "aws-dynamodb",
+   "tools": 8,
+   "rawChars": 30413,
+   "typescript": {
+    "ok": true,
+    "ms": 3,
+    "dtsChars": 30240,
+    "mjsChars": 20750,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 3,
+    "chars": 90076,
+    "moduleChars": 56297,
+    "stubChars": 33779,
+    "className": "AwsDynamodb",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "aws-ecs",
+   "tools": 9,
+   "rawChars": 28081,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 29147,
+    "mjsChars": 6920,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 3,
+    "chars": 74728,
+    "moduleChars": 41746,
+    "stubChars": 32982,
+    "className": "AwsEcs",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "aws-eks",
+   "tools": 16,
+   "rawChars": 43767,
+   "typescript": {
+    "ok": true,
+    "ms": 3,
+    "dtsChars": 43167,
+    "mjsChars": 21494,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 3,
+    "chars": 117736,
+    "moduleChars": 70756,
+    "stubChars": 46980,
+    "className": "AwsEks",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "aws-pricing",
+   "tools": 9,
+   "rawChars": 29016,
+   "typescript": {
+    "ok": true,
+    "ms": 3,
+    "dtsChars": 28405,
+    "mjsChars": 12624,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 3,
+    "chars": 77678,
+    "moduleChars": 46056,
+    "stubChars": 31622,
+    "className": "AwsPricing",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "aws-terraform",
+   "tools": 7,
+   "rawChars": 32668,
+   "typescript": {
+    "ok": true,
+    "ms": 3,
+    "dtsChars": 27754,
+    "mjsChars": 26593,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 4,
+    "chars": 89471,
+    "moduleChars": 58735,
+    "stubChars": 30736,
+    "className": "AwsTerraform",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "azure",
+   "tools": 407,
+   "rawChars": 640339,
+   "typescript": {
+    "ok": true,
+    "ms": 21,
+    "dtsChars": 505456,
+    "mjsChars": 431413,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 28,
+    "chars": 1735191,
+    "moduleChars": 1118169,
+    "stubChars": 617022,
+    "className": "Azure",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "brave-search",
+   "tools": 2,
+   "rawChars": 1461,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 2284,
+    "mjsChars": 2111,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 7381,
+    "moduleChars": 4867,
+    "stubChars": 2514,
+    "className": "BraveSearch",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "browserbase",
+   "tools": 6,
+   "rawChars": 1580,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 1636,
+    "mjsChars": 2568,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 3,
+    "chars": 7545,
+    "moduleChars": 5356,
+    "stubChars": 2189,
+    "className": "Browserbase",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "chroma",
+   "tools": 13,
+   "rawChars": 11393,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 11133,
+    "mjsChars": 7540,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 37118,
+    "moduleChars": 23344,
+    "stubChars": 13774,
+    "className": "Chroma",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "clickhouse",
+   "tools": 3,
+   "rawChars": 3913,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 4139,
+    "mjsChars": 3396,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 12994,
+    "moduleChars": 8420,
+    "stubChars": 4574,
+    "className": "Clickhouse",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "cloudflare",
+   "tools": 89,
+   "rawChars": 31359,
+   "typescript": {
+    "ok": true,
+    "ms": 4,
+    "dtsChars": 26097,
+    "mjsChars": 31967,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 4,
+    "chars": 123560,
+    "moduleChars": 83724,
+    "stubChars": 39836,
+    "className": "Cloudflare",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "context7",
+   "tools": 2,
+   "rawChars": 5605,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 6068,
+    "mjsChars": 4030,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 16816,
+    "moduleChars": 10535,
+    "stubChars": 6281,
+    "className": "Context7",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "desktop-commander",
+   "tools": 25,
+   "rawChars": 53522,
+   "typescript": {
+    "ok": true,
+    "ms": 4,
+    "dtsChars": 45521,
+    "mjsChars": 10257,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 4,
+    "chars": 116714,
+    "moduleChars": 65147,
+    "stubChars": 51567,
+    "className": "DesktopCommander",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "elasticsearch",
+   "tools": 4,
+   "rawChars": 1790,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 2169,
+    "mjsChars": 3026,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 8770,
+    "moduleChars": 6118,
+    "stubChars": 2652,
+    "className": "Elasticsearch",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "everything",
+   "tools": 16,
+   "rawChars": 25721,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 7132,
+    "mjsChars": 7375,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 29831,
+    "moduleChars": 19793,
+    "stubChars": 10038,
+    "className": "Everything",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "exa",
+   "tools": 3,
+   "rawChars": 6637,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 6154,
+    "mjsChars": 6657,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 20808,
+    "moduleChars": 13920,
+    "stubChars": 6888,
+    "className": "Exa",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "fetch",
+   "tools": 1,
+   "rawChars": 1459,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 2161,
+    "mjsChars": 2513,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 6800,
+    "moduleChars": 4689,
+    "stubChars": 2111,
+    "className": "Fetch",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "filesystem",
+   "tools": 16,
+   "rawChars": 19379,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 13488,
+    "mjsChars": 14095,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 49699,
+    "moduleChars": 33267,
+    "stubChars": 16432,
+    "className": "Filesystem",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "firecrawl",
+   "tools": 34,
+   "rawChars": 141666,
+   "typescript": {
+    "ok": true,
+    "ms": 9,
+    "dtsChars": 114643,
+    "mjsChars": 120666,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 10,
+    "chars": 394196,
+    "moduleChars": 260927,
+    "stubChars": 133269,
+    "className": "Firecrawl",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "git",
+   "tools": 14,
+   "rawChars": 8069,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 6140,
+    "mjsChars": 7252,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 24723,
+    "moduleChars": 16821,
+    "stubChars": 7902,
+    "className": "Git",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "github",
+   "tools": 26,
+   "rawChars": 15864,
+   "typescript": {
+    "ok": true,
+    "ms": 3,
+    "dtsChars": 11259,
+    "mjsChars": 17629,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 3,
+    "chars": 54961,
+    "moduleChars": 38102,
+    "stubChars": 16859,
+    "className": "Github",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "gitlab",
+   "tools": 9,
+   "rawChars": 1433,
+   "typescript": {
+    "ok": false,
+    "ms": 2,
+    "error": "create_or_update_file: inputSchema must have type object",
+    "failure": "census/failures/gitlab-typescript-refused.json"
+   },
+   "python": {
+    "ok": false,
+    "ms": 2,
+    "error": "create_or_update_file: inputSchema must have type object",
+    "failure": "census/failures/gitlab-python-refused.json"
+   }
+  },
+  {
+   "name": "google-maps",
+   "tools": 7,
+   "rawChars": 2650,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 2965,
+    "mjsChars": 3911,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 13380,
+    "moduleChars": 9116,
+    "stubChars": 4264,
+    "className": "GoogleMaps",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "heroku",
+   "tools": 33,
+   "rawChars": 21539,
+   "typescript": {
+    "ok": true,
+    "ms": 3,
+    "dtsChars": 16620,
+    "mjsChars": 20617,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 3,
+    "chars": 70130,
+    "moduleChars": 47434,
+    "stubChars": 22696,
+    "className": "Heroku",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "hubspot",
+   "tools": 21,
+   "rawChars": 40255,
+   "typescript": {
+    "ok": true,
+    "ms": 3,
+    "dtsChars": 33882,
+    "mjsChars": 27441,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 3,
+    "chars": 112676,
+    "moduleChars": 71747,
+    "stubChars": 40929,
+    "className": "Hubspot",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "kubernetes",
+   "tools": 23,
+   "rawChars": 24117,
+   "typescript": {
+    "ok": true,
+    "ms": 3,
+    "dtsChars": 21511,
+    "mjsChars": 24862,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 3,
+    "chars": 82020,
+    "moduleChars": 54942,
+    "stubChars": 27078,
+    "className": "Kubernetes",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "memory",
+   "tools": 9,
+   "rawChars": 14944,
+   "typescript": {
+    "ok": true,
+    "ms": 3,
+    "dtsChars": 10674,
+    "mjsChars": 14056,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 3,
+    "chars": 42356,
+    "moduleChars": 28975,
+    "stubChars": 13381,
+    "className": "Memory",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "mongodb",
+   "tools": 27,
+   "rawChars": 78819,
+   "typescript": {
+    "ok": true,
+    "ms": 5,
+    "dtsChars": 59934,
+    "mjsChars": 77477,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 6,
+    "chars": 219525,
+    "moduleChars": 150688,
+    "stubChars": 68837,
+    "className": "Mongodb",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "motherduck",
+   "tools": 4,
+   "rawChars": 2924,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 2589,
+    "mjsChars": 3239,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 10309,
+    "moduleChars": 7090,
+    "stubChars": 3219,
+    "className": "Motherduck",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "neo4j-cypher",
+   "tools": 3,
+   "rawChars": 2142,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 2348,
+    "mjsChars": 2366,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 7959,
+    "moduleChars": 5354,
+    "stubChars": 2605,
+    "className": "Neo4jCypher",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "netlify",
+   "tools": 10,
+   "rawChars": 21646,
+   "typescript": {
+    "ok": true,
+    "ms": 3,
+    "dtsChars": 15734,
+    "mjsChars": 23526,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 3,
+    "chars": 80224,
+    "moduleChars": 52761,
+    "stubChars": 27463,
+    "className": "Netlify",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "notion",
+   "tools": 24,
+   "rawChars": 76225,
+   "typescript": {
+    "ok": true,
+    "ms": 5,
+    "dtsChars": 29732,
+    "mjsChars": 84175,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 6,
+    "chars": 163944,
+    "moduleChars": 125841,
+    "stubChars": 38103,
+    "className": "Notion",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "paypal",
+   "tools": 28,
+   "rawChars": 43006,
+   "typescript": {
+    "ok": true,
+    "ms": 3,
+    "dtsChars": 39265,
+    "mjsChars": 36558,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 4,
+    "chars": 136390,
+    "moduleChars": 88425,
+    "stubChars": 47965,
+    "className": "Paypal",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "playwright",
+   "tools": 25,
+   "rawChars": 21209,
+   "typescript": {
+    "ok": true,
+    "ms": 3,
+    "dtsChars": 15096,
+    "mjsChars": 19023,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 3,
+    "chars": 64122,
+    "moduleChars": 43324,
+    "stubChars": 20798,
+    "className": "Playwright",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "postgres",
+   "tools": 1,
+   "rawChars": 141,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 1039,
+    "mjsChars": 1486,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 3495,
+    "moduleChars": 2523,
+    "stubChars": 972,
+    "className": "Postgres",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "puppeteer",
+   "tools": 7,
+   "rawChars": 2458,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 3015,
+    "mjsChars": 3733,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 12653,
+    "moduleChars": 8662,
+    "stubChars": 3991,
+    "className": "Puppeteer",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "qdrant",
+   "tools": 2,
+   "rawChars": 867,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 1623,
+    "mjsChars": 2027,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 5766,
+    "moduleChars": 4001,
+    "stubChars": 1765,
+    "className": "Qdrant",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "redis",
+   "tools": 53,
+   "rawChars": 38200,
+   "typescript": {
+    "ok": true,
+    "ms": 4,
+    "dtsChars": 33356,
+    "mjsChars": 26395,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 4,
+    "chars": 119055,
+    "moduleChars": 76657,
+    "stubChars": 42398,
+    "className": "Redis",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "sentry",
+   "tools": 79,
+   "rawChars": 293858,
+   "typescript": {
+    "ok": true,
+    "ms": 17,
+    "dtsChars": 196404,
+    "mjsChars": 302692,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 21,
+    "chars": 833204,
+    "moduleChars": 575159,
+    "stubChars": 258045,
+    "className": "Sentry",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "sequential-thinking",
+   "tools": 1,
+   "rawChars": 2811,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 3234,
+    "mjsChars": 3202,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 10194,
+    "moduleChars": 6773,
+    "stubChars": 3421,
+    "className": "SequentialThinking",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "shopify-dev",
+   "tools": 5,
+   "rawChars": 26498,
+   "typescript": {
+    "ok": true,
+    "ms": 3,
+    "dtsChars": 26594,
+    "mjsChars": 10712,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 3,
+    "chars": 67099,
+    "moduleChars": 39208,
+    "stubChars": 27891,
+    "className": "ShopifyDev",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "slack",
+   "tools": 8,
+   "rawChars": 3126,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 3542,
+    "mjsChars": 4288,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 15282,
+    "moduleChars": 10368,
+    "stubChars": 4914,
+    "className": "Slack",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "sqlite",
+   "tools": 6,
+   "rawChars": 1292,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 1948,
+    "mjsChars": 2431,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 8171,
+    "moduleChars": 5659,
+    "stubChars": 2512,
+    "className": "Sqlite",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "supabase",
+   "tools": 37,
+   "rawChars": 35457,
+   "typescript": {
+    "ok": true,
+    "ms": 3,
+    "dtsChars": 24177,
+    "mjsChars": 21225,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 4,
+    "chars": 88559,
+    "moduleChars": 57317,
+    "stubChars": 31242,
+    "className": "Supabase",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "tavily",
+   "tools": 5,
+   "rawChars": 7704,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 8004,
+    "mjsChars": 9017,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 3,
+    "chars": 28049,
+    "moduleChars": 18834,
+    "stubChars": 9215,
+    "className": "Tavily",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "time",
+   "tools": 3,
+   "rawChars": 4269,
+   "typescript": {
+    "ok": true,
+    "ms": 2,
+    "dtsChars": 3733,
+    "mjsChars": 5632,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 2,
+    "chars": 14482,
+    "moduleChars": 10294,
+    "stubChars": 4188,
+    "className": "Time",
+    "typeErrors": 0,
+    "errors": []
+   }
+  },
+  {
+   "name": "twilio",
+   "tools": 197,
+   "rawChars": 316620,
+   "typescript": {
+    "ok": true,
+    "ms": 13,
+    "dtsChars": 292184,
+    "mjsChars": 298435,
+    "typeErrors": 0,
+    "errors": []
+   },
+   "python": {
+    "ok": true,
+    "ms": 19,
+    "chars": 1028432,
+    "moduleChars": 683395,
+    "stubChars": 345037,
+    "className": "Twilio",
+    "typeErrors": 0,
+    "errors": []
+   }
+  }
+ ]
+}
