@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::env;
 use std::error::Error;
 
@@ -11,7 +12,35 @@ use serde_json::Value;
 
 pub struct Server<'a> {
     pub name: &'a str,
-    source: &'a str,
+    source: Source<'a>,
+}
+
+enum Source<'a> {
+    Url(Cow<'a, str>),
+    Command(&'a str),
+}
+
+impl<'a> Source<'a> {
+    fn parse(source: &'a str) -> Source<'a> {
+        if source.starts_with("http://") || source.starts_with("https://") {
+            Source::Url(Cow::Borrowed(source))
+        } else if loopback(source) {
+            Source::Url(Cow::Owned(format!("http://{source}")))
+        } else {
+            Source::Command(source)
+        }
+    }
+}
+
+fn loopback(source: &str) -> bool {
+    let Some(rest) = ["localhost:", "127.0.0.1:", "[::1]:"]
+        .into_iter()
+        .find_map(|prefix| source.strip_prefix(prefix))
+    else {
+        return false;
+    };
+    let port = rest.split(['/', '?', '#']).next().unwrap_or("");
+    !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn named(name: &str) -> bool {
@@ -25,9 +54,10 @@ fn named(name: &str) -> bool {
 impl<'a> Server<'a> {
     pub fn parse(word: &'a str) -> Result<Server<'a>, String> {
         match word.split_once('=') {
-            Some((name, source)) if named(name) && !source.is_empty() => {
-                Ok(Server { name, source })
-            }
+            Some((name, source)) if named(name) && !source.is_empty() => Ok(Server {
+                name,
+                source: Source::parse(source),
+            }),
             _ => Err(format!(
                 "-s {word}: write NAME=URL or NAME=COMMAND, with NAME in lower-case letters, digits and hyphens"
             )),
@@ -39,20 +69,22 @@ impl<'a> Server<'a> {
     }
 
     pub fn tools(&self) -> Result<Value, String> {
-        let source = self.source;
-        if !source.starts_with("http://") && !source.starts_with("https://") {
-            return list_command(source).map_err(|reason| format!("{source}: {reason}"));
-        }
+        let url = match &self.source {
+            Source::Command(command) => {
+                return list_command(command).map_err(|reason| format!("{command}: {reason}"));
+            }
+            Source::Url(url) => url.as_ref(),
+        };
         let variable = format!("{}_MCP_TOKEN", self.directory().to_uppercase());
         let token = env::var(&variable).ok();
         let hint = match token {
             Some(_) => format!("; the token came from {variable}"),
             None => format!("; if it needs a token, set {variable}"),
         };
-        list_url(source, token).map_err(|reason| {
+        list_url(url, token).map_err(|reason| {
             let unauthorized = reason.starts_with("HTTP 401") || reason.starts_with("HTTP 403");
             let hint = if unauthorized { hint.as_str() } else { "" };
-            format!("{source}: {reason}{hint}")
+            format!("{url}: {reason}{hint}")
         })
     }
 }
