@@ -16,7 +16,7 @@ const LISTS: [(&str, &str); 7] = [
     ("empty", "[]"),
     (
         "strings",
-        r#"[{"name": "t", "inputSchema": {"type": "object", "properties": {"a.json.b": {"type": "string"}}}}]"#,
+        r#"[{"name": "t", "description": "Ends */ or \"\"\" or \\ and \u0000.\n\nMore.", "inputSchema": {"type": "object", "properties": {"a.json.b": {"type": "string", "maxLength": 3, "description": "A */ \"\"\" \\ \u0007"}}}}]"#,
     ),
 ];
 
@@ -646,7 +646,11 @@ func main() {
             &["go", "run", "main.go"],
         ),
     };
-    let app = Scratch::go(&format!("calls-{target}-{}", tools.len()));
+    let name = format!("calls-{target}-{}", tools.len());
+    let app = match target {
+        "typescript" => Scratch::typescript(&name),
+        _ => Scratch::go(&name),
+    };
     app.write_client(target, "tools", tools);
     app.write(file, program);
     let calls = strings(&app.run(command[0], &command[1..]));
@@ -724,5 +728,63 @@ fn each_tool_gets_one_method() {
             .zip(tools)
             .map(|(method, tool)| (method.to_string(), tool.to_string()));
         assert_eq!(calls(target, &named(tools)), expected.collect(), "{target}");
+    }
+}
+
+#[test]
+#[ignore = "needs tooling/ installed"]
+fn clients_refuse_arguments_their_schema_rules_out_before_calling() {
+    let tools = r#"[{"name": "t", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "maximum": 50}}}}]"#;
+    let python = installed(".venv/bin/python").to_str().unwrap().to_string();
+    let typescript = r#"import { client } from "./tools/index.mjs";
+
+const [called, refused] = [[], []];
+const methods = client({ callTool: async ({ arguments: input }) => (called.push(input.limit), {}) });
+for (const limit of [100, 5]) {
+  await methods.t({ limit }).catch(error => refused.push(error instanceof TypeError));
+}
+console.log(JSON.stringify([refused, called]));
+"#;
+    let python_program = r#"import asyncio, json, tools
+from mcp.types import CallToolResult
+
+called, refused = [], []
+
+class Recorder:
+    async def call_tool(self, name, arguments=None):
+        called.append(arguments["limit"])
+        return CallToolResult(content=[])
+
+async def main():
+    client = tools.Tools(Recorder())
+    for limit in (100, 5):
+        try:
+            await client.t(limit=limit)
+        except TypeError:
+            refused.append(True)
+
+asyncio.run(main())
+print(json.dumps([refused, called]))
+"#;
+    for (target, file, program, command) in [
+        ("typescript", "main.mjs", typescript, ["node", "main.mjs"]),
+        (
+            "python",
+            "main.py",
+            python_program,
+            [python.as_str(), "main.py"],
+        ),
+    ] {
+        let name = format!("refuses-{target}");
+        let app = match target {
+            "typescript" => Scratch::typescript(&name),
+            _ => Scratch::new(&name),
+        };
+        app.write_client(target, "tools", tools);
+        app.write(file, program);
+        let output = app
+            .run(command[0], &command[1..])
+            .replace(char::is_whitespace, "");
+        assert_eq!(output, "[[true],[5]]", "{target}");
     }
 }

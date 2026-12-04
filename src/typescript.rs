@@ -5,7 +5,10 @@ use crate::json::quoted;
 use crate::names::Allocator;
 use crate::schema::{Literal, LiteralKind};
 use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Scope, Type};
-use crate::tools::{Refusal, Tools, encode_tools};
+use crate::tools::{Refusal, Tools, doc, encode_tools};
+
+const IMPORT: &str =
+    r#"import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";"#;
 
 const CLIENT: &str = r#"export class ToolError extends Error {
   constructor(tool, result, reason) {
@@ -16,15 +19,18 @@ const CLIENT: &str = r#"export class ToolError extends Error {
   }
 }
 const text = result => Array.isArray(result.content) ? result.content.filter(part => part.type === "text").map(part => part.text).join("\n") : "";
+const validator = new AjvJsonSchemaValidator();
 export function client(caller) {
-  const call = async (tool, structured, input) => {
-    const result = await caller.callTool({ name: tool, arguments: input });
-    if (result.isError) throw new ToolError(tool, result, text(result) || "the tool failed");
-    if (!structured) return result;
-    if (typeof result.structuredContent !== "object" || result.structuredContent === null) throw new ToolError(tool, result, "the tool declares an output schema and its result has no structured content");
+  const call = async ({ name, inputSchema, outputSchema }, input) => {
+    const checked = validator.getValidator(inputSchema)(input);
+    if (!checked.valid) throw new TypeError(`${name}: invalid arguments: ${checked.errorMessage}`);
+    const result = await caller.callTool({ name, arguments: input });
+    if (result.isError) throw new ToolError(name, result, text(result) || "the tool failed");
+    if (outputSchema === undefined) return result;
+    if (typeof result.structuredContent !== "object" || result.structuredContent === null) throw new ToolError(name, result, "the tool declares an output schema and its result has no structured content");
     return result.structuredContent;
   };
-  return Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, input)]));
+  return Object.fromEntries(tools.map(tool => [tool.name, (input = {}) => call(tool, input)]));
 }
 "#;
 
@@ -134,10 +140,23 @@ fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) 
     out.push(')');
 }
 
-fn write_types(catalog: &Catalog, scope: &Scope) -> String {
+fn write_doc(out: &mut String, lines: &[String]) {
+    if lines.is_empty() {
+        return;
+    }
+    out.push_str("  /**\n");
+    for line in lines {
+        let line = line.replace("*/", "*\\/");
+        let _ = writeln!(out, "   *{}{line}", if line.is_empty() { "" } else { " " });
+    }
+    out.push_str("   */\n");
+}
+
+fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> String {
     let mut types = String::new();
     let mut exports = EXPORT_NAMES.map(|name| format!("export interface {name} {{\n"));
     for (name, tool) in &catalog.tools {
+        write_doc(&mut exports[0], &doc(&tools[name]));
         for (index, shape) in tool.shapes().enumerate() {
             for &id in &shape.declared {
                 let _ = write!(types, "export type {} = ", scope.name(id));
@@ -148,6 +167,9 @@ fn write_types(catalog: &Catalog, scope: &Scope) -> String {
             let _ = write!(exports[index], "  {name}: ");
             write_type(&mut exports[index], &shape.value, scope);
             exports[index].push_str(";\n");
+            if shape.named.is_empty() {
+                continue;
+            }
             let _ = write!(exports[index + 2], "  {name}: ");
             write_object(&mut exports[index + 2], &shape.named, None, scope);
             exports[index + 2].push_str(";\n");
@@ -158,12 +180,15 @@ fn write_types(catalog: &Catalog, scope: &Scope) -> String {
 
 pub fn package(_: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
     let scope = Scope::new(catalog, Allocator::reserving(&EXPORT_NAMES));
-    let tools = quoted(&encode_tools(tools));
+    let listed = quoted(&encode_tools(tools));
     Ok(vec![
         (
             "index.mjs",
-            format!("export const tools = JSON.parse({tools});\n{CLIENT}"),
+            format!("{IMPORT}\n\nexport const tools = JSON.parse({listed});\n{CLIENT}"),
         ),
-        ("index.d.mts", write_types(catalog, &scope) + CLIENT_TYPES),
+        (
+            "index.d.mts",
+            write_types(catalog, tools, &scope) + CLIENT_TYPES,
+        ),
     ])
 }

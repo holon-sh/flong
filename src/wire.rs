@@ -6,6 +6,7 @@ type Read<T> = Result<T, Malformed>;
 #[derive(Default)]
 pub struct Tool {
     pub name: String,
+    pub description: Option<String>,
     pub input: Option<Value>,
     pub output: Option<Value>,
 }
@@ -71,6 +72,7 @@ fn tool(reader: &mut Reader, schema: fn(&mut Reader) -> Read<Value>) -> Read<Too
     reader.object(|reader, key| {
         match key.as_str() {
             "name" => tool.name = reader.string()?,
+            "description" if reader.at(b'"') => tool.description = Some(reader.string()?),
             "inputSchema" => tool.input = Some(schema(reader)?),
             "outputSchema" => tool.output = Some(schema(reader)?),
             _ => reader.skip()?,
