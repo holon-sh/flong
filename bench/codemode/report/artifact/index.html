@@ -1,0 +1,464 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="freeform">
+<style>
+  .rp { max-width: 820px; margin: 0 auto; font-family: var(--font-anthropic-sans); color: var(--color-fg); line-height: 1.55; }
+  .rp h1 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); line-height: 1.2; margin: 0 0 var(--cds-gap-sm); }
+  .rp h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: var(--cds-gap-xl) 0 var(--cds-gap-sm); }
+  .rp h3 { font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); margin: var(--cds-gap-lg) 0 var(--cds-gap-xs); }
+  .rp p, .rp li { font-size: var(--cds-font-size-body); }
+  .rp-kicker, .rp-note, .rp-caption { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .rp-lede { font-size: var(--cds-font-size-heading); line-height: 1.45; }
+  .rp b[data-draw], .rp-big { font-variant-numeric: tabular-nums; }
+  .rp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--cds-gap-md); margin: var(--cds-gap-md) 0; }
+  .rp-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); }
+  .rp-card .rp-label { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .rp-big { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); line-height: 1.2; margin: var(--cds-gap-xs) 0; white-space: nowrap; }
+  .rp-good { color: var(--color-ok); }
+  .rp code, .rp pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.86em; }
+  .rp pre { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-md); overflow-x: auto; line-height: 1.45; }
+  .rp-chartbox { min-height: 220px; margin: var(--cds-gap-sm) 0; }
+  .rp-wrap { position: relative; }
+  .rp-chart text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
+  .rp-chart .rp-ylabel { fill: var(--color-fg); }
+  .rp-chart .rp-value { fill: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
+  .rp-chart .rp-inbar { fill: var(--color-bg); font-variant-numeric: tabular-nums; }
+  .rp-chart .rp-axis line { stroke: var(--cds-chart-grid); }
+  .rp-chart .rp-axis .domain { display: none; }
+  .rp-tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: var(--cds-pad-xs) var(--cds-pad-sm); font-size: var(--cds-font-size-caption); color: var(--color-fg); white-space: nowrap; z-index: 2; }
+  .rp-tip div:first-child { font-weight: var(--cds-font-weight-medium); }
+  .rp-legend { display: flex; flex-wrap: wrap; gap: var(--cds-gap-xs) var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg); margin: var(--cds-gap-xs) 0; }
+  .rp-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .rp-sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .rp-tablewrap { overflow-x: auto; margin: var(--cds-gap-sm) 0; }
+  .rp table { border-collapse: collapse; width: 100%; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+  .rp th, .rp td { text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--color-border-line); vertical-align: top; }
+  .rp th { color: var(--color-fg-muted); font-weight: var(--cds-font-weight-medium); }
+  .rp td.rp-num, .rp th.rp-num { text-align: right; }
+  .rp-pass { color: var(--color-ok); font-weight: var(--cds-font-weight-medium); }
+  .rp-failtext { color: var(--color-bad); font-weight: var(--cds-font-weight-medium); }
+  .rp-fail { color: var(--color-bad); font-size: var(--cds-font-size-caption); }
+  .rp-steps { padding-left: 1.2em; }
+  .rp-steps li { margin: var(--cds-gap-xs) 0; }
+  .rp details { margin: var(--cds-gap-xl) 0; border-top: 1px solid var(--color-border-line); padding-top: var(--cds-gap-sm); }
+  .rp summary { cursor: pointer; font-weight: var(--cds-font-weight-medium); }
+  .rp dt { font-weight: var(--cds-font-weight-medium); margin-top: var(--cds-gap-sm); }
+  .rp dd { margin: 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .rp a { color: inherit; }
+</style>
+
+<article class="rp" data-read lang="en">
+  <header id="top">
+    <p class="rp-kicker">flong benchmark · December 2026 · Claude Haiku, Sonnet and Opus 5.5</p>
+    <h1>Do typed clients help AI agents use MCP tools?</h1>
+    <p class="rp-lede">On these tasks, types didn't change whether agents succeeded. But one fact the old client left out cost them a wasted round trip in about half of all runs. Putting the server's documentation into the client cut the cost of a run by <b data-draw="num" data-source="headline" data-field="docSaveLow" data-row="0" data-fmt="int" class="dash-skeleton">—</b>–<b data-draw="num" data-source="headline" data-field="docSaveHigh" data-row="0" data-fmt="int" class="dash-skeleton">—</b>%.</p>
+  </header>
+
+  <section id="minute">
+    <h2>In one minute</h2>
+    <div class="rp-cards">
+      <div class="rp-card" id="card-success">
+        <div class="rp-label">Runs passed, per setup</div>
+        <div class="rp-big"><span data-draw="num" data-source="headline" data-field="passedMin" data-row="0" data-fmt="int" class="dash-skeleton">—</span>–<span data-draw="num" data-source="headline" data-field="passedMax" data-row="0" data-fmt="int" class="dash-skeleton">—</span></div>
+        <div class="rp-label">of <span data-draw="num" data-source="headline" data-field="runsPerSetup" data-row="0" data-fmt="int">—</span> in every setup: types didn't decide success</div>
+      </div>
+      <div class="rp-card" id="card-invalid">
+        <div class="rp-label">Invalid calls per run, TypeScript</div>
+        <div class="rp-big"><span data-draw="num" data-source="documentation" data-where="key=TypeScript, Conventional" data-field="invalidBefore" data-fmt="f2" class="dash-skeleton">—</span> → <span class="rp-good" data-draw="num" data-source="documentation" data-where="key=TypeScript, Conventional" data-field="invalidAfter" data-fmt="f2">—</span></div>
+        <div class="rp-label">once the client documented the page-size limit</div>
+      </div>
+      <div class="rp-card" id="card-docs">
+        <div class="rp-label">Cost per run with the documented client</div>
+        <div class="rp-big rp-good">−<span data-draw="num" data-source="headline" data-field="docSaveLow" data-row="0" data-fmt="int" class="dash-skeleton">—</span> to −<span data-draw="num" data-source="headline" data-field="docSaveHigh" data-row="0" data-fmt="int" class="dash-skeleton">—</span>%</div>
+        <div class="rp-label">in TypeScript and Python, both APIs</div>
+      </div>
+      <div class="rp-card" id="card-stub">
+        <div class="rp-label">Cost per run with the Python stub</div>
+        <div class="rp-big rp-good"><span data-draw="num" data-source="round1" data-where="key=cost_run" data-field="estimate" data-fmt="pct1" class="dash-skeleton">—</span></div>
+        <div class="rp-label">round 1 of the follow-up experiments</div>
+      </div>
+    </div>
+    <ul class="rp-steps">
+      <li><b>Types work as documentation.</b> The models used every name, type and enum value correctly, even on an API with deliberately unfamiliar names.</li>
+      <li><b>One fact types can't hold caused the waste:</b> "at most 50 per page". Agents asked for 100, got an error, and tried again. Writing the limit into the client as a comment stopped it.</li>
+      <li><b>Checking the program before it runs bought nothing here,</b> because the models rarely made type mistakes. It's still good insurance: it caught <b data-draw="num" data-source="planted" data-where="outcome=Caught before anything ran" data-field="with" data-fmt="int">—</b> of <b data-draw="num" data-source="planted" data-row="0" data-field="mistakes" data-fmt="int">—</b> planted mistakes before anything ran.</li>
+      <li><b>An agent's cost is mostly its turns.</b> One extra round trip costs about half of a typical run, so removing a turn saves far more than shortening a description.</li>
+      <li><b>Both improvements are now flong pull requests:</b> <a href="https://github.com/holon-sh/flong/pull/41">#41</a> (documentation) and <a href="https://github.com/holon-sh/flong/pull/42">#42</a> (Python stub).</li>
+    </ul>
+  </section>
+
+  <section id="setup">
+    <h2>What we tested</h2>
+    <p>An AI agent can use MCP tools in two ways. In <b>tool calling</b>, the model asks for one tool call per turn and reads each result. In <b>code mode</b>, it writes a short program against a client library, and the program makes the calls. flong generates that client from the server's tool list, with types:</p>
+    <pre><code>export interface Inputs {
+  "orders_list": { "cursor"?: string; "limit"?: number; "status"?: ("pending" | "paid" | "shipped"); };
+}</code></pre>
+    <p>We built a small online-shop MCP server with 15 tools and 22 tasks: lookups, totals over many pages, single writes and multi-step workflows. Each task is graded automatically by the final answer or the final data. We published the shop twice: once with ordinary names, and once with deliberately unfamiliar names and shapes. Then we ran Claude Haiku, Sonnet and Opus 5.5 three times on every task in 12 setups, <b data-draw="num" data-source="headline" data-field="totalRuns" data-row="0" data-fmt="int">—</b> runs in all. The setups differ in three things:</p>
+    <ul class="rp-steps">
+      <li><b>What the model is shown:</b> raw JSON Schemas, flong's types as they were, or flong's types with the schema's descriptions and limits as comments.</li>
+      <li><b>The language:</b> TypeScript or Python.</li>
+      <li><b>Whether each program must pass a type check</b> (<code>tsc</code> or <code>mypy</code>) before it runs.</li>
+    </ul>
+    <p class="rp-note">Ranges like [−32%, −12%] are 95% ranges: the true effect is very likely inside them. They're computed by resampling whole tasks, because runs of one task tend to go the same way.</p>
+  </section>
+
+  <section id="mistake">
+    <h2>One missing fact caused all the wasted calls</h2>
+    <p>With flong's old types, agents made about one invalid call in every other run, and it was always the same mistake. The type said <code>limit?: number</code>, which can't express "at most 50", so the agent asked for 100:</p>
+    <pre><code>const r = await shop.customers_search({ tag: "vip", limit: 100, cursor: c });
+// → error: arguments/limit must be &lt;= 50
+const r = await shop.customers_search({ tag: "vip", limit: 50, cursor: c });   // next turn</code></pre>
+    <h3 id="invalid-title">Invalid calls per run, by setup</h3>
+    <div class="rp-legend"><span><i class="rp-sw" data-swatch="0"></i>Conventional API</span><span><i class="rp-sw" data-swatch="1"></i>Unfamiliar API</span></div>
+    <div class="rp-chartbox dash-skeleton" id="invalid-chart" data-draw="invalid" data-source="setups"></div>
+    <p class="rp-caption">Only setups shown flong's old types made them. Setups shown the raw JSON Schemas, which state the limit, made none.</p>
+  </section>
+
+  <section id="docs">
+    <h2>Putting the documentation in the client fixed it</h2>
+    <p>The documented client adds each tool's description, plus a line for every argument with a description or a limit its type can't show:</p>
+    <pre><code>/**
+ * List orders, oldest first.
+ *
+ * Arguments:
+ * - limit: Page size, default 20, at most 50. (maximum 50, minimum 1)
+ */</code></pre>
+    <p>Invalid calls went to zero, each paginated task saved a round trip, and runs got cheaper. The saving comes from turns: every turn sends the whole conversation back to the model.</p>
+    <h3 id="docs-title">Change in cost per run with the documented client</h3>
+    <div class="rp-legend"><span><i class="rp-sw" data-swatch="0"></i>Conventional API</span><span><i class="rp-sw" data-swatch="1"></i>Unfamiliar API</span><span>Line: 95% range</span></div>
+    <div class="rp-chartbox dash-skeleton" id="docs-chart" data-draw="docs-range" data-source="documentation"></div>
+    <div class="rp-tablewrap">
+      <table id="docs-table" data-source="documentation" data-row-key="key">
+        <thead><tr><th data-field="change">Change</th><th data-field="api">API</th><th class="rp-num" data-field="invalidBefore">Invalid calls, before</th><th class="rp-num" data-field="invalidAfter">after</th><th class="rp-num" data-field="turnsBefore">Turns, before</th><th class="rp-num" data-field="turnsAfter">after</th><th class="rp-num" data-field="costChangePct">Cost change</th><th class="rp-num">95% range</th></tr></thead>
+        <tbody data-draw="docs-table"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="cost">
+    <h2>Code mode costs less, and flong's TypeScript types are the cheapest description</h2>
+    <p>Calling tools one at a time cost <b data-draw="num" data-source="setups" data-where="api=Conventional&amp;setup=A" data-field="costPerRun" data-fmt="usd4">—</b> per run on the conventional API, more than twice as much as code mode. flong's documented TypeScript client was the cheapest setup: <b data-draw="num" data-source="setups" data-where="api=Conventional&amp;setup=H" data-field="costPerRun" data-fmt="usd4">—</b>. It described the API as well as the raw schemas, in fewer tokens. The generated Python module was bigger than the schemas it replaced, which the stub below fixes.</p>
+    <h3 id="cost-title">Cost per run, by setup</h3>
+    <div class="rp-legend"><span><i class="rp-sw" data-swatch="0"></i>Conventional API</span><span><i class="rp-sw" data-swatch="1"></i>Unfamiliar API</span></div>
+    <div class="rp-chartbox dash-skeleton" id="cost-chart" data-draw="cost" data-source="setups"></div>
+  </section>
+
+  <section id="checks">
+    <h2>Type-checking first: little gain here, but good insurance</h2>
+    <p>Running <code>tsc --strict</code> on each program before it ran changed nothing measurable, because once models could see the types they made almost no type mistakes. Python's <code>mypy --strict</code> made runs more expensive, mostly by complaining about style, such as unannotated helper functions. Agents also reached for escape hatches like <code>any</code> in about a third of runs unless those were banned.</p>
+    <p>To see what a checker does when mistakes <i>do</i> happen, we planted realistic ones in correct programs, such as a misspelled field or reading <code>o.total</code> when the field is <code>o.totalCents</code>. Then we ran each altered program with and without a check.</p>
+    <h3 id="planted-title">Where <span data-draw="num" data-source="planted" data-row="0" data-field="mistakes" data-fmt="int">—</span> planted mistakes surfaced</h3>
+    <div class="rp-legend"><span><i class="rp-sw" data-swatch="0"></i>Caught before anything ran</span><span><i class="rp-sw" data-swatch="1"></i>Rejected by the server</span><span><i class="rp-sw" data-swatch="2"></i>Program crashed</span><span><i class="rp-sw" data-swatch="3"></i>Wrong answer, no error</span><span><i class="rp-sw" data-swatch="4"></i>Wrong once results pass one page</span></div>
+    <div class="rp-chartbox dash-skeleton" id="planted-chart" data-draw="planted" data-source="planted" style="min-height: 120px"></div>
+    <p>The checker's real value is in the silent cases. Without it, <b data-draw="num" data-source="planted" data-where="outcome=Wrong answer, no error" data-field="without" data-fmt="int">—</b> mistakes gave a wrong answer with no error, and <b data-draw="num" data-source="planted" data-where="outcome=Wrong once results pass one page" data-field="without" data-fmt="int">—</b> more went wrong only once results ran past the first page. It can't catch mistakes of meaning, such as a wrong date range, and these models rarely made the type mistakes it can catch.</p>
+  </section>
+
+  <section id="money">
+    <h2>Where an agent's money goes</h2>
+    <p>We labelled every turn of every run. A perfect code-mode run needs two turns: one program and one answer. Every other turn is either <b>recovery</b>, after a program failed, or <b>exploration</b>, after a program succeeded without writing anything.</p>
+    <h3 id="parts-title">Cost per run, split by what it was spent on</h3>
+    <div class="rp-legend"><span><i class="rp-sw" data-swatch="0"></i>One program and the answer</span><span><i class="rp-sw" data-swatch="1"></i>Recovery turns</span><span><i class="rp-sw" data-swatch="2"></i>Exploration turns</span></div>
+    <div class="rp-chartbox dash-skeleton" id="parts-chart" data-draw="parts" data-source="cost_parts" style="min-height: 300px"></div>
+    <p>The documentation removed recovery turns entirely. Most of what's left is exploration, and it isn't confusion about the API: it happens at the same rate whatever the model is shown. The model usually reads the records it's about to change, then changes them in a second program. Better types won't remove that.</p>
+    <h3 id="turn-title">What one more turn costs</h3>
+    <div class="rp-tablewrap">
+      <table id="turn-table" data-source="turn_cost" data-row-key="model">
+        <thead><tr><th data-field="model">Model</th><th class="rp-num" data-field="costPerTurn">One more turn</th><th class="rp-num" data-field="typicalRun">A typical run</th><th class="rp-num" data-field="sharePct">Share of a run</th></tr></thead>
+        <tbody data-draw="turn-table"></tbody>
+      </table>
+    </div>
+    <p class="rp-caption">A typical run is the documented TypeScript client on the conventional API.</p>
+  </section>
+
+  <section id="round1">
+    <h2>A smaller Python client: <span data-draw="num" data-source="round1" data-where="key=cost_run" data-field="estimate" data-fmt="pct1">—</span> cost per run</h2>
+    <p>The Python module shown to agents included all of the client's code and long spellings like <code>_typing.Union[_typing.Literal["a"], ...]</code>. flong now also writes a stub, <code>__init__.pyi</code>, with only the types, signatures and documentation. That made the prompt almost a third shorter. We wrote down what should happen and four pass/fail checks <i>before</i> testing it, then ran <b data-draw="num" data-source="round1" data-where="key=quality" data-field="high" data-fmt="int">—</b> matched pairs of runs: the module against the stub.</p>
+    <div class="rp-tablewrap">
+      <table id="r1-table" data-source="round1" data-row-key="key">
+        <thead><tr><th data-field="check">Check</th><th data-field="predicted">Predicted</th><th class="rp-num" data-field="estimate">Measured</th><th class="rp-num">95% range</th><th data-field="passed">Result</th></tr></thead>
+        <tbody data-draw="r1-table"></tbody>
+      </table>
+    </div>
+    <p class="rp-caption">One thing wasn't predicted: runs took longer in wall time (last row), with a range that only just excludes zero. Nothing in the change explains it, so it's being watched.</p>
+  </section>
+
+  <section id="servers">
+    <h2>What real MCP servers look like</h2>
+    <p>To check the shop is realistic, we started public MCP servers locally and analysed their tool lists. They include GitHub, Notion, Playwright, Atlassian, Azure and AWS's servers.</p>
+    <div class="rp-cards">
+      <div class="rp-card"><div class="rp-label">Servers surveyed</div><div class="rp-big" data-draw="num" data-source="servers" data-where="key=servers" data-field="value" data-fmt="int">—</div><div class="rp-label"><span data-draw="num" data-source="servers" data-where="key=tools" data-field="value" data-fmt="int">—</span> tools in all</div></div>
+      <div class="rp-card"><div class="rp-label">Declare structured results</div><div class="rp-big" data-draw="num" data-source="servers" data-where="key=structured" data-field="value" data-fmt="int">—</div><div class="rp-label">servers; most return plain text, so precise result types would help only a few</div></div>
+      <div class="rp-card"><div class="rp-label">Servers over 10k tokens</div><div class="rp-big" data-draw="num" data-source="servers" data-where="key=over10k" data-field="value" data-fmt="int">—</div><div class="rp-label">descriptions are <span data-draw="num" data-source="servers" data-where="key=descriptions" data-field="value" data-fmt="pct1">—</span> of a tool list, and types don't shrink them</div></div>
+      <div class="rp-card"><div class="rp-label">flong generates cleanly</div><div class="rp-big" data-draw="num" data-source="servers" data-where="key=flongOk" data-field="value" data-fmt="int">—</div><div class="rp-label">servers, in TypeScript and Python. GitLab's are refused because its schemas omit a type; a fix is queued</div></div>
+    </div>
+    <p>Paging is done <b data-draw="num" data-source="servers" data-where="key=conventions" data-field="value" data-fmt="int">—</b> different ways, and only <b data-draw="num" data-source="servers" data-where="key=pagedNext" data-field="value" data-fmt="int">—</b> of <b data-draw="num" data-source="servers" data-where="key=paged" data-field="value" data-fmt="int">—</b> paged tools say in their result schema where the next page is. So a generic "fetch every page" helper can't be generated reliably. Limits written only in prose are common, and the documented client already carries them, because it copies the descriptions.</p>
+  </section>
+
+  <section id="changed">
+    <h2>What changed in flong</h2>
+    <ul class="rp-steps">
+      <li><b><a href="https://github.com/holon-sh/flong/pull/41">PR #41</a>:</b> generated clients carry each tool's description and its arguments' limits as comments, in TypeScript, Python and Go.</li>
+      <li><b><a href="https://github.com/holon-sh/flong/pull/42">PR #42</a>:</b> Python clients come with an <code>__init__.pyi</code> stub, and spell types compactly.</li>
+      <li><b>Dropped:</b> a check that validated arguments inside the client before calling. It refused a single call across all the runs that used it, and the server would have rejected that call anyway. It added a dependency, and it could refuse calls a server would accept.</li>
+    </ul>
+  </section>
+
+  <section id="next">
+    <h2>What this can't tell us yet</h2>
+    <ul class="rp-steps">
+      <li><b>Whether types help agents succeed.</b> Every setup succeeded almost every time, so this needs harder tasks. In the MCPMark benchmark, the best model solves about half.</li>
+      <li><b>Whether the documentation effect generalises.</b> It rests on one limit in one server. Real schemas carry many such facts, but we haven't measured agents tripping on them.</li>
+      <li><b>Other models, harnesses and prompts.</b> We tested one model family, at one effort setting, with one prompt per setup.</li>
+    </ul>
+    <p>Next, with a $150 budget: a harder benchmark where Sonnet succeeds 40–80% of the time, including a 100-tool server and held-out tasks that are never used for tuning. Each change will be tested one at a time, as round 1 was. First up is showing large servers a short index of tools, with details loaded on demand.</p>
+  </section>
+
+  <details id="glossary">
+    <summary>Words used on this page</summary>
+    <dl>
+      <dt>Run</dt><dd>One model attempting one task once, from a fresh copy of the shop's data.</dd>
+      <dt>Turn</dt><dd>One model response. In code mode, a turn usually sends one program.</dd>
+      <dt>Invalid call</dt><dd>A tool call whose arguments the tool's schema rules out, such as a page size of 100 when the maximum is 50.</dd>
+      <dt>Setup</dt><dd>A combination of language, what the model is shown, and whether programs are type-checked first.</dd>
+      <dt>Escape hatch</dt><dd>A way to switch type checking off for one expression, such as <code>any</code> in TypeScript or <code>cast</code> in Python.</dd>
+      <dt>Stub</dt><dd>A Python <code>.pyi</code> file with types and signatures but no code. Type checkers read it.</dd>
+      <dt>95% range</dt><dd>The range the true effect very likely falls in, from resampling whole tasks.</dd>
+    </dl>
+    <p class="rp-note">Full report with every table: <code>bench/codemode/REPORT.md</code> on the branch <code>claude/ai-code-mode-mcp-benchmarks-bk84xa</code>.</p>
+  </details>
+</article>
+
+<script>
+  dash.calc("headline", {
+    title: "Headline numbers",
+    description: "Ranges across the setups and the documentation change, worked out from those two sources.",
+    inputs: ["setups", "documentation"],
+    fn: (setups, documentation) => {
+      const passed = setups.map((r) => +r.passed);
+      const saved = documentation.map((r) => -r.costChangePct);
+      return [{
+        passedMin: Math.min(...passed), passedMax: Math.max(...passed), runsPerSetup: +setups[0].runs,
+        totalRuns: setups.reduce((n, r) => n + +r.runs, 0),
+        docSaveLow: Math.min(...saved), docSaveHigh: Math.max(...saved),
+      }];
+    },
+  });
+
+  window.rp = (() => {
+    const f = (spec) => d3.format(spec);
+    const fmt = {
+      int: f(","), f2: f(".2f"), f1: f(".1f"),
+      pct0: (v) => f(".0f")(v) + "%", pct1: (v) => f(".1f")(v) + "%", abs1: (v) => f(".1f")(Math.abs(v)),
+      spct0: (v) => f("+.0f")(v) + "%", spct1: (v) => f("+.1f")(v) + "%",
+      usd4: (v) => "$" + f(".4f")(v), usd5: (v) => "$" + f(".5f")(v), s2: f("+.2f"),
+    };
+    const rowOf = (el, rows) => {
+      if (el.dataset.row != null) return rows[+el.dataset.row];
+      if (!el.dataset.where) return undefined;
+      const conds = el.dataset.where.split("&").map((p) => p.split("=").map(decodeURIComponent));
+      return rows.find((r) => conds.every(([k, v]) => String(r[k]) === v));
+    };
+    // Empties a drawing and reports whether its data is ready; on a failure, says so in place.
+    const ready = (el, d) => {
+      el.classList.toggle("dash-skeleton", d.status === "loading");
+      if (d.status === "ok" && Array.isArray(d.data) && d.data.length) return true;
+      el.replaceChildren();
+      if (d.status === "error") { const p = document.createElement("p"); p.className = "rp-fail"; p.textContent = "This part's data didn't load."; el.append(p); }
+      else el.textContent = "—";
+      return false;
+    };
+    const frame = (el, width, height, label) => {
+      el.replaceChildren();
+      const wrap = d3.select(el).append("div").attr("class", "rp-wrap");
+      const svg = wrap.append("svg").attr("class", "rp-chart").attr("width", width).attr("height", height)
+        .attr("viewBox", `0 0 ${width} ${height}`).attr("role", "img").attr("aria-label", label);
+      const tip = wrap.append("div").attr("class", "rp-tip").attr("hidden", "");
+      return { wrap, svg, tip };
+    };
+    const tooltip = (sel, wrap, tip, lines) => {
+      sel.on("pointerenter pointermove", (event, d) => {
+        const [x, y] = d3.pointer(event, wrap.node());
+        tip.attr("hidden", null).selectAll("div").data(lines(d)).join("div").text((t) => t);
+        const w = wrap.node().clientWidth, tw = tip.node().offsetWidth;
+        tip.style("left", `${Math.max(0, Math.min(x + 12, w - tw))}px`).style("top", `${y + 14}px`);
+      }).on("pointerleave", () => tip.attr("hidden", ""));
+    };
+    const yLabels = (svg, keys, text) => {
+      const g = svg.append("g");
+      const t = g.selectAll("text").data(keys).join("text").attr("class", "rp-ylabel").attr("text-anchor", "end").attr("dy", "0.35em").text(text);
+      return { t, width: d3.max(t.nodes(), (n) => n.getComputedTextLength()) || 100 };
+    };
+    const axis = (svg, x, y, width, fmtTick) => svg.append("g").attr("class", "rp-axis").attr("transform", `translate(0,${y})`)
+      .call(d3.axisBottom(x).ticks(Math.max(2, Math.floor((x.range()[1] - x.range()[0]) / 90))).tickFormat(fmtTick).tickSizeInner(-y + 4));
+    // Shortens labels that don't fit their margin; the tooltip keeps the whole name.
+    const fit = (t, max) => t.each(function () { let s = this.textContent; while (s.length > 4 && this.getComputedTextLength() > max) { s = s.slice(0, -2); this.textContent = `${s}…`; } });
+    return { fmt, rowOf, ready, frame, tooltip, yLabels, axis, fit };
+  })();
+
+  document.querySelectorAll("[data-swatch]").forEach((el) => { el.style.background = dash.colors[+el.dataset.swatch % dash.colors.length]; });
+
+  dash.draw("num", (el) => {
+    const d = dash.data(el.dataset.source);
+    el.classList.toggle("dash-skeleton", d.status === "loading");
+    const row = d.status === "ok" && Array.isArray(d.data) ? rp.rowOf(el, d.data) : undefined;
+    const v = row ? row[el.dataset.field] : undefined;
+    el.textContent = v == null || v === "" ? "—" : (rp.fmt[el.dataset.fmt] || String)(+v);
+  });
+</script>
+
+<script>
+  // Grouped bars per setup, one bar per API.
+  const ORDER = ["A", "B", "PB", "E", "C", "D", "F", "PC", "H", "I", "PH", "PI"];
+  const APIS = ["Conventional", "Unfamiliar"];
+  window.color = (i) => dash.colors[i % dash.colors.length];
+  const grouped = (el, field, fmt, label) => {
+    const d = dash.data("setups");
+    if (!rp.ready(el, d)) return;
+    const rows = d.data;
+    const setups = ORDER.filter((s) => rows.some((r) => r.setup === s));
+    const width = Math.max(280, el.clientWidth), height = setups.length * 30 + 26;
+    const { wrap, svg, tip } = rp.frame(el, width, height, label);
+    const { t, width: lw } = rp.yLabels(svg, setups, (s) => rows.find((r) => r.setup === s).label);
+    const left = Math.min(lw + 10, width * 0.48), right = 58, bottom = height - 22;
+    rp.fit(t, left - 10);
+    const x = d3.scaleLinear().domain([0, d3.max(rows, (r) => +r[field]) || 1]).nice().range([left, width - right]);
+    const y = d3.scaleBand().domain(setups).range([0, bottom]).paddingInner(0.22);
+    const sub = d3.scaleBand().domain(APIS).range([0, y.bandwidth()]).paddingInner(0.12);
+    t.attr("x", left - 8).attr("y", (s) => y(s) + y.bandwidth() / 2);
+    rp.axis(svg, x, bottom, width, fmt);
+    const bars = svg.append("g").selectAll("rect").data(rows.filter((r) => setups.includes(r.setup))).join("rect")
+      .attr("x", left).attr("y", (r) => y(r.setup) + sub(r.api)).attr("height", sub.bandwidth())
+      .attr("width", (r) => Math.max(0, x(+r[field]) - left)).attr("rx", 2)
+      .style("fill", (r) => color(APIS.indexOf(r.api)));
+    svg.append("g").selectAll("text").data(rows.filter((r) => setups.includes(r.setup) && +r[field] > 0)).join("text")
+      .attr("class", "rp-value").attr("x", (r) => x(+r[field]) + 4).attr("y", (r) => y(r.setup) + sub(r.api) + sub.bandwidth() / 2)
+      .attr("dy", "0.35em").text((r) => fmt(+r[field]));
+    rp.tooltip(bars, wrap, tip, (r) => [`${r.label} · ${r.api} API`, `${label.split(",")[0]}: ${fmt(+r[field])}`, `Passed ${r.passed} of ${r.runs} runs`]);
+  };
+  dash.draw("invalid", (el) => grouped(el, "invalidPerRun", rp.fmt.f2, "Invalid calls per run, by setup and API"));
+  dash.draw("cost", (el) => grouped(el, "costPerRun", rp.fmt.usd4, "Cost per run, by setup and API"));
+
+  // The documentation change: estimate and 95% range per change and API.
+  dash.draw("docs-range", (el) => {
+    const d = dash.data("documentation");
+    if (!rp.ready(el, d)) return;
+    const rows = d.data;
+    const width = Math.max(280, el.clientWidth), height = rows.length * 30 + 26;
+    const { wrap, svg, tip } = rp.frame(el, width, height, "Change in cost per run with the documented client, with 95% ranges");
+    const keys = rows.map((r) => r.key);
+    const { t, width: lw } = rp.yLabels(svg, keys, (k) => k);
+    const left = Math.min(lw + 10, width * 0.48), right = 48, bottom = height - 22;
+    rp.fit(t, left - 10);
+    const x = d3.scaleLinear().domain([Math.min(-40, d3.min(rows, (r) => +r.costLowPct)), 0]).nice().range([left, width - right]);
+    const y = d3.scaleBand().domain(keys).range([0, bottom]).padding(0.3);
+    t.attr("x", left - 8).attr("y", (k) => y(k) + y.bandwidth() / 2);
+    rp.axis(svg, x, bottom, width, (v) => (v === 0 ? "0%" : `${d3.format("+.0f")(v)}%`));
+    svg.append("line").attr("x1", x(0)).attr("x2", x(0)).attr("y1", 0).attr("y2", bottom).style("stroke", "var(--cds-chart-reference)");
+    const g = svg.append("g").selectAll("g").data(rows).join("g").attr("transform", (r) => `translate(0,${y(r.key) + y.bandwidth() / 2})`);
+    g.append("line").attr("x1", (r) => x(+r.costLowPct)).attr("x2", (r) => x(+r.costHighPct)).style("stroke", (r) => color(APIS.indexOf(r.api))).style("stroke-width", 2);
+    g.append("circle").attr("cx", (r) => x(+r.costChangePct)).attr("r", 5).style("fill", (r) => color(APIS.indexOf(r.api))).style("stroke", "var(--color-bg)").style("stroke-width", 2);
+    g.append("text").attr("class", "rp-value").attr("x", (r) => x(+r.costHighPct) + 6).attr("dy", "0.35em").text((r) => `${d3.format("+.0f")(+r.costChangePct)}%`);
+    g.append("rect").attr("x", left).attr("y", -y.bandwidth() / 2).attr("width", width - left - right).attr("height", y.bandwidth()).style("fill", "transparent");
+    rp.tooltip(g, wrap, tip, (r) => [`${r.change} · ${r.api} API`, `Cost change ${d3.format("+.0f")(+r.costChangePct)}%`, `95% range ${d3.format("+.0f")(+r.costLowPct)}% to ${d3.format("+.0f")(+r.costHighPct)}%`]);
+  });
+
+  dash.draw("docs-table", (tbody) => {
+    const d = dash.data("documentation");
+    tbody.replaceChildren();
+    if (d.status !== "ok") return;
+    const s0 = (v) => `${d3.format("+.0f")(+v)}%`;
+    for (const r of d.data) {
+      const tr = tbody.insertRow();
+      tr.dataset.key = encodeURIComponent(r.key);
+      const cells = [r.change, r.api, rp.fmt.f2(+r.invalidBefore), rp.fmt.f2(+r.invalidAfter), rp.fmt.f2(+r.turnsBefore), rp.fmt.f2(+r.turnsAfter), s0(r.costChangePct), `${s0(r.costLowPct)} to ${s0(r.costHighPct)}`];
+      cells.forEach((text, i) => { const td = tr.insertCell(); td.textContent = text; if (i > 1) td.className = "rp-num"; });
+    }
+  });
+</script>
+
+<script>
+  const APIS = ["Conventional", "Unfamiliar"];
+  // Planted mistakes: one stacked bar without a check, one with.
+  dash.draw("planted", (el) => {
+    const d = dash.data("planted");
+    if (!rp.ready(el, d)) return;
+    const rows = d.data, arms = [["without", "Without a check"], ["with", "With a check"]];
+    const width = Math.max(280, el.clientWidth), height = 2 * 38 + 26;
+    const { wrap, svg, tip } = rp.frame(el, width, height, "Where the planted mistakes surfaced, without and with a type check");
+    const { t, width: lw } = rp.yLabels(svg, arms.map((a) => a[1]), (k) => k);
+    const total = d3.max(arms, ([k]) => d3.sum(rows, (r) => +r[k])) || 1;
+    const left = Math.min(lw + 10, width * 0.4), right = 12, bottom = height - 22;
+    rp.fit(t, left - 10);
+    const x = d3.scaleLinear().domain([0, total]).range([left, width - right]);
+    const y = d3.scaleBand().domain(arms.map((a) => a[1])).range([0, bottom]).padding(0.25);
+    t.attr("x", left - 8).attr("y", (k) => y(k) + y.bandwidth() / 2);
+    rp.axis(svg, x, bottom, width, rp.fmt.int);
+    const segs = [];
+    for (const [key, name] of arms) {
+      let at = 0;
+      rows.forEach((r, i) => { const v = +r[key]; if (v > 0) segs.push({ name, outcome: r.outcome, v, at, i, total: d3.sum(rows, (q) => +q[key]) }); at += v; });
+    }
+    const g = svg.append("g").selectAll("g").data(segs).join("g");
+    g.append("rect").attr("x", (s) => x(s.at)).attr("width", (s) => Math.max(0, x(s.at + s.v) - x(s.at) - 2)).attr("y", (s) => y(s.name)).attr("height", y.bandwidth())
+      .attr("rx", 2).style("fill", (s) => color(s.i));
+    g.filter((s) => x(s.at + s.v) - x(s.at) > 30).append("text").attr("class", "rp-inbar").attr("x", (s) => x(s.at) + 6).attr("y", (s) => y(s.name) + y.bandwidth() / 2).attr("dy", "0.35em").text((s) => rp.fmt.int(s.v));
+    rp.tooltip(g, wrap, tip, (s) => [`${s.name}`, `${s.outcome}: ${rp.fmt.int(s.v)} of ${rp.fmt.int(s.total)}`]);
+  });
+
+  // Cost per run split into parts, one panel per API.
+  dash.draw("parts", (el) => {
+    const d = dash.data("cost_parts");
+    if (!rp.ready(el, d)) return;
+    const rows = d.data, order = ["B", "C", "H", "PC", "PH"], parts = [["necessary", "One program and the answer"], ["recovery", "Recovery turns"], ["exploration", "Exploration turns"]];
+    const panel = order.length * 26 + 30;
+    const width = Math.max(280, el.clientWidth), height = 2 * panel + 26;
+    const { wrap, svg, tip } = rp.frame(el, width, height, "Cost per run split into the necessary turns, recovery turns and exploration turns, by setup and API");
+    const { t, width: lw } = rp.yLabels(svg, APIS.flatMap((a) => order.map((s) => `${a}|${s}`)), (k) => rows.find((r) => `${r.api}|${r.setup}` === k)?.label ?? "");
+    const left = Math.min(lw + 10, width * 0.48), right = 58, bottom = height - 22;
+    rp.fit(t, left - 10);
+    const x = d3.scaleLinear().domain([0, d3.max(rows, (r) => +r.costPerRun) || 1]).nice().range([left, width - right]);
+    APIS.forEach((api, p) => svg.append("text").attr("class", "rp-ylabel").attr("x", 0).attr("y", p * panel + 12).style("font-weight", "600").text(`${api} API`));
+    const yOf = (r) => APIS.indexOf(r.api) * panel + 22 + order.indexOf(r.setup) * 26;
+    t.attr("x", left - 8).attr("y", (k) => { const [a, s] = k.split("|"); return APIS.indexOf(a) * panel + 22 + order.indexOf(s) * 26 + 9; });
+    rp.axis(svg, x, bottom, width, rp.fmt.usd4);
+    const segs = rows.filter((r) => order.includes(r.setup)).flatMap((r) => {
+      let at = 0;
+      return parts.map(([k, name], i) => { const s = { r, name, i, at, v: +r[k] }; at += +r[k]; return s; });
+    });
+    const g = svg.append("g").selectAll("rect").data(segs.filter((s) => s.v > 0)).join("rect")
+      .attr("x", (s) => x(s.at)).attr("width", (s) => Math.max(0, x(s.at + s.v) - x(s.at) - 2)).attr("y", (s) => yOf(s.r)).attr("height", 18).attr("rx", 2)
+      .style("fill", (s) => color(s.i));
+    svg.append("g").selectAll("text").data(rows.filter((r) => order.includes(r.setup))).join("text").attr("class", "rp-value")
+      .attr("x", (r) => x(+r.costPerRun) + 4).attr("y", (r) => yOf(r) + 9).attr("dy", "0.35em").text((r) => rp.fmt.usd4(+r.costPerRun));
+    rp.tooltip(g, wrap, tip, (s) => [`${s.r.label} · ${s.r.api} API`, `${s.name}: ${rp.fmt.usd5(s.v)}`, `Recovery ${s.r.recoveryPct}% · exploration ${s.r.explorationPct}% of the run's cost`]);
+  });
+
+  dash.draw("turn-table", (tbody) => {
+    const d = dash.data("turn_cost");
+    tbody.replaceChildren();
+    if (d.status !== "ok") return;
+    for (const r of d.data) {
+      const tr = tbody.insertRow();
+      [r.model, rp.fmt.usd5(+r.costPerTurn), rp.fmt.usd5(+r.typicalRun), `${r.sharePct}%`].forEach((text, i) => { const td = tr.insertCell(); td.textContent = text; if (i) td.className = "rp-num"; });
+    }
+  });
+
+  dash.draw("r1-table", (tbody) => {
+    const d = dash.data("round1");
+    tbody.replaceChildren();
+    if (d.status !== "ok") return;
+    for (const r of d.data) {
+      const tr = tbody.insertRow();
+      tr.dataset.key = encodeURIComponent(r.key);
+      let measured, range = "–";
+      if (r.unit === "%") { measured = rp.fmt.spct1(+r.estimate); range = `${rp.fmt.spct1(+r.low)} to ${rp.fmt.spct1(+r.high)}`; }
+      else if (r.unit === "turns") { measured = `${rp.fmt.s2(+r.estimate)} per run`; range = `${rp.fmt.s2(+r.low)} to ${rp.fmt.s2(+r.high)}`; }
+      else measured = `${r.estimate} passed (module: ${r.low}) of ${r.high}`;
+      const result = r.passed === true ? "Pass" : r.passed === false ? "Fail" : "Not a check";
+      [r.check, r.predicted || "–", measured, range, result].forEach((text, i) => {
+        const td = tr.insertCell(); td.textContent = text;
+        if (i === 2 || i === 3) td.className = "rp-num";
+        if (i === 4) td.className = r.passed === true ? "rp-pass" : r.passed === false ? "rp-failtext" : "rp-note";
+      });
+    }
+  });
+</script>

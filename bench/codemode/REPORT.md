@@ -301,7 +301,7 @@ To check whether the shop is representative, we started 52 public MCP servers lo
 | Do tools describe their results? | Only 15 of 52 servers declare structured result types; most return plain text | More precise result types would help only a minority of servers |
 | Do arguments have limits types can't express? | 18% of tools state one in the schema, and many more state limits only in prose, like Twilio's "the maximum is 1000" | flong's comments already carry both, because they copy the descriptions |
 | Is pagination done one way? | No: at least 12 different conventions, and only 12 of 122 paged tools say where the next page is | A generic "fetch all pages" helper can't be generated reliably |
-| How big are tool lists? | The median server has 9 tools and about 5k tokens. 13 servers exceed 10k tokens, and Azure reaches 160k. Descriptions are 54% of the text | For large servers, the descriptions are the cost, and types don't shrink them |
+| How big are tool lists? | The median server has 9 tools and about 5k tokens. 13 servers exceed 10k tokens, and Azure reaches 160k. Descriptions are 54.5% of the text | For large servers, the descriptions are the cost, and types don't shrink them |
 | Does flong handle them? | 51 of 52 generate and type-check cleanly in TypeScript and Python | flong refuses GitLab, whose tools omit `"type": "object"`; one bad tool blocks the whole server. A fix is queued separately |
 
 On real servers, the Python stub is 54% of the module's size, a bigger saving than on the shop.
