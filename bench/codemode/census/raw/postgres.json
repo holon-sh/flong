@@ -1,0 +1,33 @@
+{
+ "name": "postgres",
+ "package": "@modelcontextprotocol/server-postgres",
+ "version": "0.6.2",
+ "publisher": "modelcontextprotocol",
+ "command": "npx -y @modelcontextprotocol/server-postgres@0.6.2 postgresql://dummy:dummy@127.0.0.1:9/dummy",
+ "serverInfo": {
+  "name": "example-servers/postgres",
+  "version": "0.1.0"
+ },
+ "capabilities": {
+  "resources": {},
+  "tools": {}
+ },
+ "pages": [
+  {
+   "tools": [
+    {
+     "name": "query",
+     "description": "Run a read-only SQL query",
+     "inputSchema": {
+      "type": "object",
+      "properties": {
+       "sql": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

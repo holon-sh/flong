@@ -1,0 +1,6540 @@
+{
+ "generatedAt": "2026-12-04T22:11:39.093Z",
+ "totals": {
+  "servers": 52,
+  "tools": 1516,
+  "chars": 2789683,
+  "tokens": 697421,
+  "descriptionMedian": 204,
+  "descriptionMax": 31081,
+  "descriptionChars": 778227,
+  "schemaChars": 1716393,
+  "withOutputSchema": 425,
+  "outputSchemaShare": 28,
+  "serversWithAnyOutputSchema": 22,
+  "outputKinds": {
+   "none": 1091,
+   "empty": 57,
+   "wrapper": 185,
+   "structured": 183
+  },
+  "serversWithStructuredOutput": 15,
+  "medianServer": {
+   "outputSchemaShare": 0,
+   "structuredOutputShare": 0,
+   "describedShare": 100,
+   "constrainedPropsShare": 23.1,
+   "toolsConstrainedShare": 38,
+   "toolsConstrainedNoDefaultShare": 11
+  },
+  "withAnnotations": 892,
+  "properties": 8487,
+  "describedShare": 85.8,
+  "constrainedPropsShare": 13.7,
+  "constrainedPropsNoDefaultShare": 9.2,
+  "toolsConstrainedShare": 25.9,
+  "toolsConstrainedNoDefaultShare": 17.7,
+  "keywordCounts": {
+   "minimum": 177,
+   "maximum": 179,
+   "exclusiveMinimum": 71,
+   "exclusiveMaximum": 1,
+   "multipleOf": 0,
+   "minLength": 184,
+   "maxLength": 76,
+   "pattern": 171,
+   "format": 65,
+   "minItems": 45,
+   "maxItems": 48,
+   "uniqueItems": 0,
+   "default": 1235,
+   "const": 70,
+   "dependentRequired": 0,
+   "dependencies": 0,
+   "not": 2
+  },
+  "keywordShares": {
+   "minimum": 2.1,
+   "maximum": 2.1,
+   "exclusiveMinimum": 0.8,
+   "exclusiveMaximum": 0,
+   "multipleOf": 0,
+   "minLength": 2.2,
+   "maxLength": 0.9,
+   "pattern": 2,
+   "format": 0.8,
+   "minItems": 0.5,
+   "maxItems": 0.6,
+   "uniqueItems": 0,
+   "default": 14.6,
+   "const": 0.8,
+   "dependentRequired": 0,
+   "dependencies": 0,
+   "not": 0
+  },
+  "nonNullDefaults": 507,
+  "features": {
+   "enum": 144,
+   "oneOf": 11,
+   "anyOf": 228,
+   "allOf": 0,
+   "$ref": 12,
+   "$defs": 29,
+   "nullable": 252,
+   "additionalProperties:false": 812
+  },
+  "featureShares": {
+   "enum": 9.5,
+   "oneOf": 0.7,
+   "anyOf": 15,
+   "allOf": 0,
+   "$ref": 0.8,
+   "$defs": 1.9,
+   "nullable": 16.6,
+   "additionalProperties:false": 53.6
+  },
+  "outputFeatures": {
+   "enum": 44,
+   "oneOf": 5,
+   "anyOf": 80,
+   "allOf": 0,
+   "$ref": 19,
+   "$defs": 19,
+   "nullable": 108,
+   "additionalProperties:false": 87
+  },
+  "maxDepth": 6,
+  "sizeDistribution": {
+   "serversOver10kTokens": 13,
+   "serversOver25kTokens": 6,
+   "toolsMedianPerServer": 9,
+   "tokensMedianPerServer": 5344,
+   "descriptionShareOfChars": 27.9
+  }
+ },
+ "flong": null,
+ "servers": [
+  {
+   "name": "atlassian",
+   "package": "mcp-atlassian",
+   "version": "0.24.8",
+   "publisher": "sooperset (community)",
+   "tools": 98,
+   "chars": 121330,
+   "tokens": 30333,
+   "descriptionMedian": 71,
+   "descriptionMax": 1854,
+   "descriptionChars": 18585,
+   "schemaChars": 77622,
+   "withOutputSchema": 93,
+   "outputKinds": {
+    "none": 5,
+    "empty": 0,
+    "wrapper": 93,
+    "structured": 0
+   },
+   "withAnnotations": 98,
+   "withTitle": 98,
+   "properties": 336,
+   "described": 336,
+   "constrainedProps": 134,
+   "constrainedPropsNoDefault": 86,
+   "keywordCounts": {
+    "minimum": 39,
+    "maximum": 19,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 47,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 196,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 83,
+   "toolsConstrained": 75,
+   "toolsConstrainedNoDefault": 60,
+   "maxDepth": 1,
+   "features": {
+    "enum": 1,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 98
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 94.9,
+   "describedShare": 100,
+   "constrainedPropsShare": 39.9,
+   "toolsConstrainedShare": 76.5,
+   "toolsConstrainedNoDefaultShare": 61.2,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 2,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 19
+   },
+   "pagingTools": [
+    {
+     "tool": "jira_search_assignable_users",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "jira_get_issue",
+     "kind": "limit only",
+     "names": [
+      "comment_limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "jira_search",
+     "kind": "cursor/token",
+     "names": [
+      "limit",
+      "page_token"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "jira_search_fields",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "jira_get_field_options",
+     "kind": "limit only",
+     "names": [
+      "return_limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "jira_get_project_issues",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "jira_get_agile_boards",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "jira_get_board_issues",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "jira_get_sprints_from_board",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "jira_get_sprint_issues",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "jira_batch_get_changelogs",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "jira_get_service_desk_queues",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "jira_get_queue_issues",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "jira_get_request_types",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "confluence_search",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "confluence_get_page_children",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "confluence_get_space_page_tree",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "confluence_search_user",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "confluence_get_attachments",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "confluence_list_page_templates",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "confluence_get_space_permissions",
+     "kind": "cursor/token",
+     "names": [
+      "cursor",
+      "limit"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "aws-billing",
+   "package": "awslabs.billing-cost-management-mcp-server",
+   "version": "0.0.48",
+   "publisher": "AWS Labs",
+   "tools": 50,
+   "chars": 328634,
+   "tokens": 82159,
+   "descriptionMedian": 3004,
+   "descriptionMax": 31081,
+   "descriptionChars": 239636,
+   "schemaChars": 77056,
+   "withOutputSchema": 50,
+   "outputKinds": {
+    "none": 0,
+    "empty": 50,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 50,
+   "properties": 329,
+   "described": 329,
+   "constrainedProps": 7,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 288,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 7,
+   "toolsConstrained": 6,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 1,
+   "features": {
+    "enum": 1,
+    "oneOf": 0,
+    "anyOf": 46,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 46,
+    "additionalProperties:false": 50
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 100,
+   "describedShare": 100,
+   "constrainedPropsShare": 2.1,
+   "toolsConstrainedShare": 12,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "aws-cdk",
+   "package": "awslabs.cdk-mcp-server",
+   "version": "1.0.15",
+   "publisher": "AWS Labs",
+   "tools": 7,
+   "chars": 8656,
+   "tokens": 2164,
+   "descriptionMedian": 754,
+   "descriptionMax": 1312,
+   "descriptionChars": 5284,
+   "schemaChars": 2616,
+   "withOutputSchema": 7,
+   "outputKinds": {
+    "none": 0,
+    "empty": 0,
+    "wrapper": 7,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 10,
+   "described": 0,
+   "constrainedProps": 0,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 6,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 0,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 3,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 3,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 100,
+   "describedShare": 0,
+   "constrainedPropsShare": 0,
+   "toolsConstrainedShare": 0,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "aws-cloudwatch",
+   "package": "awslabs.cloudwatch-mcp-server",
+   "version": "0.3.2",
+   "publisher": "AWS Labs",
+   "tools": 19,
+   "chars": 90713,
+   "tokens": 22678,
+   "descriptionMedian": 1147,
+   "descriptionMax": 7583,
+   "descriptionChars": 27658,
+   "schemaChars": 60572,
+   "withOutputSchema": 19,
+   "outputKinds": {
+    "none": 0,
+    "empty": 0,
+    "wrapper": 3,
+    "structured": 16
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 125,
+   "described": 124,
+   "constrainedProps": 18,
+   "constrainedPropsNoDefault": 4,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 2,
+    "minItems": 0,
+    "maxItems": 2,
+    "uniqueItems": 0,
+    "default": 84,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 14,
+   "toolsConstrained": 9,
+   "toolsConstrainedNoDefault": 2,
+   "maxDepth": 3,
+   "features": {
+    "enum": 4,
+    "oneOf": 0,
+    "anyOf": 18,
+    "allOf": 0,
+    "$ref": 3,
+    "$defs": 3,
+    "nullable": 18,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 7,
+    "allOf": 0,
+    "$ref": 10,
+    "$defs": 10,
+    "nullable": 7,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 100,
+   "describedShare": 99.2,
+   "constrainedPropsShare": 14.4,
+   "toolsConstrainedShare": 47.4,
+   "toolsConstrainedNoDefaultShare": 10.5,
+   "structuredOutputShare": 84.2,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 3
+   },
+   "pagingTools": [
+    {
+     "tool": "execute_log_insights_query",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "execute_cwl_insights_batch",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "get_metric_data",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "aws-documentation",
+   "package": "awslabs.aws-documentation-mcp-server",
+   "version": "1.2.8",
+   "publisher": "AWS Labs",
+   "tools": 5,
+   "chars": 22438,
+   "tokens": 5610,
+   "descriptionMedian": 2666,
+   "descriptionMax": 3052,
+   "descriptionChars": 11980,
+   "schemaChars": 9783,
+   "withOutputSchema": 5,
+   "outputKinds": {
+    "none": 0,
+    "empty": 0,
+    "wrapper": 2,
+    "structured": 3
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 15,
+   "described": 15,
+   "constrainedProps": 5,
+   "constrainedPropsNoDefault": 4,
+   "keywordCounts": {
+    "minimum": 3,
+    "maximum": 2,
+    "exclusiveMinimum": 1,
+    "exclusiveMaximum": 1,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 8,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 5,
+   "toolsConstrained": 3,
+   "toolsConstrainedNoDefault": 3,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 2,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 2,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 3,
+    "allOf": 0,
+    "$ref": 3,
+    "$defs": 3,
+    "nullable": 3,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 100,
+   "describedShare": 100,
+   "constrainedPropsShare": 33.3,
+   "toolsConstrainedShare": 60,
+   "toolsConstrainedNoDefaultShare": 60,
+   "structuredOutputShare": 60,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 1
+   },
+   "pagingTools": [
+    {
+     "tool": "search_documentation",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "aws-dynamodb",
+   "package": "awslabs.dynamodb-mcp-server",
+   "version": "2.1.11",
+   "publisher": "AWS Labs",
+   "tools": 8,
+   "chars": 30413,
+   "tokens": 7603,
+   "descriptionMedian": 1499,
+   "descriptionMax": 2751,
+   "descriptionChars": 12871,
+   "schemaChars": 16386,
+   "withOutputSchema": 8,
+   "outputKinds": {
+    "none": 0,
+    "empty": 0,
+    "wrapper": 8,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 110,
+   "described": 26,
+   "constrainedProps": 85,
+   "constrainedPropsNoDefault": 77,
+   "keywordCounts": {
+    "minimum": 14,
+    "maximum": 12,
+    "exclusiveMinimum": 18,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 34,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 1,
+    "uniqueItems": 0,
+    "default": 32,
+    "const": 10,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 19,
+   "toolsConstrained": 4,
+   "toolsConstrainedNoDefault": 2,
+   "maxDepth": 3,
+   "features": {
+    "enum": 0,
+    "oneOf": 1,
+    "anyOf": 4,
+    "allOf": 0,
+    "$ref": 1,
+    "$defs": 1,
+    "nullable": 4,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 100,
+   "describedShare": 23.6,
+   "constrainedPropsShare": 77.3,
+   "toolsConstrainedShare": 50,
+   "toolsConstrainedNoDefaultShare": 25,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "aws-ecs",
+   "package": "awslabs.ecs-mcp-server",
+   "version": "0.1.39",
+   "publisher": "AWS Labs",
+   "tools": 9,
+   "chars": 28081,
+   "tokens": 7020,
+   "descriptionMedian": 2120,
+   "descriptionMax": 5747,
+   "descriptionChars": 21565,
+   "schemaChars": 4400,
+   "withOutputSchema": 7,
+   "outputKinds": {
+    "none": 2,
+    "empty": 7,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 2,
+   "withTitle": 0,
+   "properties": 24,
+   "described": 24,
+   "constrainedProps": 3,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 7,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 3,
+   "toolsConstrained": 3,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 2,
+   "features": {
+    "enum": 1,
+    "oneOf": 0,
+    "anyOf": 3,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 3,
+    "additionalProperties:false": 9
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 77.8,
+   "describedShare": 100,
+   "constrainedPropsShare": 12.5,
+   "toolsConstrainedShare": 33.3,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 1
+   },
+   "pagingTools": [
+    {
+     "tool": "aws_knowledge_aws___search_documentation",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "aws-eks",
+   "package": "awslabs.eks-mcp-server",
+   "version": "0.2.5",
+   "publisher": "AWS Labs",
+   "tools": 16,
+   "chars": 43767,
+   "tokens": 10942,
+   "descriptionMedian": 1374,
+   "descriptionMax": 2623,
+   "descriptionChars": 24617,
+   "schemaChars": 17573,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 16,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 74,
+   "described": 74,
+   "constrainedProps": 16,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 38,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 16,
+   "toolsConstrained": 5,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 10,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 9,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 100,
+   "constrainedPropsShare": 21.6,
+   "toolsConstrainedShare": 31.3,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 2
+   },
+   "pagingTools": [
+    {
+     "tool": "get_cloudwatch_logs",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "get_cloudwatch_metrics",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "aws-pricing",
+   "package": "awslabs.aws-pricing-mcp-server",
+   "version": "1.1.3",
+   "publisher": "AWS Labs",
+   "tools": 9,
+   "chars": 29016,
+   "tokens": 7254,
+   "descriptionMedian": 992,
+   "descriptionMax": 9508,
+   "descriptionChars": 17920,
+   "schemaChars": 9268,
+   "withOutputSchema": 9,
+   "outputKinds": {
+    "none": 0,
+    "empty": 0,
+    "wrapper": 7,
+    "structured": 2
+   },
+   "withAnnotations": 9,
+   "withTitle": 0,
+   "properties": 34,
+   "described": 34,
+   "constrainedProps": 7,
+   "constrainedPropsNoDefault": 3,
+   "keywordCounts": {
+    "minimum": 1,
+    "maximum": 1,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 2,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 22,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 6,
+   "toolsConstrained": 2,
+   "toolsConstrainedNoDefault": 1,
+   "maxDepth": 2,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 6,
+    "allOf": 0,
+    "$ref": 1,
+    "$defs": 1,
+    "nullable": 6,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 5,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 2,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 100,
+   "describedShare": 100,
+   "constrainedPropsShare": 20.6,
+   "toolsConstrainedShare": 22.2,
+   "toolsConstrainedNoDefaultShare": 11.1,
+   "structuredOutputShare": 22.2,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "aws-terraform",
+   "package": "awslabs.terraform-mcp-server",
+   "version": "1.0.18",
+   "publisher": "AWS Labs",
+   "tools": 7,
+   "chars": 32668,
+   "tokens": 8167,
+   "descriptionMedian": 1378,
+   "descriptionMax": 2132,
+   "descriptionChars": 9865,
+   "schemaChars": 22003,
+   "withOutputSchema": 7,
+   "outputKinds": {
+    "none": 0,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 7
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 27,
+   "described": 27,
+   "constrainedProps": 7,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 18,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 7,
+   "toolsConstrained": 5,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 1,
+   "features": {
+    "enum": 2,
+    "oneOf": 0,
+    "anyOf": 4,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 4,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 6,
+    "oneOf": 0,
+    "anyOf": 7,
+    "allOf": 0,
+    "$ref": 5,
+    "$defs": 5,
+    "nullable": 7,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 100,
+   "describedShare": 100,
+   "constrainedPropsShare": 25.9,
+   "toolsConstrainedShare": 71.4,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 100,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "azure",
+   "package": "@azure/mcp",
+   "version": "3.0.1",
+   "publisher": "Microsoft (Azure)",
+   "tools": 407,
+   "chars": 640339,
+   "tokens": 160085,
+   "descriptionMedian": 285,
+   "descriptionMax": 2236,
+   "descriptionChars": 148378,
+   "schemaChars": 374356,
+   "withOutputSchema": 2,
+   "outputKinds": {
+    "none": 405,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 2
+   },
+   "withAnnotations": 407,
+   "withTitle": 407,
+   "properties": 2353,
+   "described": 2353,
+   "constrainedProps": 2,
+   "constrainedPropsNoDefault": 2,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 2,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 2,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 1,
+   "toolsConstrainedNoDefault": 1,
+   "maxDepth": 3,
+   "features": {
+    "enum": 1,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 50,
+    "additionalProperties:false": 403
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 2,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0.5,
+   "describedShare": 100,
+   "constrainedPropsShare": 0.1,
+   "toolsConstrainedShare": 0.2,
+   "toolsConstrainedNoDefaultShare": 0.2,
+   "structuredOutputShare": 0.5,
+   "paging": {
+    "cursor/token": 1,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 6
+   },
+   "pagingTools": [
+    {
+     "tool": "deploy_app_logs_get",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "kusto_sample",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "marketplace_product_list",
+     "kind": "cursor/token",
+     "names": [
+      "next-cursor"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "monitor_metrics_definitions",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "monitor_resource_log_query",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "monitor_workspace_log_query",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "monitor_workspace_log_search",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "brave-search",
+   "package": "@modelcontextprotocol/server-brave-search",
+   "version": "0.6.2",
+   "publisher": "modelcontextprotocol",
+   "tools": 2,
+   "chars": 1461,
+   "tokens": 365,
+   "descriptionMedian": 385,
+   "descriptionMax": 437,
+   "descriptionChars": 769,
+   "schemaChars": 555,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 2,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 5,
+   "described": 5,
+   "constrainedProps": 3,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 3,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 3,
+   "toolsConstrained": 2,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 100,
+   "constrainedPropsShare": 60,
+   "toolsConstrainedShare": 100,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 1,
+    "limit only": 0
+   },
+   "pagingTools": [
+    {
+     "tool": "brave_web_search",
+     "kind": "offset/limit",
+     "names": [
+      "offset"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "browserbase",
+   "package": "@browserbasehq/mcp",
+   "version": "3.0.0",
+   "publisher": "Browserbase",
+   "tools": 6,
+   "chars": 1580,
+   "tokens": 395,
+   "descriptionMedian": 33,
+   "descriptionMax": 39,
+   "descriptionChars": 185,
+   "schemaChars": 847,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 6,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 4,
+   "described": 0,
+   "constrainedProps": 3,
+   "constrainedPropsNoDefault": 3,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 3,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 0,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 3,
+   "toolsConstrainedNoDefault": 3,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 4
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 0,
+   "constrainedPropsShare": 75,
+   "toolsConstrainedShare": 50,
+   "toolsConstrainedNoDefaultShare": 50,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "chroma",
+   "package": "chroma-mcp",
+   "version": "0.2.6",
+   "publisher": "Chroma",
+   "tools": 13,
+   "chars": 11393,
+   "tokens": 2848,
+   "descriptionMedian": 276,
+   "descriptionMax": 1351,
+   "descriptionChars": 5617,
+   "schemaChars": 4623,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 13,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 39,
+   "described": 0,
+   "constrainedProps": 5,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 21,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 5,
+   "toolsConstrained": 4,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 7,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 7,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 0,
+   "constrainedPropsShare": 12.8,
+   "toolsConstrainedShare": 30.8,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 2,
+    "limit only": 1
+   },
+   "pagingTools": [
+    {
+     "tool": "chroma_list_collections",
+     "kind": "offset/limit",
+     "names": [
+      "limit",
+      "offset"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "chroma_peek_collection",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "chroma_get_documents",
+     "kind": "offset/limit",
+     "names": [
+      "limit",
+      "offset"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "clickhouse",
+   "package": "mcp-clickhouse",
+   "version": "0.8.0",
+   "publisher": "ClickHouse",
+   "tools": 3,
+   "chars": 3913,
+   "tokens": 978,
+   "descriptionMedian": 276,
+   "descriptionMax": 1580,
+   "descriptionChars": 1891,
+   "schemaChars": 1629,
+   "withOutputSchema": 3,
+   "outputKinds": {
+    "none": 0,
+    "empty": 0,
+    "wrapper": 3,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 3,
+   "properties": 8,
+   "described": 6,
+   "constrainedProps": 2,
+   "constrainedPropsNoDefault": 1,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 1,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 6,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 2,
+   "toolsConstrained": 1,
+   "toolsConstrainedNoDefault": 1,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 2,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 2,
+    "additionalProperties:false": 3
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 100,
+   "describedShare": 75,
+   "constrainedPropsShare": 25,
+   "toolsConstrainedShare": 33.3,
+   "toolsConstrainedNoDefaultShare": 33.3,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 1,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [
+    {
+     "tool": "list_tables",
+     "kind": "cursor/token",
+     "names": [
+      "page_size",
+      "page_token"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "cloudflare",
+   "package": "@cloudflare/mcp-server-cloudflare",
+   "version": "0.2.0",
+   "publisher": "Cloudflare",
+   "tools": 89,
+   "chars": 31359,
+   "tokens": 7840,
+   "descriptionMedian": 32,
+   "descriptionMax": 82,
+   "descriptionChars": 2904,
+   "schemaChars": 23211,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 89,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 201,
+   "described": 199,
+   "constrainedProps": 0,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 0,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 0,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 3,
+   "features": {
+    "enum": 2,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 99,
+   "constrainedPropsShare": 0,
+   "toolsConstrainedShare": 0,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 4
+   },
+   "pagingTools": [
+    {
+     "tool": "kv_list",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "workers_analytics_search",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "r2_list_objects",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "do_list_objects",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "context7",
+   "package": "@upstash/context7-mcp",
+   "version": "4.9.4",
+   "publisher": "Upstash",
+   "tools": 2,
+   "chars": 5605,
+   "tokens": 1401,
+   "descriptionMedian": 1312,
+   "descriptionMax": 1839,
+   "descriptionChars": 2623,
+   "schemaChars": 2464,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 2,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 2,
+   "withTitle": 2,
+   "properties": 6,
+   "described": 6,
+   "constrainedProps": 0,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 0,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 0,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 100,
+   "constrainedPropsShare": 0,
+   "toolsConstrainedShare": 0,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "desktop-commander",
+   "package": "@wonderwhy-er/desktop-commander",
+   "version": "0.3.5",
+   "publisher": "Desktop Commander",
+   "tools": 25,
+   "chars": 53522,
+   "tokens": 13381,
+   "descriptionMedian": 1027,
+   "descriptionMax": 5996,
+   "descriptionChars": 40690,
+   "schemaChars": 6623,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 25,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 25,
+   "withTitle": 25,
+   "properties": 79,
+   "described": 0,
+   "constrainedProps": 19,
+   "constrainedPropsNoDefault": 8,
+   "keywordCounts": {
+    "minimum": 5,
+    "maximum": 1,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 1,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 14,
+    "const": 2,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 14,
+   "toolsConstrained": 8,
+   "toolsConstrainedNoDefault": 4,
+   "maxDepth": 3,
+   "features": {
+    "enum": 8,
+    "oneOf": 0,
+    "anyOf": 2,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 1,
+    "additionalProperties:false": 25
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 0,
+   "constrainedPropsShare": 24.1,
+   "toolsConstrainedShare": 32,
+   "toolsConstrainedNoDefaultShare": 16,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 3,
+    "limit only": 0
+   },
+   "pagingTools": [
+    {
+     "tool": "read_file",
+     "kind": "offset/limit",
+     "names": [
+      "offset"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "get_more_search_results",
+     "kind": "offset/limit",
+     "names": [
+      "offset"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "read_process_output",
+     "kind": "offset/limit",
+     "names": [
+      "offset"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "elasticsearch",
+   "package": "@elastic/mcp-server-elasticsearch",
+   "version": "0.3.1",
+   "publisher": "Elastic",
+   "tools": 4,
+   "chars": 1790,
+   "tokens": 448,
+   "descriptionMedian": 51,
+   "descriptionMax": 91,
+   "descriptionChars": 233,
+   "schemaChars": 1330,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 4,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 7,
+   "described": 7,
+   "constrainedProps": 5,
+   "constrainedPropsNoDefault": 3,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 3,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 2,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 2,
+   "toolsConstrained": 3,
+   "toolsConstrainedNoDefault": 3,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 4
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 100,
+   "constrainedPropsShare": 71.4,
+   "toolsConstrainedShare": 75,
+   "toolsConstrainedNoDefaultShare": 75,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "everything",
+   "package": "@modelcontextprotocol/server-everything",
+   "version": "2.4.0",
+   "publisher": "modelcontextprotocol",
+   "tools": 16,
+   "chars": 25721,
+   "tokens": 6430,
+   "descriptionMedian": 146,
+   "descriptionMax": 384,
+   "descriptionChars": 2630,
+   "schemaChars": 4578,
+   "withOutputSchema": 2,
+   "outputKinds": {
+    "none": 14,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 2
+   },
+   "withAnnotations": 16,
+   "withTitle": 16,
+   "properties": 18,
+   "described": 18,
+   "constrainedProps": 10,
+   "constrainedPropsNoDefault": 4,
+   "keywordCounts": {
+    "minimum": 2,
+    "maximum": 2,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 1,
+    "pattern": 0,
+    "format": 1,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 10,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 10,
+   "toolsConstrained": 6,
+   "toolsConstrainedNoDefault": 3,
+   "maxDepth": 1,
+   "features": {
+    "enum": 5,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 1
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 1,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 1,
+    "additionalProperties:false": 2
+   },
+   "outputSchemaShare": 12.5,
+   "describedShare": 100,
+   "constrainedPropsShare": 55.6,
+   "toolsConstrainedShare": 37.5,
+   "toolsConstrainedNoDefaultShare": 18.8,
+   "structuredOutputShare": 12.5,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "exa",
+   "package": "exa-mcp-server",
+   "version": "3.5.1",
+   "publisher": "Exa",
+   "tools": 3,
+   "chars": 6637,
+   "tokens": 1659,
+   "descriptionMedian": 458,
+   "descriptionMax": 566,
+   "descriptionChars": 1294,
+   "schemaChars": 4632,
+   "withOutputSchema": 1,
+   "outputKinds": {
+    "none": 2,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 1
+   },
+   "withAnnotations": 3,
+   "withTitle": 3,
+   "properties": 18,
+   "described": 17,
+   "constrainedProps": 7,
+   "constrainedPropsNoDefault": 7,
+   "keywordCounts": {
+    "minimum": 1,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 3,
+    "maxLength": 0,
+    "pattern": 2,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 1,
+    "uniqueItems": 0,
+    "default": 0,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 3,
+   "toolsConstrainedNoDefault": 3,
+   "maxDepth": 2,
+   "features": {
+    "enum": 1,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 3
+   },
+   "outputFeatures": {
+    "enum": 1,
+    "oneOf": 0,
+    "anyOf": 1,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 1,
+    "additionalProperties:false": 1
+   },
+   "outputSchemaShare": 33.3,
+   "describedShare": 94.4,
+   "constrainedPropsShare": 38.9,
+   "toolsConstrainedShare": 100,
+   "toolsConstrainedNoDefaultShare": 100,
+   "structuredOutputShare": 33.3,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "fetch",
+   "package": "mcp-server-fetch",
+   "version": "2026.11.27",
+   "publisher": "modelcontextprotocol",
+   "tools": 1,
+   "chars": 1459,
+   "tokens": 365,
+   "descriptionMedian": 307,
+   "descriptionMax": 307,
+   "descriptionChars": 307,
+   "schemaChars": 987,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 1,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 1,
+   "withTitle": 0,
+   "properties": 5,
+   "described": 5,
+   "constrainedProps": 5,
+   "constrainedPropsNoDefault": 4,
+   "keywordCounts": {
+    "minimum": 3,
+    "maximum": 2,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 1,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 1,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 4,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 4,
+   "toolsConstrained": 1,
+   "toolsConstrainedNoDefault": 1,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 100,
+   "constrainedPropsShare": 100,
+   "toolsConstrainedShare": 100,
+   "toolsConstrainedNoDefaultShare": 100,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "filesystem",
+   "package": "@modelcontextprotocol/server-filesystem",
+   "version": "2.4.1",
+   "publisher": "modelcontextprotocol",
+   "tools": 16,
+   "chars": 19379,
+   "tokens": 4845,
+   "descriptionMedian": 321,
+   "descriptionMax": 693,
+   "descriptionChars": 5505,
+   "schemaChars": 10598,
+   "withOutputSchema": 16,
+   "outputKinds": {
+    "none": 0,
+    "empty": 0,
+    "wrapper": 15,
+    "structured": 1
+   },
+   "withAnnotations": 16,
+   "withTitle": 16,
+   "properties": 32,
+   "described": 32,
+   "constrainedProps": 10,
+   "constrainedPropsNoDefault": 6,
+   "keywordCounts": {
+    "minimum": 4,
+    "maximum": 5,
+    "exclusiveMinimum": 1,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 1,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 4,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 4,
+   "toolsConstrained": 7,
+   "toolsConstrainedNoDefault": 4,
+   "maxDepth": 2,
+   "features": {
+    "enum": 1,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 1,
+    "oneOf": 0,
+    "anyOf": 1,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 16
+   },
+   "outputSchemaShare": 100,
+   "describedShare": 100,
+   "constrainedPropsShare": 31.3,
+   "toolsConstrainedShare": 43.8,
+   "toolsConstrainedNoDefaultShare": 25,
+   "structuredOutputShare": 6.3,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "firecrawl",
+   "package": "firecrawl-mcp",
+   "version": "3.42.0",
+   "publisher": "Firecrawl",
+   "tools": 34,
+   "chars": 141666,
+   "tokens": 35417,
+   "descriptionMedian": 664,
+   "descriptionMax": 2033,
+   "descriptionChars": 28539,
+   "schemaChars": 104593,
+   "withOutputSchema": 34,
+   "outputKinds": {
+    "none": 0,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 34
+   },
+   "withAnnotations": 34,
+   "withTitle": 34,
+   "properties": 468,
+   "described": 123,
+   "constrainedProps": 150,
+   "constrainedPropsNoDefault": 145,
+   "keywordCounts": {
+    "minimum": 28,
+    "maximum": 36,
+    "exclusiveMinimum": 8,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 48,
+    "maxLength": 42,
+    "pattern": 30,
+    "format": 9,
+    "minItems": 14,
+    "maxItems": 23,
+    "uniqueItems": 0,
+    "default": 5,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 5,
+   "toolsConstrained": 25,
+   "toolsConstrainedNoDefault": 25,
+   "maxDepth": 4,
+   "features": {
+    "enum": 21,
+    "oneOf": 0,
+    "anyOf": 2,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 34
+   },
+   "outputFeatures": {
+    "enum": 1,
+    "oneOf": 0,
+    "anyOf": 5,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 32,
+    "additionalProperties:false": 34
+   },
+   "outputSchemaShare": 100,
+   "describedShare": 26.3,
+   "constrainedPropsShare": 32.1,
+   "toolsConstrainedShare": 73.5,
+   "toolsConstrainedNoDefaultShare": 73.5,
+   "structuredOutputShare": 100,
+   "paging": {
+    "cursor/token": 2,
+    "page number": 1,
+    "offset/limit": 2,
+    "limit only": 4
+   },
+   "pagingTools": [
+    {
+     "tool": "firecrawl_map",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "firecrawl_search",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "firecrawl_crawl",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": true
+    },
+    {
+     "tool": "firecrawl_monitor_create",
+     "kind": "page number",
+     "names": [
+      "page"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "firecrawl_monitor_list",
+     "kind": "offset/limit",
+     "names": [
+      "limit",
+      "offset"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "firecrawl_monitor_checks",
+     "kind": "offset/limit",
+     "names": [
+      "limit",
+      "offset"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "firecrawl_monitor_check",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": true
+    },
+    {
+     "tool": "people_company_search",
+     "kind": "cursor/token",
+     "names": [
+      "cursor",
+      "limit"
+     ],
+     "outputNext": true
+    },
+    {
+     "tool": "jobs_search",
+     "kind": "cursor/token",
+     "names": [
+      "cursor",
+      "limit"
+     ],
+     "outputNext": true
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "git",
+   "package": "mcp-server-git",
+   "version": "2026.11.27",
+   "publisher": "modelcontextprotocol",
+   "tools": 14,
+   "chars": 8069,
+   "tokens": 2017,
+   "descriptionMedian": 50,
+   "descriptionMax": 288,
+   "descriptionChars": 1204,
+   "schemaChars": 4625,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 14,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 14,
+   "withTitle": 0,
+   "properties": 32,
+   "described": 11,
+   "constrainedProps": 6,
+   "constrainedPropsNoDefault": 2,
+   "keywordCounts": {
+    "minimum": 1,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 1,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 10,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 5,
+   "toolsConstrained": 6,
+   "toolsConstrainedNoDefault": 2,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 3,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 3,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 34.4,
+   "constrainedPropsShare": 18.8,
+   "toolsConstrainedShare": 42.9,
+   "toolsConstrainedNoDefaultShare": 14.3,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "github",
+   "package": "@modelcontextprotocol/server-github",
+   "version": "2025.4.8",
+   "publisher": "modelcontextprotocol",
+   "tools": 26,
+   "chars": 15864,
+   "tokens": 3966,
+   "descriptionMedian": 47,
+   "descriptionMax": 73,
+   "descriptionChars": 1216,
+   "schemaChars": 13055,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 26,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 138,
+   "described": 85,
+   "constrainedProps": 6,
+   "constrainedPropsNoDefault": 6,
+   "keywordCounts": {
+    "minimum": 6,
+    "maximum": 3,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 0,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 3,
+   "toolsConstrainedNoDefault": 3,
+   "maxDepth": 2,
+   "features": {
+    "enum": 8,
+    "oneOf": 0,
+    "anyOf": 1,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 26
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 61.6,
+   "constrainedPropsShare": 4.3,
+   "toolsConstrainedShare": 11.5,
+   "toolsConstrainedNoDefaultShare": 11.5,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 7,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [
+    {
+     "tool": "search_repositories",
+     "kind": "page number",
+     "names": [
+      "page",
+      "perPage"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "list_commits",
+     "kind": "page number",
+     "names": [
+      "page",
+      "perPage"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "list_issues",
+     "kind": "page number",
+     "names": [
+      "page",
+      "per_page"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "search_code",
+     "kind": "page number",
+     "names": [
+      "page",
+      "per_page"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "search_issues",
+     "kind": "page number",
+     "names": [
+      "page",
+      "per_page"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "search_users",
+     "kind": "page number",
+     "names": [
+      "page",
+      "per_page"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "list_pull_requests",
+     "kind": "page number",
+     "names": [
+      "page",
+      "per_page"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "gitlab",
+   "package": "@modelcontextprotocol/server-gitlab",
+   "version": "2025.4.25",
+   "publisher": "modelcontextprotocol",
+   "tools": 9,
+   "chars": 1433,
+   "tokens": 358,
+   "descriptionMedian": 46,
+   "descriptionMax": 61,
+   "descriptionChars": 405,
+   "schemaChars": 477,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 9,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 0,
+   "described": 0,
+   "constrainedProps": 0,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 0,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 0,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 0,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 0,
+   "constrainedPropsShare": 0,
+   "toolsConstrainedShare": 0,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "google-maps",
+   "package": "@modelcontextprotocol/server-google-maps",
+   "version": "0.6.2",
+   "publisher": "modelcontextprotocol",
+   "tools": 7,
+   "chars": 2650,
+   "tokens": 663,
+   "descriptionMedian": 45,
+   "descriptionMax": 72,
+   "descriptionChars": 319,
+   "schemaChars": 1895,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 7,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 18,
+   "described": 14,
+   "constrainedProps": 0,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 0,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 0,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 2,
+   "features": {
+    "enum": 2,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 77.8,
+   "constrainedPropsShare": 0,
+   "toolsConstrainedShare": 0,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "heroku",
+   "package": "@heroku/mcp-server",
+   "version": "1.2.15",
+   "publisher": "Heroku (Salesforce)",
+   "tools": 33,
+   "chars": 21539,
+   "tokens": 5385,
+   "descriptionMedian": 61,
+   "descriptionMax": 603,
+   "descriptionChars": 2913,
+   "schemaChars": 15403,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 33,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 94,
+   "described": 94,
+   "constrainedProps": 6,
+   "constrainedPropsNoDefault": 4,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 4,
+    "maxLength": 3,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 2,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 2,
+   "toolsConstrained": 2,
+   "toolsConstrainedNoDefault": 2,
+   "maxDepth": 2,
+   "features": {
+    "enum": 2,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 100,
+   "constrainedPropsShare": 6.4,
+   "toolsConstrainedShare": 6.1,
+   "toolsConstrainedNoDefaultShare": 6.1,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "hubspot",
+   "package": "@hubspot/mcp-server",
+   "version": "0.4.0",
+   "publisher": "HubSpot",
+   "tools": 21,
+   "chars": 40255,
+   "tokens": 10064,
+   "descriptionMedian": 507,
+   "descriptionMax": 1444,
+   "descriptionChars": 12985,
+   "schemaChars": 22727,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 21,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 21,
+   "withTitle": 21,
+   "properties": 129,
+   "described": 111,
+   "constrainedProps": 30,
+   "constrainedPropsNoDefault": 15,
+   "keywordCounts": {
+    "minimum": 3,
+    "maximum": 3,
+    "exclusiveMinimum": 6,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 6,
+    "maxItems": 3,
+    "uniqueItems": 0,
+    "default": 18,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 18,
+   "toolsConstrained": 12,
+   "toolsConstrainedNoDefault": 10,
+   "maxDepth": 4,
+   "features": {
+    "enum": 7,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 21
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 86,
+   "constrainedPropsShare": 23.3,
+   "toolsConstrainedShare": 57.1,
+   "toolsConstrainedNoDefaultShare": 47.6,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 4,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [
+    {
+     "tool": "hubspot-list-objects",
+     "kind": "cursor/token",
+     "names": [
+      "after",
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "hubspot-search-objects",
+     "kind": "cursor/token",
+     "names": [
+      "after",
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "hubspot-list-associations",
+     "kind": "cursor/token",
+     "names": [
+      "after"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "hubspot-list-workflows",
+     "kind": "cursor/token",
+     "names": [
+      "after",
+      "limit"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "kubernetes",
+   "package": "mcp-server-kubernetes",
+   "version": "4.2.4",
+   "publisher": "Flux159 (community)",
+   "tools": 23,
+   "chars": 24117,
+   "tokens": 6029,
+   "descriptionMedian": 66,
+   "descriptionMax": 255,
+   "descriptionChars": 1740,
+   "schemaChars": 20143,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 23,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 22,
+   "withTitle": 2,
+   "properties": 154,
+   "described": 148,
+   "constrainedProps": 68,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 68,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 68,
+   "toolsConstrained": 18,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 2,
+   "features": {
+    "enum": 10,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 1
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 96.1,
+   "constrainedPropsShare": 44.2,
+   "toolsConstrainedShare": 78.3,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "memory",
+   "package": "@modelcontextprotocol/server-memory",
+   "version": "2.2.2",
+   "publisher": "modelcontextprotocol",
+   "tools": 9,
+   "chars": 14944,
+   "tokens": 3736,
+   "descriptionMedian": 296,
+   "descriptionMax": 389,
+   "descriptionChars": 2265,
+   "schemaChars": 10832,
+   "withOutputSchema": 9,
+   "outputKinds": {
+    "none": 0,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 9
+   },
+   "withAnnotations": 9,
+   "withTitle": 9,
+   "properties": 26,
+   "described": 26,
+   "constrainedProps": 6,
+   "constrainedPropsNoDefault": 6,
+   "keywordCounts": {
+    "minimum": 4,
+    "maximum": 4,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 1,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 1,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 0,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 3,
+   "toolsConstrainedNoDefault": 3,
+   "maxDepth": 2,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 9
+   },
+   "outputSchemaShare": 100,
+   "describedShare": 100,
+   "constrainedPropsShare": 23.1,
+   "toolsConstrainedShare": 33.3,
+   "toolsConstrainedNoDefaultShare": 33.3,
+   "structuredOutputShare": 100,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 1
+   },
+   "pagingTools": [
+    {
+     "tool": "search_nodes",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "mongodb",
+   "package": "mongodb-mcp-server",
+   "version": "3.4.0",
+   "publisher": "MongoDB",
+   "tools": 27,
+   "chars": 78819,
+   "tokens": 19705,
+   "descriptionMedian": 66,
+   "descriptionMax": 214,
+   "descriptionChars": 2414,
+   "schemaChars": 69281,
+   "withOutputSchema": 24,
+   "outputKinds": {
+    "none": 3,
+    "empty": 0,
+    "wrapper": 2,
+    "structured": 22
+   },
+   "withAnnotations": 27,
+   "withTitle": 27,
+   "properties": 194,
+   "described": 172,
+   "constrainedProps": 52,
+   "constrainedPropsNoDefault": 30,
+   "keywordCounts": {
+    "minimum": 3,
+    "maximum": 15,
+    "exclusiveMinimum": 12,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 1,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 2,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 32,
+    "const": 12,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 32,
+   "toolsConstrained": 11,
+   "toolsConstrainedNoDefault": 8,
+   "maxDepth": 6,
+   "features": {
+    "enum": 7,
+    "oneOf": 3,
+    "anyOf": 5,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 27
+   },
+   "outputFeatures": {
+    "enum": 8,
+    "oneOf": 0,
+    "anyOf": 1,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 24
+   },
+   "outputSchemaShare": 88.9,
+   "describedShare": 88.7,
+   "constrainedPropsShare": 26.8,
+   "toolsConstrainedShare": 40.7,
+   "toolsConstrainedNoDefaultShare": 29.6,
+   "structuredOutputShare": 81.5,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 3
+   },
+   "pagingTools": [
+    {
+     "tool": "find",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "mongodb-logs",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "search-knowledge",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "motherduck",
+   "package": "mcp-server-motherduck",
+   "version": "1.1.1",
+   "publisher": "MotherDuck",
+   "tools": 4,
+   "chars": 2924,
+   "tokens": 731,
+   "descriptionMedian": 135,
+   "descriptionMax": 286,
+   "descriptionChars": 672,
+   "schemaChars": 1401,
+   "withOutputSchema": 4,
+   "outputKinds": {
+    "none": 0,
+    "empty": 0,
+    "wrapper": 4,
+    "structured": 0
+   },
+   "withAnnotations": 4,
+   "withTitle": 4,
+   "properties": 6,
+   "described": 6,
+   "constrainedProps": 0,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 4,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 0,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 2,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 2,
+    "additionalProperties:false": 4
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 100,
+   "describedShare": 100,
+   "constrainedPropsShare": 0,
+   "toolsConstrainedShare": 0,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "neo4j-cypher",
+   "package": "mcp-neo4j-cypher",
+   "version": "0.6.0",
+   "publisher": "Neo4j",
+   "tools": 3,
+   "chars": 2142,
+   "tokens": 536,
+   "descriptionMedian": 51,
+   "descriptionMax": 512,
+   "descriptionChars": 613,
+   "schemaChars": 750,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 3,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 3,
+   "withTitle": 3,
+   "properties": 5,
+   "described": 5,
+   "constrainedProps": 2,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 3,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 2,
+   "toolsConstrained": 2,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 100,
+   "constrainedPropsShare": 40,
+   "toolsConstrainedShare": 66.7,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "netlify",
+   "package": "@netlify/mcp",
+   "version": "1.22.1",
+   "publisher": "Netlify",
+   "tools": 10,
+   "chars": 21646,
+   "tokens": 5412,
+   "descriptionMedian": 115,
+   "descriptionMax": 188,
+   "descriptionChars": 1193,
+   "schemaChars": 18666,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 10,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 10,
+   "withTitle": 0,
+   "properties": 199,
+   "described": 43,
+   "constrainedProps": 31,
+   "constrainedPropsNoDefault": 27,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 2,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 4,
+    "const": 25,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 4,
+   "toolsConstrained": 9,
+   "toolsConstrainedNoDefault": 9,
+   "maxDepth": 4,
+   "features": {
+    "enum": 3,
+    "oneOf": 0,
+    "anyOf": 6,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 21.6,
+   "constrainedPropsShare": 15.6,
+   "toolsConstrainedShare": 90,
+   "toolsConstrainedNoDefaultShare": 90,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "notion",
+   "package": "@notionhq/notion-mcp-server",
+   "version": "2.6.1",
+   "publisher": "Notion",
+   "tools": 24,
+   "chars": 76225,
+   "tokens": 19056,
+   "descriptionMedian": 62,
+   "descriptionMax": 280,
+   "descriptionChars": 1855,
+   "schemaChars": 71218,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 24,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 24,
+   "withTitle": 24,
+   "properties": 126,
+   "described": 74,
+   "constrainedProps": 26,
+   "constrainedPropsNoDefault": 20,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 15,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 8,
+    "const": 5,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 8,
+   "toolsConstrained": 15,
+   "toolsConstrainedNoDefault": 10,
+   "maxDepth": 5,
+   "features": {
+    "enum": 7,
+    "oneOf": 2,
+    "anyOf": 11,
+    "allOf": 0,
+    "$ref": 6,
+    "$defs": 24,
+    "nullable": 3,
+    "additionalProperties:false": 4
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 58.7,
+   "constrainedPropsShare": 20.6,
+   "toolsConstrainedShare": 62.5,
+   "toolsConstrainedNoDefaultShare": 41.7,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 8,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [
+    {
+     "tool": "API-get-users",
+     "kind": "cursor/token",
+     "names": [
+      "page_size",
+      "start_cursor"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "API-post-search",
+     "kind": "cursor/token",
+     "names": [
+      "page_size",
+      "start_cursor"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "API-get-block-children",
+     "kind": "cursor/token",
+     "names": [
+      "page_size",
+      "start_cursor"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "API-patch-block-children",
+     "kind": "cursor/token",
+     "names": [
+      "after"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "API-retrieve-a-page-property",
+     "kind": "cursor/token",
+     "names": [
+      "page_size",
+      "start_cursor"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "API-retrieve-a-comment",
+     "kind": "cursor/token",
+     "names": [
+      "page_size",
+      "start_cursor"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "API-query-data-source",
+     "kind": "cursor/token",
+     "names": [
+      "page_size",
+      "start_cursor"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "API-list-data-source-templates",
+     "kind": "cursor/token",
+     "names": [
+      "page_size",
+      "start_cursor"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "paypal",
+   "package": "@paypal/mcp",
+   "version": "1.8.1",
+   "publisher": "PayPal",
+   "tools": 28,
+   "chars": 43006,
+   "tokens": 10752,
+   "descriptionMedian": 216,
+   "descriptionMax": 934,
+   "descriptionChars": 9440,
+   "schemaChars": 30492,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 28,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 218,
+   "described": 205,
+   "constrainedProps": 63,
+   "constrainedPropsNoDefault": 50,
+   "keywordCounts": {
+    "minimum": 10,
+    "maximum": 10,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 1,
+    "maxLength": 3,
+    "pattern": 35,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 1,
+    "uniqueItems": 0,
+    "default": 23,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 2
+   },
+   "nonNullDefaults": 19,
+   "toolsConstrained": 24,
+   "toolsConstrainedNoDefault": 24,
+   "maxDepth": 4,
+   "features": {
+    "enum": 7,
+    "oneOf": 0,
+    "anyOf": 3,
+    "allOf": 0,
+    "$ref": 1,
+    "$defs": 0,
+    "nullable": 3,
+    "additionalProperties:false": 28
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 94,
+   "constrainedPropsShare": 28.9,
+   "toolsConstrainedShare": 85.7,
+   "toolsConstrainedNoDefaultShare": 85.7,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 5,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [
+    {
+     "tool": "list_invoices",
+     "kind": "page number",
+     "names": [
+      "page",
+      "page_size"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "list_products",
+     "kind": "page number",
+     "names": [
+      "page",
+      "page_size"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "list_subscription_plans",
+     "kind": "page number",
+     "names": [
+      "page",
+      "page_size"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "list_disputes",
+     "kind": "page number",
+     "names": [
+      "page",
+      "page_size"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "list_transactions",
+     "kind": "page number",
+     "names": [
+      "page",
+      "page_size"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "playwright",
+   "package": "@playwright/mcp",
+   "version": "0.0.86",
+   "publisher": "Microsoft (Playwright)",
+   "tools": 25,
+   "chars": 21209,
+   "tokens": 5302,
+   "descriptionMedian": 42,
+   "descriptionMax": 340,
+   "descriptionChars": 2001,
+   "schemaChars": 14967,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 25,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 25,
+   "withTitle": 25,
+   "properties": 78,
+   "described": 78,
+   "constrainedProps": 4,
+   "constrainedPropsNoDefault": 1,
+   "keywordCounts": {
+    "minimum": 1,
+    "maximum": 1,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 3,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 3,
+   "toolsConstrained": 4,
+   "toolsConstrainedNoDefault": 1,
+   "maxDepth": 2,
+   "features": {
+    "enum": 7,
+    "oneOf": 0,
+    "anyOf": 1,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 1,
+    "additionalProperties:false": 25
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 100,
+   "constrainedPropsShare": 5.1,
+   "toolsConstrainedShare": 16,
+   "toolsConstrainedNoDefaultShare": 4,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "postgres",
+   "package": "@modelcontextprotocol/server-postgres",
+   "version": "0.6.2",
+   "publisher": "modelcontextprotocol",
+   "tools": 1,
+   "chars": 141,
+   "tokens": 35,
+   "descriptionMedian": 25,
+   "descriptionMax": 25,
+   "descriptionChars": 25,
+   "schemaChars": 56,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 1,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 1,
+   "described": 0,
+   "constrainedProps": 0,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 0,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 0,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 0,
+   "constrainedPropsShare": 0,
+   "toolsConstrainedShare": 0,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "puppeteer",
+   "package": "@modelcontextprotocol/server-puppeteer",
+   "version": "2025.5.12",
+   "publisher": "modelcontextprotocol",
+   "tools": 7,
+   "chars": 2458,
+   "tokens": 615,
+   "descriptionMedian": 28,
+   "descriptionMax": 59,
+   "descriptionChars": 241,
+   "schemaChars": 1782,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 7,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 15,
+   "described": 15,
+   "constrainedProps": 0,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 0,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 0,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 100,
+   "constrainedPropsShare": 0,
+   "toolsConstrainedShare": 0,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "qdrant",
+   "package": "mcp-server-qdrant",
+   "version": "0.8.1",
+   "publisher": "Qdrant",
+   "tools": 2,
+   "chars": 867,
+   "tokens": 217,
+   "descriptionMedian": 128,
+   "descriptionMax": 184,
+   "descriptionChars": 256,
+   "schemaChars": 486,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 2,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 3,
+   "described": 3,
+   "constrainedProps": 0,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 1,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 0,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 1,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 1,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 100,
+   "constrainedPropsShare": 0,
+   "toolsConstrainedShare": 0,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "redis",
+   "package": "redis-mcp-server",
+   "version": "0.5.1",
+   "publisher": "Redis",
+   "tools": 53,
+   "chars": 38200,
+   "tokens": 9550,
+   "descriptionMedian": 199,
+   "descriptionMax": 1480,
+   "descriptionChars": 15793,
+   "schemaChars": 18345,
+   "withOutputSchema": 49,
+   "outputKinds": {
+    "none": 4,
+    "empty": 0,
+    "wrapper": 39,
+    "structured": 10
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 120,
+   "described": 0,
+   "constrainedProps": 34,
+   "constrainedPropsNoDefault": 4,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 4,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 41,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 30,
+   "toolsConstrained": 19,
+   "toolsConstrainedNoDefault": 4,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 12,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 11,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 9,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 92.5,
+   "describedShare": 0,
+   "constrainedPropsShare": 28.3,
+   "toolsConstrainedShare": 35.8,
+   "toolsConstrainedNoDefaultShare": 7.5,
+   "structuredOutputShare": 18.9,
+   "paging": {
+    "cursor/token": 1,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [
+    {
+     "tool": "scan_keys",
+     "kind": "cursor/token",
+     "names": [
+      "cursor"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "sentry",
+   "package": "@sentry/mcp-server",
+   "version": "4.0.1",
+   "publisher": "Sentry",
+   "tools": 79,
+   "chars": 293858,
+   "tokens": 73465,
+   "descriptionMedian": 248,
+   "descriptionMax": 494,
+   "descriptionChars": 19524,
+   "schemaChars": 259003,
+   "withOutputSchema": 72,
+   "outputKinds": {
+    "none": 7,
+    "empty": 0,
+    "wrapper": 2,
+    "structured": 70
+   },
+   "withAnnotations": 79,
+   "withTitle": 79,
+   "properties": 715,
+   "described": 618,
+   "constrainedProps": 244,
+   "constrainedPropsNoDefault": 218,
+   "keywordCounts": {
+    "minimum": 34,
+    "maximum": 54,
+    "exclusiveMinimum": 20,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 74,
+    "maxLength": 23,
+    "pattern": 50,
+    "format": 25,
+    "minItems": 19,
+    "maxItems": 17,
+    "uniqueItems": 0,
+    "default": 198,
+    "const": 11,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 57,
+   "toolsConstrained": 63,
+   "toolsConstrainedNoDefault": 62,
+   "maxDepth": 4,
+   "features": {
+    "enum": 23,
+    "oneOf": 4,
+    "anyOf": 72,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 71,
+    "additionalProperties:false": 5
+   },
+   "outputFeatures": {
+    "enum": 27,
+    "oneOf": 5,
+    "anyOf": 39,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 52,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 91.1,
+   "describedShare": 86.4,
+   "constrainedPropsShare": 34.1,
+   "toolsConstrainedShare": 79.7,
+   "toolsConstrainedNoDefaultShare": 78.5,
+   "structuredOutputShare": 88.6,
+   "paging": {
+    "cursor/token": 9,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 15
+   },
+   "pagingTools": [
+    {
+     "tool": "find_organizations",
+     "kind": "cursor/token",
+     "names": [
+      "cursor"
+     ],
+     "outputNext": true
+    },
+    {
+     "tool": "find_teams",
+     "kind": "cursor/token",
+     "names": [
+      "cursor"
+     ],
+     "outputNext": true
+    },
+    {
+     "tool": "find_projects",
+     "kind": "cursor/token",
+     "names": [
+      "cursor"
+     ],
+     "outputNext": true
+    },
+    {
+     "tool": "get_release_details",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "find_dashboards",
+     "kind": "cursor/token",
+     "names": [
+      "cursor",
+      "limit"
+     ],
+     "outputNext": true
+    },
+    {
+     "tool": "find_monitors",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": true
+    },
+    {
+     "tool": "find_uptime_monitors",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": true
+    },
+    {
+     "tool": "find_metric_monitors",
+     "kind": "cursor/token",
+     "names": [
+      "cursor",
+      "limit"
+     ],
+     "outputNext": true
+    },
+    {
+     "tool": "find_alert_rules",
+     "kind": "cursor/token",
+     "names": [
+      "cursor",
+      "limit"
+     ],
+     "outputNext": true
+    },
+    {
+     "tool": "get_alert_options",
+     "kind": "cursor/token",
+     "names": [
+      "cursor",
+      "limit"
+     ],
+     "outputNext": true
+    },
+    {
+     "tool": "get_issue_activity",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "get_issue_user_reports",
+     "kind": "cursor/token",
+     "names": [
+      "cursor",
+      "limit"
+     ],
+     "outputNext": true
+    },
+    {
+     "tool": "get_replay_details",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "search_attributes",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "search_errors",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "search_logs",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "search_traces",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "search_metrics",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "search_profiles",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "search_replays",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "search_issues",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "find_related_issues",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "search_issue_events",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "search_agent_conversations",
+     "kind": "cursor/token",
+     "names": [
+      "cursor",
+      "limit"
+     ],
+     "outputNext": true
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "sequential-thinking",
+   "package": "@modelcontextprotocol/server-sequential-thinking",
+   "version": "2.2.0",
+   "publisher": "modelcontextprotocol",
+   "tools": 1,
+   "chars": 2811,
+   "tokens": 703,
+   "descriptionMedian": 1009,
+   "descriptionMax": 1009,
+   "descriptionChars": 1009,
+   "schemaChars": 1561,
+   "withOutputSchema": 1,
+   "outputKinds": {
+    "none": 0,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 1
+   },
+   "withAnnotations": 1,
+   "withTitle": 1,
+   "properties": 9,
+   "described": 9,
+   "constrainedProps": 4,
+   "constrainedPropsNoDefault": 4,
+   "keywordCounts": {
+    "minimum": 4,
+    "maximum": 4,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 0,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 1,
+   "toolsConstrainedNoDefault": 1,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 1
+   },
+   "outputSchemaShare": 100,
+   "describedShare": 100,
+   "constrainedPropsShare": 44.4,
+   "toolsConstrainedShare": 100,
+   "toolsConstrainedNoDefaultShare": 100,
+   "structuredOutputShare": 100,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "shopify-dev",
+   "package": "@shopify/dev-mcp",
+   "version": "1.19.3",
+   "publisher": "Shopify",
+   "tools": 5,
+   "chars": 26498,
+   "tokens": 6625,
+   "descriptionMedian": 1087,
+   "descriptionMax": 13394,
+   "descriptionChars": 17465,
+   "schemaChars": 8438,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 5,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 36,
+   "described": 36,
+   "constrainedProps": 5,
+   "constrainedPropsNoDefault": 5,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 2,
+    "exclusiveMinimum": 2,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 1,
+    "maxLength": 2,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 0,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 4,
+   "toolsConstrainedNoDefault": 4,
+   "maxDepth": 2,
+   "features": {
+    "enum": 3,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 100,
+   "constrainedPropsShare": 13.9,
+   "toolsConstrainedShare": 80,
+   "toolsConstrainedNoDefaultShare": 80,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "slack",
+   "package": "@modelcontextprotocol/server-slack",
+   "version": "2025.4.25",
+   "publisher": "modelcontextprotocol",
+   "tools": 8,
+   "chars": 3126,
+   "tokens": 782,
+   "descriptionMedian": 40,
+   "descriptionMax": 77,
+   "descriptionChars": 379,
+   "schemaChars": 2222,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 8,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 17,
+   "described": 17,
+   "constrainedProps": 3,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 3,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 3,
+   "toolsConstrained": 3,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 100,
+   "constrainedPropsShare": 17.6,
+   "toolsConstrainedShare": 37.5,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 2,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 1
+   },
+   "pagingTools": [
+    {
+     "tool": "slack_list_channels",
+     "kind": "cursor/token",
+     "names": [
+      "cursor",
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "slack_get_channel_history",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "slack_get_users",
+     "kind": "cursor/token",
+     "names": [
+      "cursor",
+      "limit"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "sqlite",
+   "package": "mcp-server-sqlite",
+   "version": "2025.4.25",
+   "publisher": "modelcontextprotocol",
+   "tools": 6,
+   "chars": 1292,
+   "tokens": 323,
+   "descriptionMedian": 43,
+   "descriptionMax": 65,
+   "descriptionChars": 270,
+   "schemaChars": 675,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 6,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 5,
+   "described": 5,
+   "constrainedProps": 0,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 0,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 0,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 100,
+   "constrainedPropsShare": 0,
+   "toolsConstrainedShare": 0,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "supabase",
+   "package": "@supabase/mcp-server-supabase",
+   "version": "0.21.0",
+   "publisher": "Supabase",
+   "tools": 37,
+   "chars": 35457,
+   "tokens": 8864,
+   "descriptionMedian": 179,
+   "descriptionMax": 2003,
+   "descriptionChars": 12355,
+   "schemaChars": 16052,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 37,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 37,
+   "withTitle": 37,
+   "properties": 110,
+   "described": 35,
+   "constrainedProps": 28,
+   "constrainedPropsNoDefault": 21,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 2,
+    "exclusiveMinimum": 2,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 9,
+    "maxLength": 1,
+    "pattern": 5,
+    "format": 5,
+    "minItems": 1,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 7,
+    "const": 5,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 7,
+   "toolsConstrained": 9,
+   "toolsConstrainedNoDefault": 5,
+   "maxDepth": 5,
+   "features": {
+    "enum": 6,
+    "oneOf": 1,
+    "anyOf": 2,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 2,
+    "additionalProperties:false": 37
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 31.8,
+   "constrainedPropsShare": 25.5,
+   "toolsConstrainedShare": 24.3,
+   "toolsConstrainedNoDefaultShare": 13.5,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "tavily",
+   "package": "tavily-mcp",
+   "version": "0.2.22",
+   "publisher": "Tavily",
+   "tools": 5,
+   "chars": 7704,
+   "tokens": 1926,
+   "descriptionMedian": 101,
+   "descriptionMax": 269,
+   "descriptionChars": 677,
+   "schemaChars": 6732,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 5,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 42,
+   "described": 42,
+   "constrainedProps": 32,
+   "constrainedPropsNoDefault": 7,
+   "keywordCounts": {
+    "minimum": 7,
+    "maximum": 1,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 32,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 32,
+   "toolsConstrained": 5,
+   "toolsConstrainedNoDefault": 3,
+   "maxDepth": 1,
+   "features": {
+    "enum": 4,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 100,
+   "constrainedPropsShare": 76.2,
+   "toolsConstrainedShare": 100,
+   "toolsConstrainedNoDefaultShare": 60,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 2
+   },
+   "pagingTools": [
+    {
+     "tool": "tavily_crawl",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "tavily_map",
+     "kind": "limit only",
+     "names": [
+      "limit"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  },
+  {
+   "name": "time",
+   "package": "mcp-server-time",
+   "version": "2026.11.27",
+   "publisher": "modelcontextprotocol",
+   "tools": 3,
+   "chars": 4269,
+   "tokens": 1067,
+   "descriptionMedian": 39,
+   "descriptionMax": 90,
+   "descriptionChars": 159,
+   "schemaChars": 3567,
+   "withOutputSchema": 3,
+   "outputKinds": {
+    "none": 0,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 3
+   },
+   "withAnnotations": 3,
+   "withTitle": 0,
+   "properties": 9,
+   "described": 9,
+   "constrainedProps": 8,
+   "constrainedPropsNoDefault": 4,
+   "keywordCounts": {
+    "minimum": 4,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 8,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 8,
+   "toolsConstrained": 3,
+   "toolsConstrainedNoDefault": 1,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 1,
+    "allOf": 0,
+    "$ref": 1,
+    "$defs": 1,
+    "nullable": 1,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 100,
+   "describedShare": 100,
+   "constrainedPropsShare": 88.9,
+   "toolsConstrainedShare": 100,
+   "toolsConstrainedNoDefaultShare": 33.3,
+   "structuredOutputShare": 100,
+   "paging": {
+    "cursor/token": 0,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [],
+   "flong": null
+  },
+  {
+   "name": "twilio",
+   "package": "@twilio-alpha/mcp",
+   "version": "0.7.0",
+   "publisher": "Twilio",
+   "tools": 197,
+   "chars": 316620,
+   "tokens": 79155,
+   "descriptionMedian": 188,
+   "descriptionMax": 291,
+   "descriptionChars": 37293,
+   "schemaChars": 263237,
+   "withOutputSchema": 0,
+   "outputKinds": {
+    "none": 197,
+    "empty": 0,
+    "wrapper": 0,
+    "structured": 0
+   },
+   "withAnnotations": 0,
+   "withTitle": 0,
+   "properties": 1661,
+   "described": 1660,
+   "constrainedProps": 0,
+   "constrainedPropsNoDefault": 0,
+   "keywordCounts": {
+    "minimum": 0,
+    "maximum": 0,
+    "exclusiveMinimum": 0,
+    "exclusiveMaximum": 0,
+    "multipleOf": 0,
+    "minLength": 0,
+    "maxLength": 0,
+    "pattern": 0,
+    "format": 0,
+    "minItems": 0,
+    "maxItems": 0,
+    "uniqueItems": 0,
+    "default": 0,
+    "const": 0,
+    "dependentRequired": 0,
+    "dependencies": 0,
+    "not": 0
+   },
+   "nonNullDefaults": 0,
+   "toolsConstrained": 0,
+   "toolsConstrainedNoDefault": 0,
+   "maxDepth": 1,
+   "features": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputFeatures": {
+    "enum": 0,
+    "oneOf": 0,
+    "anyOf": 0,
+    "allOf": 0,
+    "$ref": 0,
+    "$defs": 0,
+    "nullable": 0,
+    "additionalProperties:false": 0
+   },
+   "outputSchemaShare": 0,
+   "describedShare": 99.9,
+   "constrainedPropsShare": 0,
+   "toolsConstrainedShare": 0,
+   "toolsConstrainedNoDefaultShare": 0,
+   "structuredOutputShare": 0,
+   "paging": {
+    "cursor/token": 61,
+    "page number": 0,
+    "offset/limit": 0,
+    "limit only": 0
+   },
+   "pagingTools": [
+    {
+     "tool": "TwilioApiV2010--ListAccount",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListAddress",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListApplication",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListAuthorizedConnectApp",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListAvailablePhoneNumberCountry",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListAvailablePhoneNumberLocal",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListAvailablePhoneNumberMachineToMachine",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListAvailablePhoneNumberMobile",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListAvailablePhoneNumberNational",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListAvailablePhoneNumberSharedCost",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListAvailablePhoneNumberTollFree",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListAvailablePhoneNumberVoip",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListCall",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListCallEvent",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListCallNotification",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListCallRecording",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListConference",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListConferenceRecording",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListConnectApp",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListDependentPhoneNumber",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListIncomingPhoneNumber",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListIncomingPhoneNumberAssignedAddOn",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListIncomingPhoneNumberAssignedAddOnExtension",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListIncomingPhoneNumberLocal",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListIncomingPhoneNumberMobile",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListIncomingPhoneNumberTollFree",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListKey",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListMedia",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListMember",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListMessage",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListSigningKey",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListNotification",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListOutgoingCallerId",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListParticipant",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListQueue",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListRecording",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListRecordingAddOnResult",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListRecordingAddOnResultPayload",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListRecordingTranscription",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListShortCode",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListSipAuthCallsCredentialListMapping",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListSipAuthCallsIpAccessControlListMapping",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListSipAuthRegistrationsCredentialListMapping",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListSipCredential",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListSipCredentialList",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListSipCredentialListMapping",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListSipDomain",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListSipIpAccessControlList",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListSipIpAccessControlListMapping",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListSipIpAddress",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListTranscription",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListUsageRecord",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListUsageRecordAllTime",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListUsageRecordDaily",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListUsageRecordLastMonth",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListUsageRecordMonthly",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListUsageRecordThisMonth",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListUsageRecordToday",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListUsageRecordYearly",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListUsageRecordYesterday",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    },
+    {
+     "tool": "TwilioApiV2010--ListUsageTrigger",
+     "kind": "cursor/token",
+     "names": [
+      "Page",
+      "PageSize",
+      "PageToken"
+     ],
+     "outputNext": false
+    }
+   ],
+   "flong": null
+  }
+ ],
+ "prose": {
+  "rows": [
+   {
+    "label": "max / maximum",
+    "matches": 231,
+    "proseOnly": 172,
+    "proseOnlyWithNumber": 109,
+    "servers": 24
+   },
+   {
+    "label": "at most",
+    "matches": 16,
+    "proseOnly": 7,
+    "proseOnlyWithNumber": 6,
+    "servers": 4
+   },
+   {
+    "label": "up to N",
+    "matches": 54,
+    "proseOnly": 47,
+    "proseOnlyWithNumber": 47,
+    "servers": 6
+   },
+   {
+    "label": "min / minimum / at least",
+    "matches": 27,
+    "proseOnly": 19,
+    "proseOnlyWithNumber": 8,
+    "servers": 9
+   },
+   {
+    "label": "between N and M",
+    "matches": 3,
+    "proseOnly": 3,
+    "proseOnlyWithNumber": 3,
+    "servers": 1
+   },
+   {
+    "label": "default(s)",
+    "matches": 957,
+    "proseOnly": 869,
+    "proseOnlyWithNumber": 256,
+    "servers": 27
+   },
+   {
+    "label": "must be",
+    "matches": 83,
+    "proseOnly": 59,
+    "proseOnlyWithNumber": 26,
+    "servers": 10
+   },
+   {
+    "label": "ISO 8601 / RFC 3339 / YYYY-MM-DD",
+    "matches": 140,
+    "proseOnly": 136,
+    "proseOnlyWithNumber": 87,
+    "servers": 12
+   },
+   {
+    "label": "in cents / minor units",
+    "matches": 0,
+    "proseOnly": 0,
+    "proseOnlyWithNumber": 0,
+    "servers": 0
+   },
+   {
+    "label": "unit(s)",
+    "matches": 17,
+    "proseOnly": 17,
+    "proseOnlyWithNumber": 5,
+    "servers": 6
+   },
+   {
+    "label": "deprecated",
+    "matches": 4,
+    "proseOnly": 4,
+    "proseOnlyWithNumber": 0,
+    "servers": 2
+   },
+   {
+    "label": "enum in prose (one of / can be / supported values)",
+    "matches": 157,
+    "proseOnly": 155,
+    "proseOnlyWithNumber": 24,
+    "servers": 13
+   }
+  ],
+  "examples": [
+   {
+    "label": "max / maximum",
+    "where": "atlassian/jira_get_queue_issues.limit",
+    "text": "Maximum number of results (1-50)"
+   },
+   {
+    "label": "at most",
+    "where": "aws-billing/storage-lens.database_name",
+    "text": "Athena database name (defaults to 'storage_lens_db'; empty also means the\ndefault). A letter, then letters, digits or underscores, at most 255 characters."
+   },
+   {
+    "label": "up to N",
+    "where": "aws-ecs/aws_knowledge_aws___search_documentation.topics",
+    "text": "Up to 3 from: reference_documentation, current_awareness, troubleshooting, amplify_docs, amplify_gen2_docs, cdk_docs, cdk_constructs, cloudformation, agent_skills, strands_docs, general. Default [\"general\"]."
+   },
+   {
+    "label": "min / minimum / at least",
+    "where": "aws-cloudwatch/get_metric_data.queries[].metric_stat.statistic",
+    "text": "The statistic to use (e.g., Average, Sum, Maximum, Minimum, SampleCount, or percentile like p50, p90, p99)"
+   },
+   {
+    "label": "between N and M",
+    "where": "azure/cloudarchitect_design.confidence-score",
+    "text": "A value between 0.0 and 1.0 representing confidence in understanding requirements. When this reaches 0.7 or higher, nextQuestionNeeded should be set to false."
+   },
+   {
+    "label": "default(s)",
+    "where": "aws-dynamodb/source_db_analyzer.max_query_results",
+    "text": "Max rows per query. Default: 500. Env: MYSQL_MAX_QUERY_RESULTS."
+   },
+   {
+    "label": "must be",
+    "where": "aws-eks/add_inline_policy.policy_name",
+    "text": "Name of the inline policy to create. Must be unique within the role."
+   },
+   {
+    "label": "ISO 8601 / RFC 3339 / YYYY-MM-DD",
+    "where": "aws-pricing/get_price_list_urls.effective_date",
+    "text": "Effective date for pricing in format \"YYYY-MM-DD HH:MM\" (default: current timestamp)"
+   },
+   {
+    "label": "unit(s)",
+    "where": "paypal/create_invoice.items[].unit_of_measure",
+    "text": "The unit of measure for the invoiced item"
+   },
+   {
+    "label": "deprecated",
+    "where": "notion/API-update-page-markdown.insert_content",
+    "text": "Deprecated. Provide when type is `insert_content`. Inserts Markdown at a position."
+   }
+  ],
+  "propsWithProseOnlyConstraint": 1294,
+  "numericBoundsOnlyInProse": {
+   "properties": 168,
+   "servers": 21,
+   "byServer": {
+    "twilio": 99,
+    "azure": 26,
+    "aws-billing": 10,
+    "notion": 5,
+    "aws-ecs": 3,
+    "paypal": 3,
+    "atlassian": 2,
+    "aws-cloudwatch": 2,
+    "brave-search": 2,
+    "firecrawl": 2,
+    "github": 2,
+    "slack": 2,
+    "supabase": 2,
+    "cloudflare": 1,
+    "exa": 1,
+    "git": 1,
+    "google-maps": 1,
+    "heroku": 1,
+    "hubspot": 1,
+    "playwright": 1,
+    "sentry": 1
+   }
+  },
+  "toolDescriptionsStatingNumericLimits": 68,
+  "toolDescriptionLimitExamples": [
+   "aws-billing/cost-explorer",
+   "aws-billing/compute-optimizer",
+   "aws-billing/compute-optimizer-automation",
+   "aws-billing/cost-optimization",
+   "aws-billing/storage-lens",
+   "aws-billing/aws-pricing",
+   "aws-billing/bcm-pricing-calc",
+   "aws-billing/budgets",
+   "aws-billing/budget-actions",
+   "aws-billing/budget-notifications",
+   "aws-billing/budget-performance-history",
+   "aws-billing/cost-anomaly",
+   "aws-billing/cost-anomaly-monitors",
+   "aws-billing/cost-comparison",
+   "aws-billing/free-tier-usage"
+  ]
+ },
+ "pagination": {
+  "kinds": {
+   "limit only": 63,
+   "cursor/token": 91,
+   "offset/limit": 8,
+   "page number": 13
+  },
+  "serversByKind": {
+   "limit only": [
+    "atlassian",
+    "aws-cloudwatch",
+    "aws-documentation",
+    "aws-ecs",
+    "aws-eks",
+    "azure",
+    "chroma",
+    "cloudflare",
+    "firecrawl",
+    "memory",
+    "mongodb",
+    "sentry",
+    "slack",
+    "tavily"
+   ],
+   "cursor/token": [
+    "atlassian",
+    "azure",
+    "clickhouse",
+    "firecrawl",
+    "hubspot",
+    "notion",
+    "redis",
+    "sentry",
+    "slack",
+    "twilio"
+   ],
+   "offset/limit": [
+    "brave-search",
+    "chroma",
+    "desktop-commander",
+    "firecrawl"
+   ],
+   "page number": [
+    "firecrawl",
+    "github",
+    "paypal"
+   ]
+  },
+  "pagedTools": 112,
+  "pagedWithOutputSchema": 18,
+  "pagedWithOutputNextField": 11,
+  "timeFilterProperties": 7,
+  "conventions": [
+   {
+    "kind": "limit only",
+    "names": "limit",
+    "tools": 61,
+    "servers": [
+     "atlassian",
+     "aws-cloudwatch",
+     "aws-documentation",
+     "aws-ecs",
+     "aws-eks",
+     "azure",
+     "chroma",
+     "cloudflare",
+     "firecrawl",
+     "memory",
+     "mongodb",
+     "sentry",
+     "slack",
+     "tavily"
+    ],
+    "withOutputNext": 4,
+    "withOutputSchema": 43
+   },
+   {
+    "kind": "cursor/token",
+    "names": "Page, PageSize, PageToken",
+    "tools": 61,
+    "servers": [
+     "twilio"
+    ],
+    "withOutputNext": 0,
+    "withOutputSchema": 0
+   },
+   {
+    "kind": "cursor/token",
+    "names": "cursor, limit",
+    "tools": 11,
+    "servers": [
+     "atlassian",
+     "firecrawl",
+     "sentry",
+     "slack"
+    ],
+    "withOutputNext": 8,
+    "withOutputSchema": 9
+   },
+   {
+    "kind": "cursor/token",
+    "names": "page_size, start_cursor",
+    "tools": 7,
+    "servers": [
+     "notion"
+    ],
+    "withOutputNext": 0,
+    "withOutputSchema": 0
+   },
+   {
+    "kind": "page number",
+    "names": "page, page_size",
+    "tools": 5,
+    "servers": [
+     "paypal"
+    ],
+    "withOutputNext": 0,
+    "withOutputSchema": 0
+   },
+   {
+    "kind": "page number",
+    "names": "page, per_page",
+    "tools": 5,
+    "servers": [
+     "github"
+    ],
+    "withOutputNext": 0,
+    "withOutputSchema": 0
+   },
+   {
+    "kind": "cursor/token",
+    "names": "cursor",
+    "tools": 4,
+    "servers": [
+     "redis",
+     "sentry"
+    ],
+    "withOutputNext": 3,
+    "withOutputSchema": 4
+   },
+   {
+    "kind": "offset/limit",
+    "names": "limit, offset",
+    "tools": 4,
+    "servers": [
+     "chroma",
+     "firecrawl"
+    ],
+    "withOutputNext": 0,
+    "withOutputSchema": 2
+   },
+   {
+    "kind": "offset/limit",
+    "names": "offset",
+    "tools": 4,
+    "servers": [
+     "brave-search",
+     "desktop-commander"
+    ],
+    "withOutputNext": 0,
+    "withOutputSchema": 0
+   },
+   {
+    "kind": "cursor/token",
+    "names": "after, limit",
+    "tools": 3,
+    "servers": [
+     "hubspot"
+    ],
+    "withOutputNext": 0,
+    "withOutputSchema": 0
+   },
+   {
+    "kind": "cursor/token",
+    "names": "after",
+    "tools": 2,
+    "servers": [
+     "hubspot",
+     "notion"
+    ],
+    "withOutputNext": 0,
+    "withOutputSchema": 0
+   },
+   {
+    "kind": "page number",
+    "names": "page, perPage",
+    "tools": 2,
+    "servers": [
+     "github"
+    ],
+    "withOutputNext": 0,
+    "withOutputSchema": 0
+   },
+   {
+    "kind": "limit only",
+    "names": "comment_limit",
+    "tools": 1,
+    "servers": [
+     "atlassian"
+    ],
+    "withOutputNext": 0,
+    "withOutputSchema": 1
+   },
+   {
+    "kind": "cursor/token",
+    "names": "limit, page_token",
+    "tools": 1,
+    "servers": [
+     "atlassian"
+    ],
+    "withOutputNext": 0,
+    "withOutputSchema": 1
+   },
+   {
+    "kind": "cursor/token",
+    "names": "next-cursor",
+    "tools": 1,
+    "servers": [
+     "azure"
+    ],
+    "withOutputNext": 0,
+    "withOutputSchema": 0
+   },
+   {
+    "kind": "page number",
+    "names": "page",
+    "tools": 1,
+    "servers": [
+     "firecrawl"
+    ],
+    "withOutputNext": 0,
+    "withOutputSchema": 1
+   },
+   {
+    "kind": "cursor/token",
+    "names": "page_size, page_token",
+    "tools": 1,
+    "servers": [
+     "clickhouse"
+    ],
+    "withOutputNext": 0,
+    "withOutputSchema": 1
+   },
+   {
+    "kind": "limit only",
+    "names": "return_limit",
+    "tools": 1,
+    "servers": [
+     "atlassian"
+    ],
+    "withOutputNext": 0,
+    "withOutputSchema": 1
+   }
+  ]
+ },
+ "domain": {
+  "ids": {
+   "count": 517,
+   "share": 6.1,
+   "byType": {
+    "string": 470,
+    "array": 39,
+    "null": 1,
+    "number": 7
+   },
+   "withPatternOrFormat": 68,
+   "described": 409,
+   "distinctNamesPerServerSum": 203,
+   "namesUsedByTwoOrMoreTools": 99,
+   "usesOfThoseNames": 393,
+   "reusedExamples": [
+    "atlassian.service_desk_id ×5",
+    "atlassian.page_id ×16",
+    "atlassian.content_id ×6",
+    "aws-billing.account_id ×10",
+    "azure.selected-resource-ids ×5",
+    "azure.thread-id ×6",
+    "cloudflare.namespaceId ×15",
+    "cloudflare.zoneId ×7",
+    "cloudflare.objectId ×5",
+    "cloudflare.queueId ×7",
+    "firecrawl.id ×9",
+    "mongodb.connectionId ×23"
+   ]
+  },
+  "money": {
+   "count": 18,
+   "byType": {
+    "object": 9,
+    "string": 2,
+    "number": 6,
+    "integer": 1
+   },
+   "unitOrCurrencyInDescription": 4,
+   "currencyProperties": 11,
+   "examples": [
+    "exa/agent_run.budget: object — Per-run spend and duration limits for the metered auto and ultra efforts. Set it when the user names",
+    "paypal/create_invoice.items[].unit_amount: object — The unit price of the item. Does not include tax or discount.",
+    "paypal/create_invoice.items[].tax: object — tax object",
+    "paypal/create_invoice.items[].discount: object — The discount for this line item, subtracted from the item total.",
+    "paypal/create_invoice.items[].discount.amount: object — The discount as a fixed amount. Mutually exclusive with percent -- set only one.",
+    "paypal/create_invoice.shipping_cost: string — The shipping cost for the invoice, in the invoice's currency_code.",
+    "paypal/create_invoice.minimum_partial_payment_amount: string — The minimum amount allowed for a partial payment, in the invoice's currency_code. Valid only when al",
+    "paypal/create_subscription_plan.billing_cycles[].pricing_scheme.fixed_price: object — The fixed price for the subscription plan.",
+    "paypal/create_subscription_plan.payment_preferences.setup_fee: object — The setup fee for the subscription plan.",
+    "paypal/create_subscription.shipping_amount: object — The shipping amount for the subscription.",
+    "paypal/create_order.items[].itemCost: number — The cost of each item - upto 2 decimal points.",
+    "paypal/create_order.discount: number — The discount amount for the order."
+   ]
+  },
+  "time": {
+   "formatDateTime": 13,
+   "dateNamedWithoutFormat": 228,
+   "dateNamedWithoutFormatButIsoInProse": 111,
+   "durations": 122,
+   "durationsWithUnitInNameOrDescription": 112,
+   "durationExamples": [
+    "firecrawl/firecrawl_scrape.waitFor",
+    "firecrawl/firecrawl_scrape.maxAge",
+    "firecrawl/firecrawl_search.scrapeOptions.waitFor",
+    "firecrawl/firecrawl_search.scrapeOptions.maxAge",
+    "firecrawl/firecrawl_crawl.delay",
+    "firecrawl/firecrawl_crawl.scrapeOptions.waitFor",
+    "firecrawl/firecrawl_crawl.scrapeOptions.maxAge",
+    "firecrawl/firecrawl_interact.scrapeOptions.waitFor"
+   ]
+  },
+  "formats": {
+   "date-time": 13,
+   "uri": 27,
+   "uuid": 15,
+   "int32": 4,
+   "json": 2,
+   "binary": 4
+  }
+ }
+}
