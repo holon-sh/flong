@@ -1,0 +1,675 @@
+{
+ "slope": {
+  "claude-haiku-5-5": 0.0002717692067307679,
+  "claude-sonnet-5-5": 0.0034995171641791045,
+  "claude-opus-5-5": 0.010183334615384579
+ },
+ "rows": [
+  {
+   "suite": "standard",
+   "setup": "B",
+   "episodes": 198,
+   "cost": 0.009109032727272726,
+   "turns": {
+    "program": 1.0151515151515151,
+    "recovery": 0,
+    "exploration": 0.4494949494949495,
+    "answer": 1
+   },
+   "probes": 0.17676767676767677,
+   "share": {
+    "recovery": 0,
+    "exploration": 0.23771224623444817
+   },
+   "costByKind": {
+    "input": 0.0015557872713846553,
+    "cacheRead": 0.27712723026485525,
+    "cacheWrite": 0.20985163977095272,
+    "output": 0.5114653426928074
+   },
+   "chars": {
+    "result": 639.5,
+    "program": 511.8131313131313
+   },
+   "thinkingShareOfOutput": 0.5204013455314304
+  },
+  {
+   "suite": "standard",
+   "setup": "A",
+   "episodes": 198,
+   "cost": 0.022748046489898997,
+   "turns": {
+    "program": 1,
+    "recovery": 0,
+    "exploration": 1.4545454545454546,
+    "answer": 1
+   },
+   "probes": 0,
+   "share": null,
+   "costByKind": {
+    "input": 0.0008051307404916784,
+    "cacheRead": 0.10489471700567525,
+    "cacheWrite": 0.4359846290763908,
+    "output": 0.458315523177442
+   },
+   "chars": {
+    "result": 6593.474747474747,
+    "program": 428.3838383838384
+   },
+   "thinkingShareOfOutput": 0.8092716954377662
+  },
+  {
+   "suite": "standard",
+   "setup": "D",
+   "episodes": 198,
+   "cost": 0.010871612878787885,
+   "turns": {
+    "program": 1.0252525252525253,
+    "recovery": 0.5808080808080808,
+    "exploration": 0.4090909090909091,
+    "answer": 1
+   },
+   "probes": 0.14646464646464646,
+   "share": {
+    "recovery": 0.23576203493319003,
+    "exploration": 0.1846673775777384
+   },
+   "costByKind": {
+    "input": 0.0014952294325410098,
+    "cacheRead": 0.12859444647185708,
+    "cacheWrite": 0.2618542261868301,
+    "output": 0.608056097908771
+   },
+   "chars": {
+    "result": 796.070707070707,
+    "program": 892.0959595959596
+   },
+   "thinkingShareOfOutput": 0.49818107673796996
+  },
+  {
+   "suite": "standard",
+   "setup": "F",
+   "episodes": 198,
+   "cost": 0.011044701691919189,
+   "turns": {
+    "program": 1.0252525252525253,
+    "recovery": 0.6464646464646465,
+    "exploration": 0.43434343434343436,
+    "answer": 1
+   },
+   "probes": 0.15656565656565657,
+   "share": {
+    "recovery": 0.2441190829667186,
+    "exploration": 0.18703145697999277
+   },
+   "costByKind": {
+    "input": 0.001484051769628275,
+    "cacheRead": 0.1311460719200782,
+    "cacheWrite": 0.24610142208892713,
+    "output": 0.6212684542213669
+   },
+   "chars": {
+    "result": 717.9191919191919,
+    "program": 1009.9191919191919
+   },
+   "thinkingShareOfOutput": 0.4896904288554387
+  },
+  {
+   "suite": "standard",
+   "setup": "H",
+   "episodes": 198,
+   "cost": 0.00822712080808081,
+   "turns": {
+    "program": 1.005050505050505,
+    "recovery": 0,
+    "exploration": 0.41919191919191917,
+    "answer": 1
+   },
+   "probes": 0.13636363636363635,
+   "share": {
+    "recovery": 0,
+    "exploration": 0.280726971877767
+   },
+   "costByKind": {
+    "input": 0.0017219470817484447,
+    "cacheRead": 0.1847440006749787,
+    "cacheWrite": 0.26524400155897293,
+    "output": 0.5482900506842998
+   },
+   "chars": {
+    "result": 679.3585858585859,
+    "program": 500.3131313131313
+   },
+   "thinkingShareOfOutput": 0.5247236337636122
+  },
+  {
+   "suite": "standard",
+   "setup": "I",
+   "episodes": 198,
+   "cost": 0.008708178181818182,
+   "turns": {
+    "program": 1.0101010101010102,
+    "recovery": 0.05555555555555555,
+    "exploration": 0.3939393939393939,
+    "answer": 1
+   },
+   "probes": 0.1111111111111111,
+   "share": {
+    "recovery": 0.005477816713043087,
+    "exploration": 0.24731806281522498
+   },
+   "costByKind": {
+    "input": 0.0016209075216929477,
+    "cacheRead": 0.1766848819832243,
+    "cacheWrite": 0.2627948807068206,
+    "output": 0.5588993297882623
+   },
+   "chars": {
+    "result": 595.7878787878788,
+    "program": 607.7727272727273
+   },
+   "thinkingShareOfOutput": 0.5030983516850909
+  },
+  {
+   "suite": "standard",
+   "setup": "C",
+   "episodes": 198,
+   "cost": 0.010572800252525253,
+   "turns": {
+    "program": 1.0454545454545454,
+    "recovery": 0.5505050505050505,
+    "exploration": 0.43434343434343436,
+    "answer": 1
+   },
+   "probes": 0.15656565656565657,
+   "share": {
+    "recovery": 0.24318816593065345,
+    "exploration": 0.21894346916257768
+   },
+   "costByKind": {
+    "input": 0.0015711174631473468,
+    "cacheRead": 0.13487233739119356,
+    "cacheWrite": 0.2584577793470375,
+    "output": 0.6050987657986215
+   },
+   "chars": {
+    "result": 702.8484848484849,
+    "program": 799.9444444444445
+   },
+   "thinkingShareOfOutput": 0.5109457731551803
+  },
+  {
+   "suite": "standard",
+   "setup": "E",
+   "episodes": 198,
+   "cost": 0.010966997702020202,
+   "turns": {
+    "program": 1.0151515151515151,
+    "recovery": 0.025252525252525252,
+    "exploration": 0.4393939393939394,
+    "answer": 1
+   },
+   "probes": 0.15151515151515152,
+   "share": {
+    "recovery": 0.0035986488326023676,
+    "exploration": 0.20960734230348713
+   },
+   "costByKind": {
+    "input": 0.0013017015197448129,
+    "cacheRead": 0.297627711150259,
+    "cacheWrite": 0.2357820625700972,
+    "output": 0.465288524759899
+   },
+   "chars": {
+    "result": 635.2676767676768,
+    "program": 571.4444444444445
+   },
+   "thinkingShareOfOutput": 0.5156857072560085
+  },
+  {
+   "suite": "standard",
+   "setup": "PB",
+   "episodes": 198,
+   "cost": 0.008673125505050503,
+   "turns": {
+    "program": 1.005050505050505,
+    "recovery": 0.015151515151515152,
+    "exploration": 0.3333333333333333,
+    "answer": 1
+   },
+   "probes": 0.20707070707070707,
+   "share": {
+    "recovery": 0.006113480925091062,
+    "exploration": 0.17527893554165577
+   },
+   "costByKind": {
+    "input": 0.0015636365637415263,
+    "cacheRead": 0.27188385858243136,
+    "cacheWrite": 0.21169902022609785,
+    "output": 0.5148534846277293
+   },
+   "chars": {
+    "result": 525.5252525252525,
+    "program": 538.5858585858585
+   },
+   "thinkingShareOfOutput": 0.48576852332217146
+  },
+  {
+   "suite": "standard",
+   "setup": "PH",
+   "episodes": 198,
+   "cost": 0.009063535202020204,
+   "turns": {
+    "program": 1.0151515151515151,
+    "recovery": 0,
+    "exploration": 0.3383838383838384,
+    "answer": 1
+   },
+   "probes": 0.21212121212121213,
+   "share": {
+    "recovery": 0,
+    "exploration": 0.1439894419811594
+   },
+   "costByKind": {
+    "input": 0.0014791204874531163,
+    "cacheRead": 0.31521168153905127,
+    "cacheWrite": 0.19426077735616323,
+    "output": 0.4890484206173326
+   },
+   "chars": {
+    "result": 564.9444444444445,
+    "program": 525.7979797979798
+   },
+   "thinkingShareOfOutput": 0.49132058952283686
+  },
+  {
+   "suite": "standard",
+   "setup": "PC",
+   "episodes": 198,
+   "cost": 0.012121552398989896,
+   "turns": {
+    "program": 1.005050505050505,
+    "recovery": 0.5353535353535354,
+    "exploration": 0.4444444444444444,
+    "answer": 1
+   },
+   "probes": 0.23737373737373738,
+   "share": {
+    "recovery": 0.2077421135461626,
+    "exploration": 0.17611704269371734
+   },
+   "costByKind": {
+    "input": 0.0013327125868706072,
+    "cacheRead": 0.26594520080920653,
+    "cacheWrite": 0.20126179791098586,
+    "output": 0.5314602886929375
+   },
+   "chars": {
+    "result": 657.2676767676768,
+    "program": 882.9141414141415
+   },
+   "thinkingShareOfOutput": 0.47225514786090694
+  },
+  {
+   "suite": "standard",
+   "setup": "PI",
+   "episodes": 198,
+   "cost": 0.011553970328282828,
+   "turns": {
+    "program": 1.0151515151515151,
+    "recovery": 0.6111111111111112,
+    "exploration": 0.36363636363636365,
+    "answer": 1
+   },
+   "probes": 0.19696969696969696,
+   "share": {
+    "recovery": 0.09690652221820334,
+    "exploration": 0.18145702268729388
+   },
+   "costByKind": {
+    "input": 0.0013078717256284442,
+    "cacheRead": 0.29857953087860767,
+    "cacheWrite": 0.20594012869663234,
+    "output": 0.49417246869913123
+   },
+   "chars": {
+    "result": 695.8686868686868,
+    "program": 938.7424242424242
+   },
+   "thinkingShareOfOutput": 0.45597953308299466
+  },
+  {
+   "suite": "hard",
+   "setup": "B",
+   "episodes": 198,
+   "cost": 0.009823143257575755,
+   "turns": {
+    "program": 1.0353535353535352,
+    "recovery": 0,
+    "exploration": 0.5656565656565656,
+    "answer": 1
+   },
+   "probes": 0.23737373737373738,
+   "share": {
+    "recovery": 0,
+    "exploration": 0.26074160490580556
+   },
+   "costByKind": {
+    "input": 0.0014850520251375127,
+    "cacheRead": 0.26046783205666757,
+    "cacheWrite": 0.24879743575464244,
+    "output": 0.4892496801635525
+   },
+   "chars": {
+    "result": 954.0353535353536,
+    "program": 537.0959595959596
+   },
+   "thinkingShareOfOutput": 0.5186645064480352
+  },
+  {
+   "suite": "hard",
+   "setup": "A",
+   "episodes": 198,
+   "cost": 0.023548386060606063,
+   "turns": {
+    "program": 1,
+    "recovery": 0,
+    "exploration": 1.4646464646464648,
+    "answer": 1
+   },
+   "probes": 0,
+   "share": null,
+   "costByKind": {
+    "input": 0.0007912356789280397,
+    "cacheRead": 0.09346390815297116,
+    "cacheWrite": 0.4578279726150955,
+    "output": 0.44791688355300485
+   },
+   "chars": {
+    "result": 7169.489898989899,
+    "program": 444.3333333333333
+   },
+   "thinkingShareOfOutput": 0.8071637287459572
+  },
+  {
+   "suite": "hard",
+   "setup": "D",
+   "episodes": 198,
+   "cost": 0.011481459090909096,
+   "turns": {
+    "program": 1.0101010101010102,
+    "recovery": 0.6060606060606061,
+    "exploration": 0.51010101010101,
+    "answer": 1
+   },
+   "probes": 0.23737373737373738,
+   "share": {
+    "recovery": 0.23407723108428444,
+    "exploration": 0.21780837908062134
+   },
+   "costByKind": {
+    "input": 0.001452055617645117,
+    "cacheRead": 0.11869846461724035,
+    "cacheWrite": 0.28162016063755646,
+    "output": 0.5982293191275576
+   },
+   "chars": {
+    "result": 1057.3181818181818,
+    "program": 924.1060606060606
+   },
+   "thinkingShareOfOutput": 0.498810249167957
+  },
+  {
+   "suite": "hard",
+   "setup": "F",
+   "episodes": 198,
+   "cost": 0.012164099848484856,
+   "turns": {
+    "program": 1.02020202020202,
+    "recovery": 0.6868686868686869,
+    "exploration": 0.5656565656565656,
+    "answer": 1
+   },
+   "probes": 0.21717171717171718,
+   "share": {
+    "recovery": 0.2280122019503761,
+    "exploration": 0.2424287143336584
+   },
+   "costByKind": {
+    "input": 0.0014163220495455528,
+    "cacheRead": 0.12049224066893939,
+    "cacheWrite": 0.28106988299984903,
+    "output": 0.5970215542816654
+   },
+   "chars": {
+    "result": 1009.1161616161617,
+    "program": 1055.540404040404
+   },
+   "thinkingShareOfOutput": 0.49178861131322926
+  },
+  {
+   "suite": "hard",
+   "setup": "H",
+   "episodes": 198,
+   "cost": 0.00889421393939394,
+   "turns": {
+    "program": 1.0151515151515151,
+    "recovery": 0.005050505050505051,
+    "exploration": 0.5555555555555556,
+    "answer": 1
+   },
+   "probes": 0.2676767676767677,
+   "share": {
+    "recovery": 0.005782521452310296,
+    "exploration": 0.31410312942994967
+   },
+   "costByKind": {
+    "input": 0.0016509427908857949,
+    "cacheRead": 0.15680320055537642,
+    "cacheWrite": 0.288479737786175,
+    "output": 0.5530661188675629
+   },
+   "chars": {
+    "result": 902.439393939394,
+    "program": 535.4444444444445
+   },
+   "thinkingShareOfOutput": 0.5236308066629742
+  },
+  {
+   "suite": "hard",
+   "setup": "I",
+   "episodes": 198,
+   "cost": 0.009006997373737374,
+   "turns": {
+    "program": 1.005050505050505,
+    "recovery": 0.11616161616161616,
+    "exploration": 0.5404040404040404,
+    "answer": 1
+   },
+   "probes": 0.23737373737373738,
+   "share": {
+    "recovery": 0.007124756712555681,
+    "exploration": 0.2691268932336203
+   },
+   "costByKind": {
+    "input": 0.0015930375299455732,
+    "cacheRead": 0.15432178465420723,
+    "cacheWrite": 0.2954620612925478,
+    "output": 0.5486231165232993
+   },
+   "chars": {
+    "result": 905.0353535353536,
+    "program": 660.3181818181819
+   },
+   "thinkingShareOfOutput": 0.5030725636388687
+  },
+  {
+   "suite": "hard",
+   "setup": "C",
+   "episodes": 198,
+   "cost": 0.01063972070707071,
+   "turns": {
+    "program": 1.0252525252525253,
+    "recovery": 0.5454545454545454,
+    "exploration": 0.5303030303030303,
+    "answer": 1
+   },
+   "probes": 0.2222222222222222,
+   "share": {
+    "recovery": 0.22905554200879355,
+    "exploration": 0.22133286891396856
+   },
+   "costByKind": {
+    "input": 0.0015476596726569718,
+    "cacheRead": 0.12421153209620876,
+    "cacheWrite": 0.2792875629425032,
+    "output": 0.5949532452886309
+   },
+   "chars": {
+    "result": 1001.530303030303,
+    "program": 825.3686868686868
+   },
+   "thinkingShareOfOutput": 0.5139240296315961
+  },
+  {
+   "suite": "hard",
+   "setup": "E",
+   "episodes": 198,
+   "cost": 0.011275319191919196,
+   "turns": {
+    "program": 1.02020202020202,
+    "recovery": 0.045454545454545456,
+    "exploration": 0.48484848484848486,
+    "answer": 1
+   },
+   "probes": 0.20202020202020202,
+   "share": {
+    "recovery": 0.001095591667980691,
+    "exploration": 0.1958874289127137
+   },
+   "costByKind": {
+    "input": 0.0012618962342529477,
+    "cacheRead": 0.2827998956512327,
+    "cacheWrite": 0.2693359215076532,
+    "output": 0.4466022866068606
+   },
+   "chars": {
+    "result": 977.8282828282828,
+    "program": 590.5909090909091
+   },
+   "thinkingShareOfOutput": 0.5126453670732829
+  },
+  {
+   "suite": "hard",
+   "setup": "PB",
+   "episodes": 198,
+   "cost": 0.009685145707070712,
+   "turns": {
+    "program": 1.0151515151515151,
+    "recovery": 0.005050505050505051,
+    "exploration": 0.51010101010101,
+    "answer": 1
+   },
+   "probes": 0.2777777777777778,
+   "share": {
+    "recovery": 0.0018248903678457213,
+    "exploration": 0.23560991057478792
+   },
+   "costByKind": {
+    "input": 0.0014747148586934519,
+    "cacheRead": 0.2564463434150447,
+    "cacheWrite": 0.22691144986502668,
+    "output": 0.5151674918612347
+   },
+   "chars": {
+    "result": 803.6111111111111,
+    "program": 572.4848484848485
+   },
+   "thinkingShareOfOutput": 0.4925132587470247
+  },
+  {
+   "suite": "hard",
+   "setup": "PH",
+   "episodes": 198,
+   "cost": 0.01085388828282828,
+   "turns": {
+    "program": 1.0101010101010102,
+    "recovery": 0.010101010101010102,
+    "exploration": 0.5303030303030303,
+    "answer": 1
+   },
+   "probes": 0.3181818181818182,
+   "share": {
+    "recovery": 0.003256773729646339,
+    "exploration": 0.23230356105227937
+   },
+   "costByKind": {
+    "input": 0.001330808284372772,
+    "cacheRead": 0.27423718767116145,
+    "cacheWrite": 0.22938388583250732,
+    "output": 0.4950481182119588
+   },
+   "chars": {
+    "result": 813.2525252525253,
+    "program": 617.8484848484849
+   },
+   "thinkingShareOfOutput": 0.49747463579029305
+  },
+  {
+   "suite": "hard",
+   "setup": "PC",
+   "episodes": 198,
+   "cost": 0.01377315308080808,
+   "turns": {
+    "program": 1.0303030303030303,
+    "recovery": 0.6060606060606061,
+    "exploration": 0.5303030303030303,
+    "answer": 1
+   },
+   "probes": 0.30808080808080807,
+   "share": {
+    "recovery": 0.21195089867576758,
+    "exploration": 0.1807826072291864
+   },
+   "costByKind": {
+    "input": 0.0012336985650436307,
+    "cacheRead": 0.24424314919695325,
+    "cacheWrite": 0.21575414732960704,
+    "output": 0.5387690049083962
+   },
+   "chars": {
+    "result": 927.6616161616162,
+    "program": 983.7777777777778
+   },
+   "thinkingShareOfOutput": 0.4706672637707119
+  },
+  {
+   "suite": "hard",
+   "setup": "PI",
+   "episodes": 198,
+   "cost": 0.01247944828282828,
+   "turns": {
+    "program": 1.005050505050505,
+    "recovery": 0.5909090909090909,
+    "exploration": 0.494949494949495,
+    "answer": 1
+   },
+   "probes": 0.30808080808080807,
+   "share": {
+    "recovery": 0.09189254877727193,
+    "exploration": 0.1827087884946952
+   },
+   "costByKind": {
+    "input": 0.0012248016209082282,
+    "cacheRead": 0.2625006214257499,
+    "cacheWrite": 0.2139651213860804,
+    "output": 0.5223094555672616
+   },
+   "chars": {
+    "result": 903.6262626262626,
+    "program": 1045.0656565656566
+   },
+   "thinkingShareOfOutput": 0.4590923107164051
+  }
+ ]
+}
