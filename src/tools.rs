@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::iter;
 
 use crate::json::{Object, Value, encode, quoted};
 use crate::schema::{DEPTH_LIMIT, locate};
@@ -100,23 +99,52 @@ const TYPED: [&str; 16] = [
     "unevaluatedProperties",
 ];
 
-pub fn doc(tool: &Tool) -> Vec<String> {
+pub type Notes = Vec<(String, String)>;
+
+pub struct Doc {
+    pub description: Vec<String>,
+    pub arguments: Notes,
+    pub returns: Notes,
+}
+
+pub fn doc(tool: &Tool) -> Doc {
     let description = tool.description.iter().flat_map(|text| text.trim().lines());
-    let mut lines: Vec<String> = description.map(String::from).collect();
-    let output = tool.output.iter().map(|output| ("Returns:", output));
-    for (heading, schema) in iter::once(("Arguments:", &tool.input)).chain(output) {
-        let mut notes = Vec::new();
-        walk(schema, schema, "", 0, &mut Vec::new(), &mut notes);
-        if !notes.is_empty() {
-            if !lines.is_empty() {
-                lines.push(String::new());
-            }
-            lines.push(heading.into());
-            lines.append(&mut notes);
-        }
+    Doc {
+        description: description.map(plain).collect(),
+        arguments: notes(&tool.input),
+        returns: tool.output.as_ref().map(notes).unwrap_or_default(),
     }
-    let plain = |line: &String| line.replace(char::is_control, " ").trim_end().to_string();
-    lines.iter().map(plain).collect()
+}
+
+pub fn section(lead: &[&str], notes: &Notes, item: impl Fn(&str, &str) -> String) -> Vec<String> {
+    if notes.is_empty() {
+        return Vec::new();
+    }
+    let items = notes.iter().map(|(path, note)| item(path, note));
+    lead.iter()
+        .map(|line| line.to_string())
+        .chain(items)
+        .collect()
+}
+
+pub fn paragraphs<const N: usize>(blocks: [Vec<String>; N]) -> Vec<String> {
+    let blocks: Vec<_> = blocks
+        .into_iter()
+        .filter(|block| !block.is_empty())
+        .collect();
+    blocks.join(&String::new())
+}
+
+pub fn plain(line: &str) -> String {
+    let unsafe_in_source =
+        |rune: char| rune.is_control() || matches!(rune, '\u{2028}' | '\u{2029}' | '\u{feff}');
+    line.replace(unsafe_in_source, " ").trim_end().into()
+}
+
+fn notes(schema: &Value) -> Notes {
+    let mut notes = Notes::new();
+    walk(schema, schema, "", 0, &mut Vec::new(), &mut notes);
+    notes
 }
 
 fn walk<'v>(
@@ -125,7 +153,7 @@ fn walk<'v>(
     path: &str,
     depth: usize,
     followed: &mut Vec<&'v str>,
-    notes: &mut Vec<String>,
+    notes: &mut Notes,
 ) {
     let Value::Object(schema) = schema else {
         return;
@@ -135,7 +163,7 @@ fn walk<'v>(
     }
     let note = note(schema);
     if !path.is_empty() && !note.is_empty() {
-        notes.push(format!("- {path}: {note}"));
+        notes.push((plain(path), plain(&note)));
     }
     if let Some(Value::String(pointer)) = schema.get("$ref")
         && !followed.contains(&pointer.as_str())
