@@ -16,7 +16,7 @@ const LISTS: [(&str, &str); 7] = [
     ("empty", "[]"),
     (
         "strings",
-        r#"[{"name": "t", "description": "Ends */ or \"\"\" or \\ and \u0000.\n\nMore.", "inputSchema": {"type": "object", "properties": {"a.json.b": {"type": "string", "maxLength": 3, "description": "A */ \"\"\" \\ \u0007"}}}}]"#,
+        r#"[{"name": "t", "description": "Ends */ or \"\"\" or \\ and \u0000 \ufeff \u2028.\n\nMore.", "inputSchema": {"type": "object", "properties": {"a.json.b": {"type": "string", "maxLength": 3, "description": "A */ \"\"\" \\ \u0007"}}}}]"#,
     ),
 ];
 

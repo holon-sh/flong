@@ -6,7 +6,7 @@ use crate::json::quoted;
 use crate::names::{Allocator, Map, ascii_words, server_identifier, type_identifier, unusable};
 use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
 use crate::share::{Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Scope, Type};
-use crate::tools::{Refusal, Tool, Tools, doc, encode_tools};
+use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, plain, section};
 
 pub const KEYWORDS: [&str; 35] = [
     "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
@@ -296,20 +296,38 @@ fn map(item: &str) -> String {
     format!("_builtins.dict[_builtins.str, {item}]")
 }
 
-fn docstring(tool: &Tool) -> String {
-    let lines = doc(tool);
-    if lines.is_empty() {
-        return String::new();
-    }
+fn docstring(name: &str, tool: &Tool) -> String {
+    let Doc {
+        description,
+        arguments,
+        returns,
+    } = doc(tool);
+    let field = |path: &str, note: &str| format!("        {path}: {note}");
+    let lines = paragraphs([
+        vec![format!("Calls the {} tool.", plain(name))],
+        description,
+        section(
+            &["Args:", "    **arguments: The tool's arguments."],
+            &arguments,
+            field,
+        ),
+        section(
+            &["Returns:", "    The tool's structured content."],
+            &returns,
+            field,
+        ),
+    ]);
     let escaped = lines.iter().map(|line| {
         let line = line.replace('\\', "\\\\").replace('"', "\\\"");
         format!("        {line}").trim_end().to_string()
     });
     let text = escaped.collect::<Vec<_>>().join("\n");
-    format!("\n        \"\"\"{}\n        \"\"\"", text.trim_start())
+    let close = if lines.len() == 1 { "" } else { "\n        " };
+    format!("\n        \"\"\"{}{close}\"\"\"", text.trim_start())
 }
 
 fn write_method(name: &str, tool: &Tool, method: &str, arguments: &[String]) -> String {
+    let docstring = docstring(name, tool);
     let name = quoted(name);
     let call = format!("await self._caller.call_tool({name}, {{**arguments}})");
     let output = format!("Outputs.{method}");
@@ -334,9 +352,8 @@ fn write_method(name: &str, tool: &Tool, method: &str, arguments: &[String]) -> 
         }
     };
     format!(
-        "{overloads}{}{}\n        return {result}",
-        signature(argument),
-        docstring(tool)
+        "{overloads}{}{docstring}\n        return {result}",
+        signature(argument)
     )
 }
 

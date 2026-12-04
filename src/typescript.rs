@@ -5,7 +5,7 @@ use crate::json::quoted;
 use crate::names::Allocator;
 use crate::schema::{Literal, LiteralKind};
 use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Scope, Type};
-use crate::tools::{Refusal, Tools, doc, encode_tools};
+use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, section};
 
 const CLIENT: &str = r#"export class ToolError extends Error {
   constructor(tool, result, reason) {
@@ -134,12 +134,30 @@ fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) 
     out.push(')');
 }
 
-fn write_doc(out: &mut String, lines: &[String]) {
+fn write_doc(out: &mut String, tool: &Tool) {
+    let Doc {
+        description,
+        arguments,
+        returns,
+    } = doc(tool);
+    let parameter = |path: &str, note: &str| format!("@param input.{path} - {note}");
+    let arguments = section(
+        &["@param input - The tool's arguments."],
+        &arguments,
+        parameter,
+    );
+    let field = |path: &str, note: &str| format!("- {path}: {note}");
+    let returns = section(
+        &["@returns The tool's structured content."],
+        &returns,
+        field,
+    );
+    let lines = paragraphs([description, [arguments, returns].concat()]);
     if lines.is_empty() {
         return;
     }
     out.push_str("  /**\n");
-    for line in lines {
+    for line in &lines {
         let line = format!("   * {}", line.replace("*/", "*\\/"));
         let _ = writeln!(out, "{}", line.trim_end());
     }
@@ -150,7 +168,7 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> String {
     let mut types = String::new();
     let mut exports = EXPORT_NAMES.map(|name| format!("export interface {name} {{\n"));
     for (name, tool) in &catalog.tools {
-        write_doc(&mut exports[0], &doc(&tools[name]));
+        write_doc(&mut exports[0], &tools[name]);
         for (index, shape) in tool.shapes().enumerate() {
             for &id in &shape.declared {
                 let _ = write!(types, "export type {} = ", scope.name(id));

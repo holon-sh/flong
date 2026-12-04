@@ -593,12 +593,16 @@ fn min_items_counts_the_json_integer_however_it_is_written() {
 #[test]
 fn clients_document_descriptions_and_limits_their_types_cannot_show() {
     let tools = r#"[{"name": "t", "description": "Lists orders.", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "maximum": 50, "description": "Page size."}}}}]"#;
-    for target in TARGETS {
+    for (target, limit) in [
+        (
+            "typescript",
+            "   * @param input.limit - Page size. (maximum 50)",
+        ),
+        ("python", "                limit: Page size. (maximum 50)"),
+        ("go", "//   - limit: Page size. (maximum 50)"),
+    ] {
         let text: String = files(&generate(target, "x", tools)).into_values().collect();
         assert!(text.contains("Lists orders."), "{target}");
-        assert!(
-            text.contains("- limit: Page size. (maximum 50)"),
-            "{target}"
-        );
+        assert!(text.lines().any(|line| line == limit), "{target}");
     }
 }

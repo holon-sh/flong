@@ -8,7 +8,7 @@ use crate::schema::{self, Kind as Schema, LiteralKind, Parsed};
 use crate::share::{
     Catalog, Declaration, DeclarationId, Declarations, Field, Merged, Rest, Scope, Type,
 };
-use crate::tools::{Refusal, Tools, doc};
+use crate::tools::{Doc, Refusal, Tools, doc, paragraphs, plain, section};
 
 const RAW_MESSAGE: &str = "json.RawMessage";
 
@@ -392,8 +392,20 @@ fn write_client(tools: &Tools, symbols: &[[String; 3]]) -> String {
             Some(_) => (output.as_str(), format!("structured[{output}]")),
             None => ("*mcp.CallToolResult", "call".to_string()),
         };
+        let Doc {
+            description,
+            arguments,
+            returns,
+        } = doc(tool);
+        let item = |path: &str, note: &str| format!("  - {path}: {note}");
+        let lines = paragraphs([
+            vec![format!("{method} calls the {} tool.", plain(name))],
+            description,
+            section(&["Arguments:"], &arguments, item),
+            section(&["Returns:"], &returns, item),
+        ]);
         client.push('\n');
-        for line in doc(tool) {
+        for line in lines {
             let line = format!("// {line}");
             let _ = writeln!(client, "{}", line.trim_end());
         }
