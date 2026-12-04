@@ -6,7 +6,7 @@ use crate::json::quoted;
 use crate::names::{Allocator, Map, ascii_words, server_identifier, type_identifier, unusable};
 use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
 use crate::share::{Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Scope, Type};
-use crate::tools::{Refusal, Tools, encode_tools};
+use crate::tools::{Refusal, Tools, doc, encode_tools};
 
 pub const KEYWORDS: [&str; 35] = [
     "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
@@ -296,7 +296,29 @@ fn map(item: &str) -> String {
     format!("_builtins.dict[_builtins.str, {item}]")
 }
 
-fn write_method(tool: &str, method: &str, arguments: &[String], structured: bool) -> String {
+fn docstring(lines: &[String]) -> String {
+    if lines.is_empty() {
+        return String::new();
+    }
+    let escaped = lines.iter().map(|line| {
+        let line = line.replace('\\', "\\\\").replace('"', "\\\"");
+        if line.is_empty() {
+            line
+        } else {
+            format!("        {line}")
+        }
+    });
+    let text = escaped.collect::<Vec<_>>().join("\n");
+    format!("\n        \"\"\"{}\n        \"\"\"", text.trim_start())
+}
+
+fn write_method(
+    tool: &str,
+    method: &str,
+    arguments: &[String],
+    structured: bool,
+    doc: &[String],
+) -> String {
     let name = quoted(tool);
     let call = format!("await self._caller.call_tool({name}, {{**arguments}})");
     let output = format!("Outputs.{method}");
@@ -321,8 +343,9 @@ fn write_method(tool: &str, method: &str, arguments: &[String], structured: bool
         }
     };
     format!(
-        "{overloads}{}\n        return {result}",
-        signature(argument)
+        "{overloads}{}{}\n        return {result}",
+        signature(argument),
+        docstring(doc)
     )
 }
 
@@ -358,7 +381,14 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         let (input, arguments) = emitter.input(&tool.input.value, &format!("{prefix}Input"));
         let output = tool.output.as_ref();
         let output = output.map(|shape| emitter.render(&shape.value, &format!("{prefix}Output")));
-        body.push(write_method(name, method, &arguments, output.is_some()));
+        let doc = doc(&tools[name]);
+        body.push(write_method(
+            name,
+            method,
+            &arguments,
+            output.is_some(),
+            &doc,
+        ));
         let rendered = [input].into_iter().chain(output);
         for (i, (shape, rendered)) in tool.shapes().zip(rendered).enumerate() {
             exports[i].push(format!("    {method}: _typing.TypeAlias = {rendered}"));
@@ -370,7 +400,9 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
                     types.push(format!("        {name}: _typing.TypeAlias = {rendered}"));
                 }
             }
-            exports[i + 2].push(block(&format!("    class {method}:"), &types, "        "));
+            if !types.is_empty() {
+                exports[i + 2].push(block(&format!("    class {method}:"), &types, "        "));
+            }
         }
     }
     let mut sections = vec![IMPORTS.to_string()];

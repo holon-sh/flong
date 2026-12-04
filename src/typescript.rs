@@ -5,7 +5,7 @@ use crate::json::quoted;
 use crate::names::Allocator;
 use crate::schema::{Literal, LiteralKind};
 use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Scope, Type};
-use crate::tools::{Refusal, Tools, encode_tools};
+use crate::tools::{Refusal, Tools, doc, encode_tools};
 
 const CLIENT: &str = r#"export class ToolError extends Error {
   constructor(tool, result, reason) {
@@ -134,10 +134,23 @@ fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) 
     out.push(')');
 }
 
-fn write_types(catalog: &Catalog, scope: &Scope) -> String {
+fn write_doc(out: &mut String, lines: &[String]) {
+    if lines.is_empty() {
+        return;
+    }
+    out.push_str("  /**\n");
+    for line in lines {
+        let line = line.replace("*/", "*\\/");
+        let _ = writeln!(out, "   *{}{line}", if line.is_empty() { "" } else { " " });
+    }
+    out.push_str("   */\n");
+}
+
+fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> String {
     let mut types = String::new();
     let mut exports = EXPORT_NAMES.map(|name| format!("export interface {name} {{\n"));
     for (name, tool) in &catalog.tools {
+        write_doc(&mut exports[0], &doc(&tools[name]));
         for (index, shape) in tool.shapes().enumerate() {
             for &id in &shape.declared {
                 let _ = write!(types, "export type {} = ", scope.name(id));
@@ -148,6 +161,9 @@ fn write_types(catalog: &Catalog, scope: &Scope) -> String {
             let _ = write!(exports[index], "  {name}: ");
             write_type(&mut exports[index], &shape.value, scope);
             exports[index].push_str(";\n");
+            if shape.named.is_empty() {
+                continue;
+            }
             let _ = write!(exports[index + 2], "  {name}: ");
             write_object(&mut exports[index + 2], &shape.named, None, scope);
             exports[index + 2].push_str(";\n");
@@ -158,12 +174,15 @@ fn write_types(catalog: &Catalog, scope: &Scope) -> String {
 
 pub fn package(_: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
     let scope = Scope::new(catalog, Allocator::reserving(&EXPORT_NAMES));
-    let tools = quoted(&encode_tools(tools));
+    let listed = quoted(&encode_tools(tools));
     Ok(vec![
         (
             "index.mjs",
-            format!("export const tools = JSON.parse({tools});\n{CLIENT}"),
+            format!("export const tools = JSON.parse({listed});\n{CLIENT}"),
         ),
-        ("index.d.mts", write_types(catalog, &scope) + CLIENT_TYPES),
+        (
+            "index.d.mts",
+            write_types(catalog, tools, &scope) + CLIENT_TYPES,
+        ),
     ])
 }
