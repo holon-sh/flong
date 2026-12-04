@@ -17,8 +17,6 @@ pub const KEYWORDS: [&str; 35] = [
 
 const MODULE_NAMES: [&str; 3] = ["Caller", "TOOLS", "ToolError"];
 
-// The names the types are written with. They are written bare, as in `list[str]`, unless a
-// name in a class body (a method, or a field named like `str`) would shadow one of them.
 const BUILTINS: [&str; 7] = ["bool", "dict", "float", "int", "list", "object", "str"];
 const TYPING: [&str; 10] = [
     "Any",
@@ -68,7 +66,6 @@ import typing as _typing";
 const SDK_IMPORTS: &str = "from mcp.types import CallToolResult as _CallToolResult
 from mcp.types import TextContent as _TextContent";
 
-// The stub declares what the module exports, without the code: what a reader needs.
 const STUB_IMPORTS: &str = "# mypy: disable-error-code=overload-cannot-match";
 
 const CALLER: &str = "class Caller(_typing.Protocol):
@@ -124,7 +121,6 @@ fn block(header: &str, lines: &[String], indent: &str) -> String {
     }
 }
 
-// Literal members merge into one Literal: Literal["a", "b"], not Union[Literal["a"], Literal["b"]].
 fn union(spelling: Spelling, members: &[String]) -> String {
     let literal = format!("{}Literal[", spelling.typing);
     let (literals, others): (Vec<&String>, Vec<&String>) = members

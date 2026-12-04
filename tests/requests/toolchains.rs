@@ -297,20 +297,12 @@ sink["files"] = ["a.png"]  # type: ignore[list-item]
         "--cache-dir",
         "/dev/null",
     ];
-    app.run(
-        installed(".venv/bin/python"),
-        &[mypy.as_slice(), &["."]].concat(),
-    );
-    // Against the stubs, the project's check reads none of the modules' own code.
-    let modules: Vec<String> = LISTS
-        .iter()
-        .map(|(name, _)| format!("{name}/__init__.py"))
-        .collect();
-    let modules = modules.iter().map(String::as_str);
-    app.run(
-        installed(".venv/bin/python"),
-        &mypy.into_iter().chain(modules).collect::<Vec<_>>(),
-    );
+    let modules = LISTS.map(|(name, _)| format!("{name}/__init__.py"));
+    let modules = modules.each_ref().map(String::as_str);
+    for sources in [&["."][..], &modules] {
+        let args = [mypy.as_slice(), sources].concat();
+        app.run(installed(".venv/bin/python"), &args);
+    }
     for (name, _) in LISTS {
         app.run(
             installed(".venv/bin/python"),
