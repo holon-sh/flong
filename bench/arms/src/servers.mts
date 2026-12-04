@@ -1,0 +1,55 @@
+// Connects to a task's MCP servers and writes what each arm may read into its workspace.
+//
+//   raw:   servers/<name>/tools.json      the tools/list result, exactly as served (compact JSON)
+//   flong: servers/<name>/index.d.mts     flong's declarations, with each tool's documentation
+//          servers/<name>/index.mjs       flong's client, which the program runs against
+
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const FLONG = process.env.FLONG ?? path.resolve(here, "../../../cli/target/release/flong");
+
+export type ServerSpec =
+  | { name: string; command: string; args?: string[]; env?: Record<string, string>; cwd?: string }
+  | { name: string; url: string; headers?: Record<string, string> };
+export interface Connected { name: string; client: Client; tools: Tool[]; close: () => Promise<void> }
+
+export async function connect(spec: ServerSpec): Promise<Connected> {
+  const client = new Client({ name: "flong-arms-bench", version: "1" });
+  const transport = "url" in spec
+    ? new StreamableHTTPClientTransport(new URL(spec.url), { requestInit: { headers: spec.headers ?? {} } })
+    : new StdioClientTransport({ command: spec.command, args: spec.args ?? [], env: { ...process.env, ...(spec.env ?? {}) } as Record<string, string>, cwd: spec.cwd, stderr: "ignore" });
+  await client.connect(transport);
+  const tools: Tool[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await client.listTools(cursor ? { cursor } : {});
+    tools.push(...page.tools);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return { name: spec.name, client, tools, close: () => client.close() };
+}
+
+// flong's generated TypeScript client for one server, from its tool list.
+export function flongClient(name: string, tools: Tool[]): Record<string, string> {
+  const request = JSON.stringify({ generate: { target: "typescript", name, tools } });
+  return JSON.parse(execFileSync(FLONG, ["run"], { input: request, maxBuffer: 64 << 20 }).toString());
+}
+
+export function writeWorkspace(dir: string, arm: "tools" | "raw" | "flong", servers: Connected[]) {
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  for (const s of servers) {
+    const d = path.join(dir, "servers", s.name);
+    fs.mkdirSync(d, { recursive: true });
+    if (arm === "raw") fs.writeFileSync(path.join(d, "tools.json"), JSON.stringify(s.tools));
+    if (arm === "flong") for (const [file, text] of Object.entries(flongClient(s.name, s.tools))) fs.writeFileSync(path.join(d, file), text);
+  }
+}

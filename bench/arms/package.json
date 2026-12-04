@@ -1,0 +1,6 @@
+{
+  "name": "flong-arms-bench",
+  "private": true,
+  "type": "module",
+  "description": "Runs public MCP benchmarks (MCPMark, MCP-Atlas) in three arms: native tool calling, code mode with the raw tool list, code mode with flong's client."
+}

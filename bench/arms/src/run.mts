@@ -1,0 +1,78 @@
+// Runs a benchmark's tasks in every arm. Each (model, task, run) is done in all arms back to back,
+// so the arms see the same servers, data and API conditions. Records append to <out>/runs.jsonl
+// (finished episodes are skipped, so an interrupted run resumes); transcripts go to <out>/transcripts/.
+//
+//   node src/run.mts --bench mcpmark --tasks <id,id,...> --models claude-haiku-5-5 --reps 1 --out results/pilot
+
+import fs from "node:fs";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import Anthropic from "@anthropic-ai/sdk";
+import { ARMS, runEpisode, type Arm, type Episode } from "./agent.mts";
+import { connect, writeWorkspace, type ServerSpec, type Connected } from "./servers.mts";
+
+export interface BenchTask { id: string; prompt: string; [k: string]: unknown }
+export interface Prepared { servers: ServerSpec[]; cleanup: () => Promise<void> }
+export interface Grade { pass: boolean; score?: number; details?: unknown }
+export interface Adapter {
+  name: string;
+  system: string;     // the benchmark's own system prompt, unchanged
+  maxTurns: number;   // the benchmark's own limit
+  tasks(ids: string[]): Promise<BenchTask[]>;
+  prepare(task: BenchTask, slot: string): Promise<Prepared>;
+  grade(task: BenchTask, episode: Episode, prepared: Prepared): Promise<Grade>;
+}
+
+const { values: opt } = parseArgs({ options: {
+  bench: { type: "string" }, tasks: { type: "string", default: "" }, models: { type: "string", default: "claude-haiku-5-5" },
+  arms: { type: "string", default: ARMS.join(",") }, reps: { type: "string", default: "1" }, out: { type: "string", default: "results/pilot" },
+  effort: { type: "string", default: "medium" }, concurrency: { type: "string", default: "1" },
+} });
+
+const adapter: Adapter = (await import(`./bench-${opt.bench}.mts`)).default;
+const out = path.resolve(opt.out!, adapter.name);
+fs.mkdirSync(path.join(out, "transcripts"), { recursive: true });
+const runsFile = path.join(out, "runs.jsonl");
+const done = new Set(fs.existsSync(runsFile) ? fs.readFileSync(runsFile, "utf8").split("\n").filter(Boolean).map((l) => { const r = JSON.parse(l); return `${r.model}|${r.task}|${r.rep}|${r.arm}`; }) : []);
+const tasks = await adapter.tasks(opt.tasks ? opt.tasks.split(",") : []);
+const arms = opt.arms!.split(",") as Arm[];
+const client = new Anthropic({ maxRetries: 8, timeout: 600_000 });
+
+const jobs: { model: string; task: BenchTask; rep: number }[] = [];
+for (let rep = 0; rep < Number(opt.reps); rep++) for (const model of opt.models!.split(",")) for (const task of tasks) jobs.push({ model, task, rep });
+console.log(`${adapter.name}: ${jobs.length} (model, task, run) jobs × ${arms.length} arms; ${done.size} episodes already done`);
+
+let finished = 0;
+async function job({ model, task, rep }: (typeof jobs)[number], slot: string) {
+  for (const arm of arms) {
+    const key = `${model}|${task.id}|${rep}|${arm}`;
+    if (done.has(key)) continue;
+    const prepared = await adapter.prepare(task, slot);
+    const servers: Connected[] = [];
+    let ep: Episode | undefined, grade: Grade | undefined, error: string | undefined;
+    try {
+      for (const spec of prepared.servers) servers.push(await connect(spec));
+      const workspace = path.join(out, "workspaces", slot);
+      writeWorkspace(workspace, arm, servers);
+      ep = await runEpisode({ client, model, arm, system: adapter.system, prompt: task.prompt, servers, workspace, maxTurns: adapter.maxTurns, effort: opt.effort });
+      grade = await adapter.grade(task, ep, prepared);
+    } catch (e) {
+      error = (e as Error).stack?.slice(0, 1500) ?? String(e);
+    } finally {
+      for (const s of servers) await s.close().catch(() => {});
+      await prepared.cleanup().catch(() => {});
+    }
+    const { messages, ...rest } = ep ?? ({} as Partial<Episode>);
+    const record = { bench: adapter.name, task: task.id, rep, ...rest, model, arm, pass: grade?.pass ?? false, score: grade?.score, grade: grade?.details, harnessError: error ?? (rest.stop === "harness_error" ? rest.error : undefined), at: new Date().toISOString() };
+    fs.appendFileSync(runsFile, JSON.stringify(record) + "\n");
+    fs.writeFileSync(path.join(out, "transcripts", `${model}__${task.id.replace(/[^\w.-]/g, "_")}__${rep}__${arm}.json`), JSON.stringify({ system: adapter.system, prompt: task.prompt, messages, finalText: ep?.finalText }));
+    console.log(`[${++finished}] ${model} ${task.id} #${rep} ${arm}: ${record.pass ? "PASS" : "FAIL"} turns=${rest.turns ?? "-"} calls=${rest.toolCalls ?? "-"} $${(rest.costUsd ?? 0).toFixed(4)}${record.harnessError ? " HARNESS: " + record.harnessError.split("\n")[0] : ""}`);
+  }
+}
+
+const queue = [...jobs];
+await Promise.all(Array.from({ length: Number(opt.concurrency) }, async (_, i) => {
+  for (let j = queue.shift(); j; j = queue.shift()) await job(j, `slot${i}`);
+}));
+const spent = fs.readFileSync(runsFile, "utf8").split("\n").filter(Boolean).reduce((n, l) => n + (JSON.parse(l).costUsd ?? 0), 0);
+console.log(`done; spend recorded in ${runsFile}: $${spent.toFixed(2)}`);
