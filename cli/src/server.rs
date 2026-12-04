@@ -7,6 +7,7 @@ use rmcp::transport::streamable_http_client::{
 };
 use rmcp::transport::{StreamableHttpClientTransport, TokioChildProcess};
 use rmcp::{RoleClient, ServiceExt};
+use rustls::InvalidMessage;
 use serde_json::Value;
 
 pub struct Server<'a> {
@@ -41,7 +42,8 @@ impl<'a> Server<'a> {
     pub fn tools(&self) -> Result<Value, String> {
         let source = self.source;
         if !source.starts_with("http://") && !source.starts_with("https://") {
-            return list_command(source).map_err(|reason| format!("{source}: {reason}"));
+            return list_command(source)
+                .map_err(|error| format!("{source}: {}", reason(error.as_ref(), None)));
         }
         let variable = format!("{}_MCP_TOKEN", self.directory().to_uppercase());
         let token = env::var(&variable).ok();
@@ -49,7 +51,8 @@ impl<'a> Server<'a> {
             Some(_) => format!("; the token came from {variable}"),
             None => format!("; if it needs a token, set {variable}"),
         };
-        list_url(source, token).map_err(|reason| {
+        list_url(source, token).map_err(|error| {
+            let reason = reason(error.as_ref(), Some(source));
             let unauthorized = reason.starts_with("HTTP 401") || reason.starts_with("HTTP 403");
             let hint = if unauthorized { hint.as_str() } else { "" };
             format!("{source}: {reason}{hint}")
@@ -57,7 +60,7 @@ impl<'a> Server<'a> {
     }
 }
 
-fn list_url(url: &str, token: Option<String>) -> Result<Value, String> {
+fn list_url(url: &str, token: Option<String>) -> Result<Value, Box<dyn Error>> {
     let mut config = StreamableHttpClientTransportConfig::with_uri(url);
     config.auth_header = token;
     list(async {
@@ -66,7 +69,7 @@ fn list_url(url: &str, token: Option<String>) -> Result<Value, String> {
     })
 }
 
-fn list_command(command: &str) -> Result<Value, String> {
+fn list_command(command: &str) -> Result<Value, Box<dyn Error>> {
     let mut shell = tokio::process::Command::new("sh");
     shell.args(["-c", command]);
     list(async {
@@ -77,7 +80,7 @@ fn list_command(command: &str) -> Result<Value, String> {
 
 fn list(
     connection: impl Future<Output = Result<RunningService<RoleClient, ()>, Box<dyn Error>>>,
-) -> Result<Value, String> {
+) -> Result<Value, Box<dyn Error>> {
     let listed = async {
         let client = connection.await?;
         let tools = client.list_all_tools().await?;
@@ -89,13 +92,26 @@ fn list(
         .build()
         .map_err(Box::from)
         .and_then(|runtime| runtime.block_on(listed))
-        .map_err(|error: Box<dyn Error>| reason(error.as_ref()))
 }
 
-fn reason(error: &(dyn Error + 'static)) -> String {
-    let mut cause = error;
+fn reason(mut error: &(dyn Error + 'static), url: Option<&str>) -> String {
     loop {
-        cause = match (cause.downcast_ref(), cause.downcast_ref()) {
+        if let Some(io) = error.downcast_ref::<std::io::Error>()
+            && let Some(inner) = io.get_ref()
+        {
+            error = inner;
+            continue;
+        }
+        if let Some(rustls::Error::InvalidMessage(
+            InvalidMessage::InvalidContentType | InvalidMessage::UnknownProtocolVersion,
+        )) = error.downcast_ref()
+        {
+            return match url.and_then(|u| u.strip_prefix("https://")) {
+                Some(rest) => format!("did not speak TLS; if it speaks HTTP, use http://{rest}"),
+                None => "did not speak TLS".into(),
+            };
+        }
+        error = match (error.downcast_ref(), error.downcast_ref()) {
             (Some(ClientInitializeError::TransportError { error, .. }), _) => error,
             (Some(ClientInitializeError::ConnectionClosed(_)), _) => {
                 return "closed the connection before answering initialize".into();
@@ -114,9 +130,9 @@ fn reason(error: &(dyn Error + 'static)) -> String {
                 let kind = kind.as_deref().unwrap_or("no content type");
                 return format!("answered with {kind}, not with an MCP response");
             }
-            _ => match cause.source() {
+            _ => match error.source() {
                 Some(source) => source,
-                None => return cause.to_string(),
+                None => return error.to_string(),
             },
         };
     }

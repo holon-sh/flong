@@ -213,6 +213,17 @@ fn a_url_gets_its_servers_token_from_the_environment() {
 }
 
 #[test]
+fn an_https_url_to_an_http_server_names_the_http_url() {
+    let project = Project::new("https-to-http", &[("go.mod", GO_MOD)]);
+    let http = HttpServer::start("unauthorized");
+    let https = http.1.replacen("http://", "https://", 1);
+    let outcome = project.generate(&[&format!("orders={https}")]);
+    outcome.exits(2).names(&https);
+    outcome.names(&http.1);
+    assert!(!project.0.join("clients").exists());
+}
+
+#[test]
 fn a_server_that_cannot_be_listed_is_named_and_nothing_is_written() {
     let project = Project::new("failures", &[("go.mod", GO_MOD)]);
     let run = project.0.join("run");
@@ -222,6 +233,9 @@ fn a_server_that_cannot_be_listed_is_named_and_nothing_is_written() {
         let outcome = project.generate(&[&servers[0], &servers[1]]);
         outcome.exits(2).names(source);
         assert!(!outcome.message.contains("MCP_TOKEN"), "{source}");
+        if source.starts_with("https://") {
+            assert!(!outcome.message.contains("http://"), "{source}");
+        }
         assert!(!run.exists(), "a URL was run by the shell");
         assert!(!project.0.join("clients").exists(), "{source}");
     }
