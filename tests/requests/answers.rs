@@ -179,7 +179,7 @@ fn each_target_names_its_code_after_the_server_or_refuses_the_name() {
         ),
         (
             "python",
-            &["__init__.py"],
+            &["__init__.py", "__init__.pyi"],
             "#",
             Some("\nclass ExampleComOrdersV2:\n"),
         ),
