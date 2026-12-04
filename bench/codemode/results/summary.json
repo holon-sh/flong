@@ -1,0 +1,217 @@
+{
+ "generatedAt": "2026-12-04T19:12:08.014Z",
+ "mutation": {
+  "mutants": 249,
+  "typeMutants": 235,
+  "controlMutants": 14,
+  "realBugs": 233,
+  "caughtBeforeRun": 233,
+  "uncheckedSilentWrong": 11,
+  "uncheckedLatent": 8,
+  "uncheckedRejectedByServer": 125,
+  "uncheckedCrashed": 89,
+  "uncheckedBadServerCalls": 125,
+  "uncheckedPartialWrites": 6,
+  "checkedPartialWrites": 0,
+  "falsePositives": [
+   {
+    "task": "agg-category-revenue-oct",
+    "site": "revenueCents: → revenue_cents:"
+   }
+  ],
+  "checkerMissed": [],
+  "controlsCaught": 0,
+  "byFamily": [
+   {
+    "family": "tool_name",
+    "label": "Hallucinated tool name",
+    "n": 46,
+    "unchecked": {
+     "caught_by_checker": 0,
+     "rejected_by_server": 0,
+     "crashed": 46,
+     "silent_wrong": 0,
+     "latent": 0,
+     "benign": 0
+    },
+    "checked": {
+     "caught_by_checker": 46,
+     "rejected_by_server": 0,
+     "crashed": 0,
+     "silent_wrong": 0,
+     "latent": 0,
+     "benign": 0
+    }
+   },
+   {
+    "family": "arg_name",
+    "label": "Argument key in wrong case",
+    "n": 49,
+    "unchecked": {
+     "caught_by_checker": 0,
+     "rejected_by_server": 48,
+     "crashed": 0,
+     "silent_wrong": 0,
+     "latent": 0,
+     "benign": 1
+    },
+    "checked": {
+     "caught_by_checker": 49,
+     "rejected_by_server": 0,
+     "crashed": 0,
+     "silent_wrong": 0,
+     "latent": 0,
+     "benign": 0
+    }
+   },
+   {
+    "family": "arg_type",
+    "label": "Number sent as string",
+    "n": 47,
+    "unchecked": {
+     "caught_by_checker": 0,
+     "rejected_by_server": 35,
+     "crashed": 12,
+     "silent_wrong": 0,
+     "latent": 0,
+     "benign": 0
+    },
+    "checked": {
+     "caught_by_checker": 47,
+     "rejected_by_server": 0,
+     "crashed": 0,
+     "silent_wrong": 0,
+     "latent": 0,
+     "benign": 0
+    }
+   },
+   {
+    "family": "enum_value",
+    "label": "Enum value in wrong case",
+    "n": 30,
+    "unchecked": {
+     "caught_by_checker": 0,
+     "rejected_by_server": 29,
+     "crashed": 0,
+     "silent_wrong": 0,
+     "latent": 0,
+     "benign": 1
+    },
+    "checked": {
+     "caught_by_checker": 29,
+     "rejected_by_server": 0,
+     "crashed": 0,
+     "silent_wrong": 0,
+     "latent": 0,
+     "benign": 1
+    }
+   },
+   {
+    "family": "result_field",
+    "label": "Misread result field",
+    "n": 63,
+    "unchecked": {
+     "caught_by_checker": 0,
+     "rejected_by_server": 13,
+     "crashed": 31,
+     "silent_wrong": 11,
+     "latent": 8,
+     "benign": 0
+    },
+    "checked": {
+     "caught_by_checker": 63,
+     "rejected_by_server": 0,
+     "crashed": 0,
+     "silent_wrong": 0,
+     "latent": 0,
+     "benign": 0
+    }
+   },
+   {
+    "family": "control_date",
+    "label": "Control: wrong date",
+    "n": 10,
+    "unchecked": {
+     "caught_by_checker": 0,
+     "rejected_by_server": 0,
+     "crashed": 1,
+     "silent_wrong": 7,
+     "latent": 0,
+     "benign": 2
+    },
+    "checked": {
+     "caught_by_checker": 0,
+     "rejected_by_server": 0,
+     "crashed": 1,
+     "silent_wrong": 7,
+     "latent": 0,
+     "benign": 2
+    }
+   },
+   {
+    "family": "control_sign",
+    "label": "Control: wrong amount or sign",
+    "n": 4,
+    "unchecked": {
+     "caught_by_checker": 0,
+     "rejected_by_server": 0,
+     "crashed": 1,
+     "silent_wrong": 3,
+     "latent": 0,
+     "benign": 0
+    },
+    "checked": {
+     "caught_by_checker": 0,
+     "rejected_by_server": 0,
+     "crashed": 1,
+     "silent_wrong": 3,
+     "latent": 0,
+     "benign": 0
+    }
+   }
+  ],
+  "examples": {
+   "silent": [
+    {
+     "task": "lookup-order-email",
+     "site": "c.email → c.emailAddress"
+    },
+    {
+     "task": "lookup-available-stock",
+     "site": "l.available → l.availableUnits"
+    },
+    {
+     "task": "lookup-latest-order-total",
+     "site": "].totalCents → ].total"
+    },
+    {
+     "task": "agg-top-spender-h1",
+     "site": "o.customerId → o.customer_id"
+    },
+    {
+     "task": "agg-top-spender-h1",
+     "site": "o.customerId → o.customer_id (occurrence 2)"
+    },
+    {
+     "task": "agg-top-spender-h1",
+     "site": "o.totalCents → o.total"
+    }
+   ],
+   "latent": [
+    {
+     "task": "lookup-latest-order-total",
+     "site": "p.nextCursor → p.next_cursor"
+    },
+    {
+     "task": "agg-late-q2",
+     "site": "p.nextCursor → p.next_cursor"
+    },
+    {
+     "task": "agg-top-spender-h1",
+     "site": "p.nextCursor → p.next_cursor"
+    }
+   ]
+  }
+ },
+ "runs": null
+}
