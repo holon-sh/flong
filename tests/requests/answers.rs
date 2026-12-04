@@ -79,7 +79,6 @@ fn a_request_that_breaks_a_rule_is_refused() {
                 r#"[{"name": "read", "inputSchema": {"type": "object"}, "outputSchema": null}]"#,
             ),
         ),
-        ("input without a type", check(&tool("{}"))),
         ("input of a null type", check(&tool(r#"{"type": null}"#))),
         (
             "input that is an array",
@@ -135,6 +134,12 @@ fn a_tool_is_read_as_tools_list_returns_it() {
         let checked = run(&check(&format!("[{tool}]")));
         assert!(checked.is_err(), "{skipped} was skipped as JSON");
     }
+}
+
+#[test]
+fn an_input_schema_without_a_type_is_an_object_schema() {
+    let typed = input("go", r#"{"type": "object"}"#);
+    assert_eq!(files(&input("go", "{}")), files(&typed));
 }
 
 #[test]
