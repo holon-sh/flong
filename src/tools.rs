@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
+use std::iter;
 
 use crate::json::{Object, Value, encode, quoted};
+use crate::schema::{DEPTH_LIMIT, locate};
 use crate::wire;
 
 pub struct Refusal(pub String);
@@ -24,27 +26,28 @@ fn valid_mcp_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 1024 && !name.contains(['\0', '\r', '\n'])
 }
 
-pub fn decode_tool(listed: wire::Tool) -> Result<(String, Tool), Refusal> {
+pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
     let name = listed.name;
     if !valid_mcp_name(&name) {
         refuse!("tool name {} is not a valid MCP name", quoted(&name));
     }
-    let Some(input @ Value::Object(_)) = listed.input else {
+    let Some(Value::Object(input)) = &mut listed.input else {
         refuse!("{name}: inputSchema must be an object");
     };
     let (None | Some(Value::Object(_))) = listed.output else {
         refuse!("{name}: outputSchema must be an object");
     };
-    let typed = matches!(&input, Value::Object(input)
-        if matches!(input.get("type"), Some(Value::String(name)) if name == "object"));
-    if !typed {
+    let typed = input
+        .entry("type".into())
+        .or_insert_with(|| Value::String("object".into()));
+    if !matches!(typed, Value::String(typed) if typed == "object") {
         refuse!("{name}: inputSchema must have type object");
     }
-    let (description, output) = (listed.description, listed.output);
+    let input = Value::Object(std::mem::take(input));
     let tool = Tool {
-        description,
+        description: listed.description,
         input,
-        output,
+        output: listed.output,
     };
     Ok((name, tool))
 }
@@ -78,22 +81,11 @@ pub fn encode_tools(tools: &Tools) -> String {
     format!("[{}]", tools.join(","))
 }
 
-// Keywords a generated type already shows, or that hold schemas rather than facts.
-const TYPED: [&str; 26] = [
-    "$anchor",
-    "$comment",
-    "$defs",
-    "$dynamicAnchor",
-    "$dynamicRef",
-    "$id",
-    "$ref",
-    "$schema",
-    "$vocabulary",
+const TYPED: [&str; 16] = [
     "additionalProperties",
     "allOf",
     "anyOf",
     "const",
-    "definitions",
     "description",
     "enum",
     "items",
@@ -108,35 +100,23 @@ const TYPED: [&str; 26] = [
     "unevaluatedProperties",
 ];
 
-const DEPTH_LIMIT: usize = 128;
-
-/// The tool's description, then a line for each argument and result property that has a
-/// description or a constraint its type can't show, such as a maximum or a format.
 pub fn doc(tool: &Tool) -> Vec<String> {
-    let plain = |line: &str| line.replace(char::is_control, " ").trim_end().to_string();
-    let mut lines: Vec<String> = tool
-        .description
-        .iter()
-        .flat_map(|text| text.trim().lines())
-        .map(plain)
-        .collect();
-    for (heading, schema) in [
-        ("Arguments:", Some(&tool.input)),
-        ("Returns:", tool.output.as_ref()),
-    ] {
+    let description = tool.description.iter().flat_map(|text| text.trim().lines());
+    let mut lines: Vec<String> = description.map(String::from).collect();
+    let output = tool.output.iter().map(|output| ("Returns:", output));
+    for (heading, schema) in iter::once(("Arguments:", &tool.input)).chain(output) {
         let mut notes = Vec::new();
-        if let Some(schema) = schema {
-            walk(schema, schema, "", 0, &mut Vec::new(), &mut notes);
-        }
+        walk(schema, schema, "", 0, &mut Vec::new(), &mut notes);
         if !notes.is_empty() {
             if !lines.is_empty() {
                 lines.push(String::new());
             }
             lines.push(heading.into());
-            lines.extend(notes.iter().map(|note| plain(note)));
+            lines.append(&mut notes);
         }
     }
-    lines
+    let plain = |line: &String| line.replace(char::is_control, " ").trim_end().to_string();
+    lines.iter().map(plain).collect()
 }
 
 fn walk<'v>(
@@ -153,15 +133,13 @@ fn walk<'v>(
     if depth > DEPTH_LIMIT {
         return;
     }
-    if !path.is_empty() {
-        let note = note(schema);
-        if !note.is_empty() {
-            notes.push(format!("- {path}: {note}"));
-        }
+    let note = note(schema);
+    if !path.is_empty() && !note.is_empty() {
+        notes.push(format!("- {path}: {note}"));
     }
     if let Some(Value::String(pointer)) = schema.get("$ref")
         && !followed.contains(&pointer.as_str())
-        && let Some(target) = resolve(root, pointer)
+        && let Some((target, _)) = pointer.strip_prefix('#').and_then(|at| locate(root, at))
     {
         followed.push(pointer);
         walk(root, target, path, depth + 1, followed, notes);
@@ -177,14 +155,8 @@ fn walk<'v>(
         }
     }
     if let Some(items) = schema.get("items") {
-        walk(
-            root,
-            items,
-            &format!("{path}[]"),
-            depth + 1,
-            followed,
-            notes,
-        );
+        let path = format!("{path}[]");
+        walk(root, items, &path, depth + 1, followed, notes);
     }
     for key in ["allOf", "anyOf", "oneOf"] {
         if let Some(Value::Array(branches)) = schema.get(key) {
@@ -196,7 +168,7 @@ fn walk<'v>(
 }
 
 fn note(schema: &Object) -> String {
-    let mut note = match schema.get("description") {
+    let description = match schema.get("description") {
         Some(Value::String(text)) => text.split_whitespace().collect::<Vec<_>>().join(" "),
         _ => String::new(),
     };
@@ -204,7 +176,8 @@ fn note(schema: &Object) -> String {
     let facts: Vec<String> = schema
         .iter()
         .filter(|(key, value)| {
-            !TYPED.contains(&key.as_str())
+            !key.starts_with('$')
+                && !TYPED.contains(&key.as_str())
                 && match value {
                     Value::Array(items) => items.iter().all(scalar),
                     value => scalar(value),
@@ -212,24 +185,9 @@ fn note(schema: &Object) -> String {
         })
         .map(|(key, value)| format!("{key} {}", encode(value)))
         .collect();
-    if !facts.is_empty() {
-        if !note.is_empty() {
-            note.push(' ');
-        }
-        note.push_str(&format!("({})", facts.join(", ")));
+    if facts.is_empty() {
+        return description;
     }
-    note
-}
-
-fn resolve<'v>(root: &'v Value, pointer: &str) -> Option<&'v Value> {
-    let mut value = root;
-    for token in pointer.strip_prefix('#')?.split('/').skip(1) {
-        let token = token.replace("~1", "/").replace("~0", "~");
-        value = match value {
-            Value::Object(object) => object.get(&token)?,
-            Value::Array(items) => items.get(token.parse::<usize>().ok()?)?,
-            _ => return None,
-        };
-    }
-    Some(value)
+    let note = format!("{description} ({})", facts.join(", "));
+    note.trim_start().into()
 }

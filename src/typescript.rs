@@ -140,8 +140,8 @@ fn write_doc(out: &mut String, lines: &[String]) {
     }
     out.push_str("  /**\n");
     for line in lines {
-        let line = line.replace("*/", "*\\/");
-        let _ = writeln!(out, "   *{}{line}", if line.is_empty() { "" } else { " " });
+        let line = format!("   * {}", line.replace("*/", "*\\/"));
+        let _ = writeln!(out, "{}", line.trim_end());
     }
     out.push_str("   */\n");
 }
@@ -174,15 +174,13 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> String {
 
 pub fn package(_: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
     let scope = Scope::new(catalog, Allocator::reserving(&EXPORT_NAMES));
-    let listed = quoted(&encode_tools(tools));
+    let types = write_types(catalog, tools, &scope) + CLIENT_TYPES;
+    let tools = quoted(&encode_tools(tools));
     Ok(vec![
         (
             "index.mjs",
-            format!("export const tools = JSON.parse({listed});\n{CLIENT}"),
+            format!("export const tools = JSON.parse({tools});\n{CLIENT}"),
         ),
-        (
-            "index.d.mts",
-            write_types(catalog, tools, &scope) + CLIENT_TYPES,
-        ),
+        ("index.d.mts", types),
     ])
 }

@@ -6,7 +6,7 @@ use crate::json::quoted;
 use crate::names::{Allocator, Map, ascii_words, server_identifier, type_identifier, unusable};
 use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
 use crate::share::{Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Scope, Type};
-use crate::tools::{Refusal, Tools, doc, encode_tools};
+use crate::tools::{Refusal, Tool, Tools, doc, encode_tools};
 
 pub const KEYWORDS: [&str; 35] = [
     "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
@@ -362,35 +362,30 @@ fn closed(value: &Type) -> bool {
     )
 }
 
-fn docstring(lines: &[String]) -> String {
+fn docstring(tool: &Tool) -> String {
+    let lines = doc(tool);
     if lines.is_empty() {
         return String::new();
     }
     let escaped = lines.iter().map(|line| {
         let line = line.replace('\\', "\\\\").replace('"', "\\\"");
-        if line.is_empty() {
-            line
-        } else {
-            format!("        {line}")
-        }
+        format!("        {line}").trim_end().to_string()
     });
     let text = escaped.collect::<Vec<_>>().join("\n");
     format!("\n        \"\"\"{}\n        \"\"\"", text.trim_start())
 }
 
-// The method as the module defines it, and as the stub declares it.
 fn write_method(
     spelling: Spelling,
-    tool: &str,
+    name: &str,
+    tool: &Tool,
     method: &str,
     arguments: &[String],
-    structured: bool,
-    doc: &[String],
 ) -> (String, String) {
-    let name = quoted(tool);
+    let name = quoted(name);
     let call = format!("await self._caller.call_tool({name}, {{**arguments}})");
     let output = format!("Outputs.{method}");
-    let (returned, result) = if structured {
+    let (returned, result) = if tool.output.is_some() {
         let cast = quoted(&output);
         (
             output.as_str(),
@@ -403,23 +398,18 @@ fn write_method(
         format!("    async def {method}(self, /, **arguments: {argument}) -> {returned}:")
     };
     let overload = format!("    @{}overload\n", spelling.typing);
-    let docstring = docstring(doc);
-    let stub = match arguments {
-        [argument] if doc.is_empty() => format!("{} ...", signature(argument)),
-        [argument] => format!("{}{docstring}", signature(argument)),
-        arguments => {
-            let declare = |(i, argument): (usize, &String)| {
-                let body = if i == 0 && !doc.is_empty() {
-                    docstring.as_str()
-                } else {
-                    " ..."
-                };
-                format!("{overload}{}{body}", signature(argument))
-            };
-            let declared = arguments.iter().enumerate().map(declare);
-            declared.collect::<Vec<_>>().join("\n")
-        }
+    let docstring = docstring(tool);
+    let decorator = if arguments.len() > 1 { &overload } else { "" };
+    let declare = |(i, argument): (usize, &String)| {
+        let body = if i == 0 && !docstring.is_empty() {
+            &docstring
+        } else {
+            " ..."
+        };
+        format!("{decorator}{}{body}", signature(argument))
     };
+    let stub = arguments.iter().enumerate().map(declare);
+    let stub = stub.collect::<Vec<_>>().join("\n");
     let (overloads, argument) = match arguments {
         [argument] => (String::new(), argument.clone()),
         arguments => {
@@ -498,9 +488,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         let (input, arguments) = emitter.input(&tool.input.value, &format!("{prefix}Input"));
         let output = tool.output.as_ref();
         let output = output.map(|shape| emitter.render(&shape.value, &format!("{prefix}Output")));
-        let doc = doc(&tools[name]);
-        let (defined, stub) =
-            write_method(spelling, name, method, &arguments, output.is_some(), &doc);
+        let (defined, stub) = write_method(spelling, name, &tools[name], method, &arguments);
         body.push(defined);
         declared.push(stub);
         let rendered = [input].into_iter().chain(output);
