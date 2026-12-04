@@ -73,27 +73,39 @@ Compact Python rendering is detectable on this benchmark. Nothing else is. And b
    - Held out: the MCPMark tasks. Their transcripts are never read, and nothing is designed against them.
 3. **Size it.** The noise floor shrinks with the square root of the task count. At about 100 train tasks it falls to 4–6% for an effect spread over tasks, and to 6–8% for a concentrated one.
 4. **Record turn labels and token kinds on every episode.** Move the `src/turns.mts` logic into the runner.
-5. **Survey real servers first (§6, item 2).** Which features are worth building depends on what real schemas carry:
-   - How many tools declare `outputSchema`?
-   - How many arguments carry limits, formats or defaults that types can't hold?
-   - How many pagination conventions appear?
-   - How large do tool lists get?
+5. **Use what real servers carry (§4).** The 100-tool train server can replay a real tool list, such as Atlassian's 98 tools, against a mock backend.
 
-## 4. Candidates, as hypotheses
+## 4. What 52 real servers carry
 
-Each candidate names the part of the cost it targets and the measurement that must move (gate 3 in §5). It is kept only if that measurement moves.
+[`census/`](census/) started 52 public MCP servers locally, without credentials, and analysed their tool lists: 1,516 tools and about 700k tokens. Stripe was skipped because it needs a real key just to list its tools. `census/summary.md` has the per-server table.
+
+| Question | Answer | What it means for flong |
+|---|---|---|
+| Do results have types? | 425 of 1,516 tools declare an `outputSchema`, but only 183 describe structured data. Another 185 wrap a single string or untyped value, and 57 have no properties. 15 of 52 servers have any structured result; the median server has none. | Precise output types can help only a minority of servers. |
+| Do arguments carry limits that types can't express? | 17.7% of tools have a constraint keyword other than `default`; the median server, 11%. 155 properties in 16 servers state numeric bounds only in prose, and 869 mention defaults only in prose. | flong already copies descriptions into doc comments, so the model sees both. Turning prose into types would be guesswork. |
+| Is pagination uniform? | 122 paged tools in 15 servers use at least 12 conventions. Only 12 of them declare a next-cursor or has-more field in their output schema. 53 tools take a limit with no way to fetch the next page. | A generic pagination helper can't be derived from schemas. |
+| How large are tool lists? | The median server has 9 tools and about 5.4k tokens. 13 servers exceed 10k tokens and 6 exceed 25k; Azure has 160k with all 407 tools. Descriptions are 54% of the characters. | For large servers, descriptions are the cost, and types don't shrink them: TypeScript declarations are 82.5% of the raw JSON, the Python stub 98.6%, and the Python module 182%. |
+| Does flong handle them? | 51 of 52 servers generate in TypeScript and Python, and type-check under `tsc --strict` and `mypy --strict` (stubs and modules). flong refuses GitLab, whose 9 tools have input schemas with no `type`; one bad tool blocks the whole server. | A robustness fix, not a hill-climb change. |
+
+The survey also tests round 1's change beyond the shop. Across real servers, the Python stub is 54% the size of the module, a larger cut than the shop's 67%.
+
+## 5. Candidates, as hypotheses
+
+Each candidate names the part of the cost it targets and the measurement that must move (gate 3 in §6). It is kept only if that measurement moves.
+
+Ranked by expected value after the survey:
 
 | | Change | Targets | Must move | Predicted effect | Testable on | Evidence so far |
 |---|---|---|---|---|---|---|
-| 1 | Compact Python rendering: class-syntax `TypedDict`s, `Literal["a", "b"]`, no prefixes, no implementation in the prompt (as a `.pyi` stub, which mypy also reads) | Description | Cache-read tokens per episode fall 40–50%, turns unchanged | PH cost −10–16% | Current benchmark | Finding 5 |
-| 2 | Generated pagination helper (`for await (const o of shop.orders_list.all({...}))`) where a cursor convention is recognised | Output tokens, page-size recovery, first-page-only bugs | Paginated loops disappear from programs; program characters fall on list tasks; no first-page-only results on held-out tasks | Small on cost; the value is correctness on long lists | New benchmark | 23 of the 52 silent or latent injected mistakes stopped after the first page |
-| 3 | Progressive disclosure for large servers: an index in the prompt, details on demand | Description | Cache reads fall on the 100-tool server, with no extra turns | Pays only when the description cost it saves exceeds a turn (32–58% of an episode) | 100-tool server | None yet |
-| 4 | Error messages that name the fix ("limit is at most 50; use `.all()` to page") | Recovery | At most one recovery turn per failure | Small, unless the held-out baseline shows recovery above 10% of cost | New benchmark | Recovery is ~0 on the shop with documented clients |
-| 5 | Output types precise enough to skip inspection, plus an example result per tool | Exploration | Exploration turns without a write fall | Likely small: exploration doesn't vary with the API description | New benchmark, servers with `outputSchema` | Finding 3 |
-| 6 | Distinct types for ids and money in cents | Silent errors | Fewer silent wrong answers | Unknown: no unit mistakes in 4,752 episodes | New benchmark | Error-injection study only |
-| 7 | Remove the client-side argument check | Nothing | No metric moves | Cost-neutral; less generated code and one dependency fewer | Current benchmark | It refused one call in 1,584 episodes |
+| 1 | **Python stub** (round 1, built): `__init__.pyi` with types, signatures and docs but no code; `Literal["a", "b"]`; bare names where nothing shadows them | Description | Cache-read tokens per turn fall 20–32%; turns unchanged | PS cost per turn −6% to −10% | Current benchmark | Finding 5. On real servers the stub is 54% the size of the module |
+| 2 | Progressive disclosure for large servers: an index in the prompt, details on demand | Description | Cache reads fall on the large train server, with no extra turns | Pays only when the description cost it saves exceeds a turn (32–58% of an episode) | 100-tool train server | 13 of 52 servers exceed 10k tokens; descriptions are 54% of them |
+| 3 | Error messages that name the fix ("limit is at most 50") | Recovery | At most one recovery turn per failure | Small, unless the held-out baseline shows recovery above 10% of cost | New benchmark | Recovery is ~0 on the shop with documented clients |
+| 4 | Remove the client-side argument check | Nothing | No metric moves | Cost-neutral; less generated code and one fewer dependency | Current benchmark | It refused one call in 1,584 episodes |
+| 5 | Per-server types for ids | Silent errors | Fewer silent wrong answers | Unknown: no id mix-ups in 4,752 episodes | New benchmark | 99 id names recur across tools of one server; money is rare (18 properties), so no money type |
+| 6 | Output types precise enough to skip inspection, plus an example result per tool | Exploration | Exploration turns without a write fall | Small: exploration doesn't vary with the API description | Servers with structured results | Finding 3; only 15 of 52 servers declare structured results |
+| 7 | Generated pagination helper | Output tokens, first-page-only bugs | Paginated loops disappear from programs | Small on cost | Dropped | 12 or more conventions; only 12 of 122 paged tools say where the next page is |
 
-## 5. Protocol, fixed before round 1
+## 6. Protocol, fixed before round 1
 
 A change is kept only if all three gates pass. The gates were set before any round runs.
 
@@ -105,20 +117,20 @@ Each round follows the same procedure:
 
 - **One change per round**, compared pair by pair against a control run of the incumbent made the same day.
 - **Only train transcripts are read** when proposing changes.
-- **Held-out results are scored every round.** A change is kept only if held-out points the same way. The headline is a final confirmation run on held-out, with Sonnet and Haiku; there are no Opus runs on the new benchmark (§6).
+- **Held-out results are scored every round.** A change is kept only if held-out points the same way. The headline is a final confirmation run on held-out, with Sonnet and Haiku; there are no Opus runs on the new benchmark (§7).
 - **Every attempt is logged, including losers,** in `hillclimb/log.md`, with a `vN/` directory per round: `change.md`, `change.patch`, `results.jsonl` and a summary.
 - **After two failed rounds in a row, stop and diagnose.** Re-run the cost breakdown and sort what's left into buckets before trying more changes.
 
-## 6. Budget and what needs a decision
+## 7. Budget and what needs a decision
 
 Estimates come from the recorded per-episode costs, and from MCPMark's average of about 16 turns per task. A pilot measures the real figure before any round.
 
 1. **Round 1: compact Python on the current benchmark,** about $8. It reruns PH as a control and runs the candidate: 22 tasks × 2 APIs × 3 models × 3 runs × 2 arms, or 792 episodes.
-2. **Survey of real servers:** no model cost. It starts about 30 well-known MCP server packages locally (`npx`, `uvx`), with no credentials, to list their tools. Auto mode refused to run third-party packages unattended, so this needs your go-ahead.
+2. **Survey of real servers:** done, with no model cost (§4).
 3. **New benchmark:**
    - A pilot of 10 tasks × 2 models: $3–5.
    - Each round (about 150 tasks × Sonnet and low-effort Haiku × 2 runs, plus the control): $15–40.
-   - The baseline, six rounds and an Opus confirmation together: $150–300.
+   - The baseline and the rounds within the $150 ceiling, run on Sonnet and Haiku only.
 
 Runs need an API key. The one used earlier should be rotated.
 
