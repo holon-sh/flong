@@ -129,6 +129,17 @@ fn words_outside_the_usage_get_the_usage() {
 }
 
 #[test]
+fn the_readme_shows_the_usage() {
+    let usage = flong(&[], &[]).message;
+    let usage = usage
+        .strip_prefix("usage: ")
+        .unwrap()
+        .replace("\n       ", "\n");
+    let readme = include_str!("../../README.md");
+    assert!(readme.contains(&format!("```\n{usage}```")), "{usage}");
+}
+
+#[test]
 fn each_language_whose_manifest_depends_on_the_official_sdk_gets_a_client() {
     const TYPESCRIPT: &str = "clients/orders/index.mjs";
     const PYTHON: &str = "clients/orders/__init__.py";

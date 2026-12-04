@@ -11,6 +11,7 @@ const refused = (call: () => void) => {
 
 check(tools);
 const files = generate("go", "orders", tools);
+if (Object.keys(files).sort().join() !== "client.go,types.go") throw files;
 if (!files["client.go"].includes("package orders")) throw files;
 if (!Object.values(files).join("").includes("é")) throw files;
 

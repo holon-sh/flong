@@ -56,7 +56,7 @@ A generated client calls its server through the language's official MCP SDK, and
 from clients.huggingface import Huggingface
 
 huggingface = Huggingface(client)
-await huggingface.hub_repo_search(query="llama")
+await huggingface.hub_repo_details(repo_ids=["openai/gpt-oss-120b"])
 
 await huggingface.hub_repo_details()
 # error: Missing named argument "repo_ids" for "hub_repo_details" of "Huggingface"  [call-arg]
@@ -68,10 +68,10 @@ await huggingface.hub_repo_details()
 import { client } from "./clients/huggingface/index.mjs";
 
 const huggingface = client(mcp);
-await huggingface.hub_repo_search({ query: "llama" });
+await huggingface.hub_repo_details({ repo_ids: ["openai/gpt-oss-120b"] });
 
-await huggingface.hub_repo_search({ limit: "3" });
-// error TS2322: Type 'string' is not assignable to type 'number'.
+await huggingface.hub_repo_details({ repo_ids: "openai/gpt-oss-120b" });
+// error TS2322: Type 'string' is not assignable to type 'string[]'.
 ```
 
 ### Go
@@ -80,10 +80,10 @@ await huggingface.hub_repo_search({ limit: "3" });
 import "example.com/app/clients/huggingface"
 
 client := huggingface.Client{Caller: session}
-client.HubRepoSearch(ctx, huggingface.HubRepoSearchInput{Query: &query})
+client.HubRepoDetails(ctx, huggingface.HubRepoDetailsInput{RepoIds: []string{"openai/gpt-oss-120b"}})
 
-client.HubSearch(ctx, huggingface.HubRepoSearchInput{Query: &query})
-// client.HubSearch undefined (type huggingface.Client has no field or method HubSearch)
+client.HubRepoSearch(ctx, huggingface.HubRepoDetailsInput{})
+// client.HubRepoSearch undefined (type huggingface.Client has no field or method HubRepoSearch)
 ```
 
 ## Usage

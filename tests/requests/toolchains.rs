@@ -20,6 +20,8 @@ const LISTS: [(&str, &str); 7] = [
     ),
 ];
 
+const TSCONFIG: &str = r#"{"compilerOptions":{"strict":true,"noEmit":true,"skipLibCheck":false,"allowJs":true,"target":"ES2023","module":"NodeNext","moduleResolution":"NodeNext","exactOptionalPropertyTypes":true,"noUncheckedIndexedAccess":true}}"#;
+
 fn installed(path: &str) -> PathBuf {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tooling")
@@ -72,6 +74,12 @@ impl Scratch {
     }
 
     fn run(&self, program: impl AsRef<OsStr>, args: &[&str]) -> String {
+        let (checked, text) = self.output(program, args);
+        assert!(checked, "{args:?}:\n{text}");
+        text
+    }
+
+    fn output(&self, program: impl AsRef<OsStr>, args: &[&str]) -> (bool, String) {
         let output = Command::new(program)
             .args(args)
             .envs([
@@ -84,8 +92,7 @@ impl Scratch {
             .unwrap();
         let text = String::from_utf8_lossy(&output.stdout).into_owned()
             + &String::from_utf8_lossy(&output.stderr);
-        assert!(output.status.success(), "{args:?}:\n{text}");
-        text
+        (output.status.success(), text)
     }
 }
 
@@ -100,10 +107,7 @@ impl Drop for Scratch {
 fn generated_typescript_type_checks_against_the_official_client() {
     let app = Scratch::typescript("typescript");
     app.write_clients("typescript");
-    app.write(
-        "tsconfig.json",
-        r#"{"compilerOptions":{"strict":true,"noEmit":true,"skipLibCheck":false,"allowJs":true,"target":"ES2023","module":"NodeNext","moduleResolution":"NodeNext","exactOptionalPropertyTypes":true,"noUncheckedIndexedAccess":true}}"#,
-    );
+    app.write("tsconfig.json", TSCONFIG);
     app.write(
         "orders.ts",
         r#"import { Client as Official } from "@modelcontextprotocol/sdk/client/index.js";
@@ -725,4 +729,141 @@ fn each_tool_gets_one_method() {
             .map(|(method, tool)| (method.to_string(), tool.to_string()));
         assert_eq!(calls(target, &named(tools)), expected.collect(), "{target}");
     }
+}
+
+/// A README block in `language`: each line that a comment line follows must raise the
+/// error the comment shows, and every other line must check.
+struct Example {
+    lines: Vec<(String, Option<String>)>,
+}
+
+impl Example {
+    fn read(language: &str, comment: &str) -> Example {
+        let readme = include_str!("../../README.md");
+        let fence = format!("```{language}\n");
+        let (_, block) = readme
+            .split_once(&fence)
+            .expect("the README shows the language");
+        let (block, _) = block.split_once("```").unwrap();
+        let mut lines: Vec<(String, Option<String>)> = Vec::new();
+        for line in block.lines() {
+            match (line.strip_prefix(comment), lines.last_mut()) {
+                (Some(error), Some((_, raised))) => *raised = Some(error.trim().to_string()),
+                _ => lines.push((line.to_string(), None)),
+            }
+        }
+        Example { lines }
+    }
+
+    fn checked(&self, imports: &str, body: impl Fn(&str) -> String) -> [(String, String); 2] {
+        [false, true].map(|erring| {
+            let lines = self
+                .lines
+                .iter()
+                .filter(|(_, raised)| erring || raised.is_none());
+            let (mut head, mut rest) = (String::new(), String::new());
+            for (line, _) in lines {
+                let imported = line.starts_with(imports);
+                let text = if imported { &mut head } else { &mut rest };
+                *text += &format!("{}\n", if imported { line.clone() } else { body(line) });
+            }
+            (head, rest)
+        })
+    }
+
+    fn errors(&self) -> impl Iterator<Item = &str> {
+        self.lines
+            .iter()
+            .filter_map(|(_, raised)| raised.as_deref())
+    }
+
+    /// Writes the example with and without its erring lines, and checks each.
+    fn check(
+        &self,
+        app: &Scratch,
+        file: &str,
+        program: [String; 2],
+        checker: impl Fn() -> (bool, String),
+    ) {
+        let [clean, erring] = program;
+        app.write(file, &clean);
+        let (checked, text) = checker();
+        assert!(
+            checked,
+            "the README's lines that show no error do not check:\n{clean}\n{text}"
+        );
+        app.write(file, &erring);
+        let (checked, text) = checker();
+        assert!(!checked, "the README's erring lines check:\n{erring}");
+        for error in self.errors() {
+            assert!(
+                text.contains(error),
+                "the checker does not say {error:?}:\n{text}"
+            );
+        }
+    }
+}
+
+fn huggingface(app: &Scratch, target: &str) {
+    let request = generate(
+        target,
+        "huggingface",
+        include_str!("../../testdata/huggingface.json"),
+    );
+    for (file, text) in files(&request) {
+        app.write(&format!("clients/huggingface/{file}"), &text);
+    }
+}
+
+#[test]
+#[ignore = "needs tooling/ installed"]
+fn the_readmes_quickstart_checks_and_fails_as_it_shows() {
+    let python = Scratch::new("readme-python");
+    huggingface(&python, "python");
+    python.write("clients/__init__.py", "");
+    let example = Example::read("python", "# ");
+    let program = example.checked("from ", |line| format!("    {line}"));
+    let program = program.map(|(head, body)| {
+        format!("from mcp import Client\n{head}\nasync def readme(client: Client) -> None:\n{body}")
+    });
+    let args = [
+        "-m",
+        "mypy",
+        "--strict",
+        "--no-incremental",
+        "--cache-dir",
+        "/dev/null",
+        ".",
+    ];
+    example.check(&python, "readme.py", program, || {
+        python.output(installed(".venv/bin/python"), &args)
+    });
+
+    let typescript = Scratch::typescript("readme-typescript");
+    huggingface(&typescript, "typescript");
+    typescript.write("tsconfig.json", TSCONFIG);
+    let example = Example::read("ts", "// ");
+    let preamble = "import { Client } from \"@modelcontextprotocol/sdk/client/index.js\";\n";
+    let program = example
+        .checked("import ", str::to_string)
+        .map(|(head, body)| format!("{preamble}{head}declare const mcp: Client;\n{body}"));
+    let tsc = installed("node_modules/typescript/bin/tsc");
+    example.check(&typescript, "readme.ts", program, || {
+        typescript.output("node", &[tsc.to_str().unwrap(), "-p", "."])
+    });
+
+    let go = Scratch::go("readme-go");
+    huggingface(&go, "go");
+    let module =
+        include_str!("../../tooling/go.mod").replacen("module app", "module example.com/app", 1);
+    go.write("go.mod", &module);
+    let example = Example::read("go", "// ");
+    let program = example.checked("import ", |line| format!("\t{line}")).map(|(head, body)| {
+        format!(
+            "package main\n\nimport (\n\t\"context\"\n\n\t\"github.com/modelcontextprotocol/go-sdk/mcp\"\n)\n\n{head}\nfunc readme(ctx context.Context, session *mcp.ClientSession) {{\n{body}}}\n\nfunc main() {{}}\n"
+        )
+    });
+    example.check(&go, "main.go", program, || {
+        go.output("go", &["vet", "./..."])
+    });
 }
