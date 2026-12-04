@@ -243,10 +243,41 @@ def injected(theme):
     save(fig, "fig5-injected-mistakes", theme)
 
 
+TURNS = json.loads((ROOT / "results" / "turns.json").read_text())
+
+
+def cost_parts(theme):
+    """Figure 6: what an episode's cost is spent on, from src/turns.mts."""
+    t = THEMES[theme]
+    setups = ["B", "C", "H", "PC", "PH"]
+    parts = ["One program and the answer", "Recovery turns (after an error)", "Exploration turns (after a read-only success)"]
+    fig, axes = figure(7.6, 3.0, theme, cols=2)
+    rows = list(reversed(setups))
+    for ax, (suite, name) in zip(axes, SUITES):
+        style(ax, theme)
+        for i, s in enumerate(rows):
+            r = next(r for r in TURNS["rows"] if r["suite"] == suite and r["setup"] == s)
+            cost = r["cost"] * 1000
+            values = [cost * (1 - r["share"]["recovery"] - r["share"]["exploration"]), cost * r["share"]["recovery"], cost * r["share"]["exploration"]]
+            left = 0
+            for k, v in enumerate(values):
+                ax.barh(i, v, left=left, height=0.62, color=t["series"][k], edgecolor=t["surface"], linewidth=1.5, zorder=2)
+                left += v
+            ax.text(left + 0.15, i, f"${cost / 1000:.4f}", va="center", fontsize=8, color=t["muted"])
+        ax.set_title(name, color=t["text"], fontsize=10, loc="left")
+        ax.set_xlim(0, 15.5)
+        ax.set_yticks(range(len(rows)), [LABEL[s] for s in rows] if suite == "standard" else [""] * len(rows), color=t["text"], fontsize=9)
+        ax.set_xlabel("Cost per episode, thousandths of a dollar", color=t["muted"], fontsize=9)
+    handles = [plt.Rectangle((0, 0), 1, 1, color=c) for c in t["series"]]
+    legend(fig, theme, handles, parts, y=1.1)
+    save(fig, "fig6-cost-parts", theme)
+
+
 for theme in THEMES:
     invalid_calls(theme)
     cost_vs_invalid(theme)
     per_task(theme)
     forest(theme)
     injected(theme)
+    cost_parts(theme)
 print("wrote", sorted(p.name for p in OUT.iterdir()))

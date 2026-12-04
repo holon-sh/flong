@@ -57,7 +57,7 @@ Only for one candidate. A round is worth running only if the benchmark can detec
 | Noise floor on cost, 22 tasks (minimum detectable effect at 80% power, tasks resampled) | 9–13% for an effect spread over all tasks (H − B, PH − PB); 12–17% for one concentrated in half of them (H − C, PH − PC) | Report, Appendix C |
 | Cost flong could still remove from H | about 9%: the exploration turns that don't write (a third of 28–31%) | Table above |
 | Cost compact Python could remove from PH | 10–16%, if its description shrinks to the TypeScript size | Finding 5 |
-| Success headroom | 0–2 of 198 episodes per setup | Report, §4 |
+| Success headroom | 0–2 of 198 episodes per setup | Report, §3.1 |
 
 Compact Python rendering is detectable on this benchmark. Nothing else is. And because success is at ceiling, the quality guard can't fail here, which means it isn't tested.
 

@@ -1,440 +1,412 @@
-# What typed clients change for code-mode agents
+# Do typed clients help AI agents use MCP tools?
 
-**A controlled benchmark of flong's generated MCP clients in TypeScript and Python**
+**What we measured, what it means for flong, and what changed because of it**
 
-holon-sh/flong · December 2026 · 4,752 model episodes plus 532 injected mistakes · code, data and transcripts in [`bench/codemode`](.)
-
----
-
-## Abstract
-
-Code mode lets a language model call MCP tools by writing a program against a client library, instead of emitting one tool call per turn. Typed clients, such as those flong generates, could make this more reliable in two ways: by describing the API to the model as types, and by type-checking the program before it runs.
-
-We test both on a stateful MCP server with 22 graded tasks, two versions of its API and twelve setups, using Claude Haiku 5.5, Sonnet 5.5 and Opus 5.5 (three runs each, 4,752 episodes).
-
-- **Task success is at ceiling.** Every setup solves 196–198 of 198 episodes, so nothing here separates the setups on success.
-- **A documentation change in the client separates them.** Before it, flong's clients described names and types but not a page-size limit. Models asked for pages larger than the server allows in about half of all episodes: 0.55 invalid calls per episode in TypeScript (95% interval with tasks resampled: 0.36–0.74), and 0.56 in Python.
-- **Rendering the schema's descriptions and limits as doc comments removed those calls.** Invalid calls fell to zero or near it, turns fell by 0.6, and cost per episode fell by 22% in TypeScript (interval 12–32%) and 25% in Python (14–38%).
-- **The documented TypeScript client matches the JSON Schemas as an API description at 38–43% fewer tokens,** and costs 9–10% less per episode.
-- **Type-check gates change nothing measurable.** Adding `tsc` changes no outcome. `mypy --strict` adds 0.6 turns and 15–27% cost.
-- **When a type-level mistake is made, a type check catches it first.** In a separate study of 532 injected mistakes, the checker stops 490 of 500 consequential ones before any call. Without it, 52 of them produce wrong results with no error.
-
-We describe what this benchmark cannot show and what it would take to show it (§7).
+holon-sh/flong · December 2026 · 5,544 agent runs and 532 planted mistakes · code, data and transcripts in [`bench/codemode`](.)
 
 ---
 
-## 1. Introduction
+## In one minute
 
-The Model Context Protocol (MCP) exposes tools to language models as names with JSON Schemas. The conventional loop has the model emit one tool call per turn and read each result before choosing the next.
+We asked whether AI agents that call MCP tools by writing code do better with a typed client, like the ones flong generates, than without one.
 
-*Code mode* replaces that loop with a program: the model writes code against a client library and runs it in a sandbox. Loops, filters and joins happen in code, so intermediate results don't pass through the model.
+1. **On these tasks, types didn't decide whether the agent succeeded.** Claude Haiku, Sonnet and Opus 5.5 finished 196–198 of 198 runs in every setup. The tasks turned out too easy to show a difference in success.
+2. **One fact the old clients left out did change how much work the agents did.** The client's types said `limit?: number` but not that the server rejects anything above 50. In about half of all runs, the agent asked for 100, got an error, and had to try again.
+3. **Copying the schema's descriptions and limits into the client as comments fixed it.** Invalid calls dropped to zero and each run cost 16–26% less, in TypeScript and in Python. This change is now [flong PR #41](https://github.com/holon-sh/flong/pull/41).
+4. **Type-checking the agent's program before running it bought nothing measurable.** It caught almost nothing, because the models rarely made type mistakes once they could see the types. In Python, `mypy --strict` made runs 15–27% more expensive.
+5. **Type checking is still good insurance.** When we planted realistic mistakes in correct programs, the checker caught 490 of the 500 that mattered before anything ran. Without it, 52 of them gave wrong answers with no error at all.
+6. **Writing code against a client ("code mode") cost less than half as much as calling tools one at a time.**
+7. **An agent's cost is mostly its turns.** One extra round trip costs a third to a half of a typical run. After the fix, most of the remaining extra turns are the agent looking at records before changing them. Better types won't remove those.
+8. **A smaller Python client cut Python runs' cost by 8.7%.** This was a follow-up experiment: a stub file with the types and documentation but no code, like TypeScript's `.d.mts`. It is now [flong PR #42](https://github.com/holon-sh/flong/pull/42).
 
-Wang et al. found that code actions beat JSON tool calls by up to 20 percentage points on multi-tool tasks [1]. Cloudflare presents MCP servers to the model as a TypeScript API [2]. Anthropic describes generating a file per tool so the model loads only what it needs [3].
+What this benchmark can't show yet is whether types help agents *succeed* at harder tasks. Section 6 says what it would take to find out.
 
-A typed client makes two further things possible:
+---
 
-1. **Types as documentation.** The model sees argument and result types, rather than JSON Schemas or nothing.
-2. **Types as a gate.** The program is type-checked before it runs, and errors go back to the model instead of reaching the server.
+## 1. Background
 
-flong generates such clients for TypeScript, Python and Go from any MCP server's tool list. This report asks whether either use of types makes agents more reliable or cheaper, and what a client generator should put in its output.
+### MCP, tool calling and code mode
 
-**Contributions.**
+The Model Context Protocol (MCP) is how AI applications connect to tools. A server lists its tools, each with a name, a description and a JSON Schema for its arguments (and sometimes for its result).
 
-- A self-contained benchmark: a stateful MCP server, two API surfaces, 22 tasks with oracle programs in two languages, and a grader validated against those oracles and a do-nothing baseline (§3).
-- A comparison of twelve setups across two languages, with paired, task-clustered statistics (§4–5).
-- An error-injection study that isolates what a type check catches, independent of model behavior (§5.6).
-- A change to flong motivated and measured here: generated clients now carry each tool's description, and each argument's description and constraints, as doc comments (§5.3).
-- A self-audit against the Agentic Benchmark Checklist [4], and a costed plan for what this benchmark cannot show (§7).
+There are two ways an agent can use those tools.
 
-## 2. Related work
+- **Tool calling.** The model asks for one tool call, sees the result, then asks for the next. Every call is a round trip through the model.
+- **Code mode.** The model writes a short program against a client library, and the program makes the calls. Loops, filters and joins happen in code, so intermediate results don't have to pass through the model. Cloudflare and Anthropic have both argued for this [2, 3]. Research on code as an action format found it more reliable than one call at a time [1].
 
-**Code as action.**
-- *CodeAct* [1] introduced executable Python as an agent action space. On its 82-task M3ToolEval, code actions beat JSON and text formats for 12 of 17 models. It reports single runs without variance.
-- Cloudflare's *Code Mode* [2] and Anthropic's *code execution with MCP* [3] argue for code mode on token efficiency and composability. Neither publishes a controlled measurement.
+### What flong adds
 
-**MCP and tool-use benchmarks.**
-- *τ-bench* [5] grades agents on the final database state in simulated customer-service domains. It introduced pass^k, the probability that all k runs of a task succeed, as a consistency measure.
-- *MCPMark* [6] has 127 tasks on five real MCP servers, verified by scripts. The best model reaches 52.6% pass@1 and 33.9% pass^4.
-- *MCP-Universe* [7] evaluates models on eleven real MCP servers.
-
-All three use plain tool calling. None compares code mode with typed clients.
-
-**Evaluation methodology.**
-- Miller [8] recommends clustered standard errors when items are related, paired differences when comparing setups on the same items, and power analysis to size an evaluation.
-- *AI Agents That Matter* [9] argues for cost-controlled evaluation and holdout sets matched to an agent's intended generality.
-- The *Agentic Benchmark Checklist* (ABC) [4] lists task-validity, outcome-validity and reporting criteria. It finds that most agentic benchmarks fail several of them.
-
-We follow all three and report where we fall short (§7).
-
-**Tool documentation.** Anthropic's guidance on writing tools for agents recommends describing parameters precisely and limiting response sizes, because "even small refinements to tool descriptions can yield dramatic improvements" [10]. Our main result is a measured instance of that advice.
-
-## 3. Benchmark design
-
-### 3.1 Environment
-
-The server is a stateful online shop generated from a fixed seed: 64 customers, 320 orders, 27 products, 3 warehouses and 24 support tickets. It exposes 15 MCP tools through the official TypeScript SDK. Their schemas use features found in real servers:
-
-- nested objects and enums;
-- a `oneOf` union (a discount's scope);
-- cursor pagination with a page-size limit (`limit`: integer, minimum 1, maximum 50);
-- string formats and patterns;
-- output schemas for all tools but one, whose result is JSON text.
-
-The server validates arguments strictly (`additionalProperties: false`) and records every call with its outcome. Each episode starts from a fresh copy of the seed state.
-
-### 3.2 Two API surfaces
-
-We publish the same shop twice:
-
-- **Conventional API:** camelCase names and descriptive documentation.
-- **Unfamiliar API:** the same operations with snake_case names, money as `{amount, currency}` objects, `{data, has_more, next_page_token}` pages, stock keyed by warehouse, renamed concepts (tier → `plan`, tags → `labels`, quantity → `qty`), and one-line descriptions.
-
-An adapter maps each unfamiliar call onto the conventional handler, so both surfaces share the data and the grader.
-
-### 3.3 Tasks
-
-There are 22 tasks in four categories:
-
-- **Lookups (3):** one or two calls, e.g. the email of the customer who placed an order.
-- **Aggregations (6):** read-only work over paginated data, e.g. counting orders delivered late in a quarter.
-- **Writes (7):** one write with nested or union arguments, e.g. shipping an order in two packages with weights and dimensions.
-- **Workflows (6):** conditional writes over many records, e.g. refunding every late Q3 order from paying customers.
-
-Appendix D lists every task.
-
-Grading is programmatic:
-
-- **Answer tasks** pass when the final `ANSWER:` line matches the expected value and the shop's state is unchanged.
-- **State tasks** pass when the shop's final state equals the state an oracle program leaves. Generated ids, timestamps and free text are normalized away, and object key order is ignored.
-
-**Validation.** Each task has a correct oracle program in TypeScript and in Python, for each API: 88 oracles.
-
-The self-test runs every oracle through every gate in the study (`tsc --strict`, `mypy --strict`, escape-hatch rejection). It requires each to reach the expected answer or state, and checks that the two APIs' oracles reach identical states.
-
-A do-nothing agent fails all 22 tasks: answer tasks don't get the right value, and state tasks don't reach the target state. The self-test also checks that:
-
-- a program with mistakes is rejected with useful errors;
-- every setup's prompt contains the API description it promises.
-
-### 3.4 Setups
-
-| Setup | Language | API described as | Client | Checked before running |
-|---|---|---|---|---|
-| A | (tool calls) | each tool's JSON input schema | n/a | n/a |
-| B | TypeScript | full JSON Schemas | flong, before | no |
-| C | TypeScript | flong declarations, before | flong, before | no |
-| D | TypeScript | flong declarations, before | flong, before | `tsc --strict` |
-| E | TypeScript | flong declarations, before, plus full JSON Schemas | flong, before | `tsc --strict` |
-| F | TypeScript | flong declarations, before | flong, before | `tsc --strict`, escape hatches rejected |
-| H | TypeScript | flong declarations, documented | flong, documented | no |
-| I | TypeScript | flong declarations, documented | flong, documented | as F |
-| PB | Python | full JSON Schemas | flong, before | no |
-| PC | Python | flong module, before | flong, before | no |
-| PH | Python | flong module, documented | flong, documented | no |
-| PI | Python | flong module, documented | flong, documented | `mypy --strict`; `Any`, `cast`, `# type: ignore` rejected |
-
-**Client versions.**
-
-- *Before* is flong at commit `0f55b8d`.
-- *Documented* is commit `8c317ce`. Each generated method carries the tool's description, plus one line per argument or result field with a description or a constraint its type can't express:
-
-  ```ts
-  /**
-   * List orders, oldest first, filtered by customer, status and placement time.
-   *
-   * Arguments:
-   * - limit: Page size, default 20, at most 50. (maximum 50, minimum 1)
-   * ...
-   */
-  "orders_list": { ... };
-  ```
-
-  The documented clients also check arguments against the tool's schema before calling, and raise `TypeError` on a mismatch. They use the TypeScript SDK's validator and Python's `jsonschema`.
-
-**What each setup is designed to isolate.**
-
-- B vs C: JSON Schemas vs types as the API description.
-- C vs D: the type check.
-- D vs F: escape hatches.
-- C vs H, F vs I, PC vs PH: the documentation change.
-- E: types with full schemas, as an upper reference.
-
-**Code-mode details.** Code-mode setups give the model one `execute` tool.
-
-- TypeScript programs run in the harness's process with the client in scope.
-- Python programs run as subprocesses against the shop over Streamable HTTP, through the generated Python client.
-
-The Python module shown to the model omits its embedded `TOOLS` constant, which holds the raw JSON Schemas, so the module doesn't describe the API twice.
-
-### 3.5 Models and harness
-
-- **Models:** Claude Haiku 5.5, Sonnet 5.5 and Opus 5.5, through the Messages API.
-- **Settings:** adaptive thinking, `effort: medium`, default temperature, at most 24 turns, prompt caching on.
-- **Runs:** three per (model, setup, task, API), giving 198 episodes per setup per API.
-- **Cost:** computed from token counts at published prices (§10).
-
-### 3.6 Measures and statistics
-
-**Measures.**
-
-- *Pass rate*, and *pass^3* [5]: the share of (model, task) pairs whose three runs all pass.
-- *Invalid calls per episode*: calls whose arguments the tool's schema rules out, whether the server rejected them or the client refused them.
-- *Turns*, *tokens* by kind, *cost* and *wall time* per episode.
-
-**Comparisons.** Setups are compared on the same (model, task, run).
-
-- **Pass/fail:** an exact McNemar test.
-- **Counts and costs:** 95% intervals from a bootstrap that resamples whole tasks (2,000 draws), plus Miller's clustered standard error [8, eq. 8].
-
-We report the clustered intervals because episodes of one task are not independent. For the main effect, the clustered standard error is 2.9× the naive one (Appendix C). That's similar to the ratios Miller reports for clustered benchmarks such as DROP (3.05×) [8].
-
-## 4. Results: success
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="report/figures/fig1-invalid-calls-dark.svg"><img src="report/figures/fig1-invalid-calls.svg" alt="Bar chart of invalid calls per episode for each of twelve setups on two APIs: about 0.55 for setups C, D, F and PC, and zero or near zero for all others." width="720"></picture>
-
-*Figure 1. Invalid calls per episode, by setup and API. Intervals resample tasks.*
-
-**Every setup solves nearly every task.**
-
-- Pass rates are 196–198 of 198 per setup, and pass^3 is 98.5–100% (Appendix A).
-- None of 34 paired McNemar tests is significant (smallest p = 0.50).
-- All six failures in 4,752 episodes are the same model on the same task: Sonnet on `wf-refund-late-q3`, in setups A, B, F and PC. Each time it refunded the late orders plus one that was delivered before its deadline (`ord_50169` in five episodes, `ord_50102` in one). That's a misreading of the task, unrelated to the setup.
-
-These tasks are within reach of all three models however the API is presented. Task success therefore cannot show an effect of types here. The rest of this section uses process measures, which do vary.
-
-## 5. Results: process and cost
-
-### 5.1 Invalid calls come from one undocumented limit
-
-With flong's clients before the change (C, D, F, PC), models made 0.53–0.58 invalid calls per episode on both APIs (Figure 1). Every one in C, D and F, and all but 5 in PC, was the same mistake: a page size above the schema's maximum of 50.
-
-The pattern is the same everywhere:
-
-- Invalid calls happen in the 13 (conventional) or 15 (unfamiliar) tasks that read more than one page (Figure 3).
-- Each affected episode has exactly one: 109 of 198 C episodes have one, the rest none, and no episode has two (Appendix A).
-- The model asks for `limit: 100`, the server rejects the call, and the model retries with 50:
+flong generates that client library from a server's tool list, in TypeScript, Python and Go. A wrong tool name or argument becomes a type error. For an `orders_list` tool, the TypeScript declaration looks like this:
 
 ```ts
-// Sonnet 5.5, setup C, agg-vip-open-tickets
-const r = await shop.customers_search({ tag: "vip", limit: 100, cursor: c });
-// → customers_search: Invalid arguments: arguments/limit must be <= 50
-const r = await shop.customers_search({ tag: "vip", limit: 50, cursor: c });   // next program
+export interface Inputs {
+  "orders_list": { "cursor"?: string; "limit"?: number; "status"?: ("pending" | "paid" | "shipped"); };
+}
 ```
 
-The old declarations gave `limit?: number`, and TypeScript and Python types can't express "at most 50". The JSON Schemas (B, PB, E) state the limit, and with them models made no such call.
+Types could help an agent in two ways:
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="report/figures/fig3-per-task-dark.svg"><img src="report/figures/fig3-per-task.svg" alt="Heatmap of invalid calls per episode by task and setup, showing about one invalid call per episode in the paginated tasks for setups C, D and PC, and none for the JSON Schema and documented setups." width="760"></picture>
+- **As documentation.** The model reads the types instead of raw JSON Schemas.
+- **As a gate.** The program is type-checked before it runs, and any errors go back to the model instead of reaching the server.
 
-*Figure 3. Invalid calls per episode, by task, for selected setups. Each cell is 9 episodes.*
+### Words used in this report
 
-**The result replicates.** The first conventional-API run of C and D, made before an unrelated harness bug (§8), covered 16 of the tasks. On those tasks it measured 0.69 invalid calls per episode, all page sizes. The rerun measured exactly the same on the same 16 tasks.
-
-### 5.2 Names and shapes were never the problem
-
-The old declarations carried every argument name, type and enum value. With them, models made no naming or shape mistakes at all on either API, including the unfamiliar one with its snake_case names, money objects and renamed concepts.
-
-The only exception is 5 unknown-argument calls in PC (Python, conventional API), out of 198 episodes. Types worked as documentation, except for the one fact types can't hold.
-
-### 5.3 Documenting constraints removes the invalid calls
-
-The documented clients (H, I, PH, PI) render each property's description and constraints as doc comments. With them, invalid calls fell to zero or near it in both languages (Figure 1, Figure 4).
-
-| Paired change (b − a) | API | Invalid calls / ep | Turns | Cost / ep |
-|---|---|---|---|---|
-| H − C (TypeScript) | conventional | −0.55 [−0.74, −0.34] | −0.61 [−0.82, −0.38] | −22% [−32%, −12%] |
-| | unfamiliar | −0.54 [−0.73, −0.33] | −0.53 [−0.74, −0.28] | −16% [−27%, −5%] |
-| I − F (TypeScript, gated) | conventional | −0.55 | −0.65 [−0.86, −0.40] | −21% [−32%, −10%] |
-| | unfamiliar | −0.53 | −0.61 [−0.83, −0.38] | −26% [−37%, −14%] |
-| PH − PC (Python) | conventional | −0.56 [−0.77, −0.34] | −0.63 [−0.83, −0.41] | −25% [−38%, −14%] |
-| | unfamiliar | −0.58 [−0.77, −0.39] | −0.62 [−0.81, −0.42] | −21% [−30%, −13%] |
-
-*Table 1. The documentation change. 95% intervals resample tasks (198 pairs per row). Full intervals, standard errors and McNemar tests are in Appendix C.*
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="report/figures/fig4-paired-effects-dark.svg"><img src="report/figures/fig4-paired-effects.svg" alt="Forest plot of paired changes in invalid calls and in cost for eight comparisons on two APIs, with task-clustered intervals; the documentation comparisons cut invalid calls by about 0.55 and cost by 16 to 26 percent, the gates change neither invalid calls nor, except mypy, cost." width="780"></picture>
-
-*Figure 4. Paired effects with task-clustered 95% intervals.*
-
-The saving comes almost entirely from turns. Without the documented limit, a paginated task needs an extra round trip to learn it from the error.
-
-The client-side argument check played no part. It refused one call in 1,584 episodes with the documented client: a `null` page token on the unfamiliar API, which the server would also have rejected. The documentation had already prevented the calls it would have caught.
-
-### 5.4 Cost and efficiency
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="report/figures/fig2-cost-vs-invalid-dark.svg"><img src="report/figures/fig2-cost-vs-invalid.svg" alt="Scatter plot of cost per episode against invalid calls per episode for twelve setups on two APIs; setup H has the lowest cost with no invalid calls, setup A the highest cost." width="780"></picture>
-
-*Figure 2. Cost against invalid calls per episode, for each setup.*
-
-**Tool calls vs code mode.** Plain tool calling (A) costs $0.0227 and $0.0235 per episode. That's 2.2–2.8× as much as the ungated code-mode setups with a full API description (B, H, PB and PH), which cost $0.0082–0.0109. It also needs about one more turn (3.5 against 2.4–2.6). This matches the token-efficiency argument for code mode [2, 3], on tasks where all setups succeed.
-
-**TypeScript: flong vs JSON Schemas.** The documented client (H) makes the same number of invalid calls and turns as the JSON Schemas (B). It uses 38% fewer tokens on the conventional API and 43% fewer on the unfamiliar one (15.8k and 15.0k against 25.4k and 26.5k), and costs 10% less [4%, 17%] and 9% less [1%, 18%].
-
-**Python: flong vs JSON Schemas.** The generated Python module is larger than the JSON Schemas it replaces: 29.8k and 30.5k tokens per episode against 24.3k and 25.8k. So the documented Python client (PH) costs 4% more [−2%, 11%] and 12% more [4%, 20%] than PB, with the same invalid calls and turns. The module's `_builtins.`-qualified names and long generated type names account for the difference.
-
-Table A gives tokens by kind (uncached input, cache reads, cache writes, output) for every setup, so costs can be recomputed at other prices [9].
-
-### 5.5 Type-check gates
-
-**Adding `tsc` to flong's declarations (D vs C) changed no outcome.**
-- Invalid calls: −0.005 [−0.015, 0.000].
-- Turns: unchanged.
-- Cost: 3% and 8% higher, intervals [0%, 6%] and [2%, 17%].
-
-**Adding `tsc` with escapes rejected to the documented client (I vs H) also changed nothing measurable.** Invalid calls and turns stayed the same, and cost was +6% [2%, 10%] and +1% [−7%, 9%].
-
-The models made almost no type errors once they could see the types. The one systematic mistake (§5.1) is invisible to a type checker.
-
-**Models still reach for escape hatches.** Under D, models wrote `any` or `as unknown as` in 35% and 34% of episodes (17–45% by model and API; Appendix B), even with full declarations in view. Rejecting escapes (F, I) made them write typed code instead, and changed neither invalid calls nor success.
-
-**`mypy --strict` costs turns without catching mistakes.** PI added 0.64 [0.47, 0.82] and 0.54 [0.43, 0.67] turns per episode, and 27% [16%, 39%] and 15% [7%, 24%] cost over PH, which already had zero invalid calls. Most of the 370 errors mypy returned were strictness friction (Appendix G):
-
-| Error | Count |
-|---|---:|
-| `no-untyped-def` (helper functions without annotations) | 172 |
-| `arg-type` | 116 |
-| `var-annotated` | 28 |
-| `union-attr` | 24 |
-| Other | 30 |
-
-### 5.6 What a type check catches when a mistake is made
-
-Models rarely made type-level mistakes in these runs, so the model runs can't show what a checker does about them. To isolate that, we took each task's correct TypeScript program and injected one realistic mistake at a time, at every site where it applied. Each mutant ran unchecked (as in C) and checked (as in D). No model is involved.
-
-| | Conventional | Unfamiliar |
-|---|---:|---:|
-| Mutants (type-level + controls) | 235 + 14 | 268 + 15 |
-| Type-level mutants that changed the outcome | 233 | 267 |
-| Unchecked: rejected by the server | 125 | 142 |
-| Unchecked: program crashed | 89 | 92 |
-| Unchecked: silently wrong | 11 | 18 |
-| Unchecked: latent (wrong once results pass one page) | 8 | 15 |
-| Unchecked: left partial writes | 6 | 7 |
-| Checked: caught before running | 233 | 257 |
-| Checked: left partial writes | 0 | 0 |
-| False alarms (correct programs refused) | 1 | 0 |
-| Controls (wrong dates, signs) caught | 0 of 14 | 0 of 15 |
-
-*Table 2. The error-injection study (Appendix H has each family).*
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="report/figures/fig5-injected-mistakes-dark.svg"><img src="report/figures/fig5-injected-mistakes.svg" alt="Stacked bars for each kind of injected mistake, unchecked and checked; checked bars are almost entirely caught by tsc, unchecked bars split between server rejections, crashes and silent or latent errors; the two control families are silently wrong either way." width="760"></picture>
-
-*Figure 5. Where injected mistakes surface, both APIs.*
-
-**The checker's value is in the silent cases.** A misread result field (`o.total` for `o.totalCents`) gives `undefined`, which becomes `NaN` in a sum or an empty result in a filter. A misread cursor field stops pagination after the first page. Neither raises an error.
-
-**It missed 10 mistakes, all on the unfamiliar API.**
-- Nine are wrong-case keys inside conditional spreads such as `...(token ? { pageToken: token } : {})`, where TypeScript doesn't check for unknown properties. This is a common idiom in pagination loops.
-- One is a money object returned where its amount was meant. A return value is typed `unknown`, so nothing compares it with the task.
-
-**It can't see mistakes of meaning.** None of the 29 controls (a wrong date range, a wrong sign) was caught, as expected.
-
-## 6. Discussion
-
-**Documentation, not checking, is what mattered here.** Given flong's declarations, models used names, types and enums correctly on both APIs and in both languages. The one systematic mistake came from a fact no type expresses: a numeric maximum. Saying it in a doc comment fixed it completely and saved a round trip per paginated task.
-
-This is a narrow result. It rests on a single constraint (`maximum: 50`) that matters in 13–15 of 22 tasks. But the mechanism is general: whatever a schema says beyond its types (limits, formats, units, defaults, which arguments go together) is invisible to a model that sees only the types. Most real servers' schemas carry such facts in their descriptions.
-
-**Type checking is insurance against a risk these models rarely took.** The injected-mistake study shows the checker catches nearly every type-level mistake before it reaches a server, and prevents partial writes. It also catches the silent result-misreads that nothing else catches.
-
-But with good declarations, frontier models made almost none of those mistakes. Their reliability came from reading the types, not from being corrected by them. A checker's value should grow with weaker models, larger and less familiar APIs, and longer programs. This benchmark has none of those, so it can't measure that value.
-
-**Code mode is cheaper here, and typed descriptions are cheaper still in TypeScript.** Code mode with a full API description halved cost against tool calling. TypeScript declarations are a more compact API description than JSON Schemas, so the documented TypeScript client was the cheapest setup we measured. Python's generated module isn't compact, which is a fixable presentation issue.
-
-## 7. Is this benchmark sufficient?
-
-Not for every question it raises. We audited it against the Agentic Benchmark Checklist [4] and the power analysis in [8].
-
-### 7.1 What it does well
-
-| ABC item | Status here |
+| Term | Meaning |
 |---|---|
-| T.4 State reset between tasks | Fresh seed state per episode |
-| T.5 Agents isolated from ground truth | **Not enforced:** programs run with the harness's privileges. None of 7,743 programs tried to read files, the environment or the network (scanned) |
-| T.6 Frozen environment | Synthetic, seeded, versioned |
-| T.7–T.9 Verified ground truth; oracle solver | 88 oracles across two languages and two APIs, each passing every gate; cross-API state equivalence checked |
-| T.10 Pilot inspection | Two harness bugs found this way (§8) |
-| O.g State checks cover relevant and irrelevant state | The whole normalized state is compared, so unrequested changes fail |
-| O.h Answer parsing stated | Final `ANSWER:` line, numeric or case-insensitive match |
-| R.1–R.2 Open data and harness | All code, records and transcripts published |
-| R.10 Statistical significance | Paired tests, task-clustered intervals |
-| R.12–R.13 Baselines | Do-nothing agent (0/22); plain tool calling (A) |
+| **Run** (or episode) | One model attempting one task once, from a fresh copy of the data |
+| **Turn** | One model response. In code mode, a turn usually sends one program |
+| **Invalid call** | A tool call whose arguments the tool's schema rules out, such as `limit: 100` when the maximum is 50 |
+| **Cost** | What the run's tokens cost at published prices |
+| **Setup** | One combination of language, how the API is shown to the model, and whether programs are checked first |
 
-### 7.2 What it cannot show, and why
+---
 
-1. **Ceiling.** Success rates of 99–100% leave no room to measure whether types help an agent succeed. That's the question users care about most. MCPMark's best model solves 52.6% of its tasks [6]; ours are too easy for these models.
-2. **One constraint carries the effect.** The documentation result rests on a single undocumented limit in 13–15 tasks. How much documentation matters elsewhere depends on how many such facts real schemas carry and how often agents trip on them. This benchmark doesn't measure that.
-3. **No holdout.** The documentation change was designed after this benchmark exposed the page-size problem, then evaluated on the same benchmark. AI Agents That Matter [9] would call this in-distribution evaluation. The effect needs confirming on servers and tasks that played no part in designing the change.
-4. **Statistical power.** With 22 tasks, the minimum detectable effect at 80% power is about 0.29 invalid calls per episode, and about 15% of cost (2.80 × clustered SE; Appendix C). Smaller effects, such as the gates' 3–8% cost changes, are at the edge of detection.
+## 2. How we tested
 
-   For success rates, Miller's eq. 9 [8] gives the task count needed. Suppose a baseline success near 70% and a per-task correlation of 0.5 between setups. Detecting a 10-point difference then needs about 165 tasks, and a 5-point difference about 660.
-5. **One server, one domain, tasks by the author.** The unfamiliar API stresses naming, not realism. Real servers have inaccurate schemas, which make a strict checker refuse correct programs, and lenient validation, which makes a client-side check matter. Neither is tested.
-6. **One model family, one effort setting, one harness.** Results may differ for other providers' models, at other reasoning efforts (MCPMark found large effort effects [6]), and in production agent harnesses.
-7. **Prompt sensitivity is untested.** Each setup has one prompt template.
+### The test server
 
-### 7.3 What we would need, in priority order
+We built a small online-shop MCP server with 15 tools, covering customers, orders, products, stock, refunds, shipments, tickets and discounts. Its schemas use features real servers use:
 
-| | Experiment | Answers | Size and rough cost |
+- nested objects;
+- enums;
+- a "one of these shapes" argument;
+- string patterns and formats;
+- **pagination with a page-size limit of 50**;
+- result schemas.
+
+The server checks every argument strictly and logs every call.
+
+We published it twice:
+
+- **A conventional API**, with clear names and descriptions.
+- **An unfamiliar API**, which does the same things under unusual names and shapes: snake_case, money as `{amount, currency}` objects, renamed concepts, and one-line descriptions.
+
+The second version tests whether types help when the model can't lean on what it has seen before.
+
+### The tasks
+
+There are 22 tasks in four groups:
+
+- **Lookups:** one or two calls, such as "what's the email of the customer who placed this order?"
+- **Aggregations:** reading many pages, such as "how many orders were delivered late in Q2?"
+- **Single writes** with nested arguments, such as "ship this order in two packages with these weights."
+- **Workflows:** conditional writes over many records, such as "refund every late Q3 order from paying customers."
+
+Grading is automatic. An answer task passes if the final answer matches. A write task passes if the shop's data ends up exactly as a reference solution leaves it, and nothing else changed.
+
+We wrote a correct reference solution for every task, in both languages and for both APIs: 88 in all. We checked that each one passes every grader and every gate. Appendix D lists every task.
+
+### The setups
+
+| | Setup | What the model sees | Program checked first? |
 |---|---|---|---|
-| 1 | **Held-out, realistic tasks.** Port MCPMark's PostgreSQL and Filesystem tasks (51 tasks, programmatic verifiers) [6]. Run B, C, H and PB, PC, PH | Does the documentation effect hold on servers and tasks it wasn't designed on? Do types affect success where success is hard? | 51 tasks × 6 setups × 3 models × 3 runs ≈ 2,750 episodes; MCPMark averages 16 turns, so roughly $300–800 |
-| 2 | **Schema census.** Sample 50–100 public MCP servers' tool lists. Measure how often properties carry descriptions and constraints that types can't express | How much documentation the effect has to work with in the wild | No model cost; about a day |
-| 3 | **Constraint suite.** 40–60 tasks on the shop that each hinge on a different kind of constraint: ranges, formats, patterns, mutually exclusive arguments, units, defaults, deprecations | Whether documentation helps beyond one limit | ≈ $40 at current per-episode costs |
-| 4 | **Lenient and inaccurate servers.** Variants of the shop that clamp or ignore bad arguments, or whose schemas disagree with their behavior | The value of the client-side argument check, and the checker's false-alarm rate | ≈ $30 |
-| 5 | **Harder regime.** Larger API surfaces (50–100 tools), longer workflows, smaller models or lower effort. Size it to 150+ tasks | Whether type checking helps success when models make type-level mistakes | ≈ $150–300 |
-| 6 | **Breadth.** Other providers' models, an effort sweep, and production harnesses (Claude Code, the Agent SDK) | Generality across models and harnesses | Depends on scope |
-| 7 | **Hygiene.** Run programs in a real sandbox (ABC T.5); have a person review a stratified sample of transcripts and grades; add prompt-template variants | Isolation, grader validity, prompt sensitivity | Mostly engineering time |
+| **Baselines** | A | Each tool as a native tool call (no code) | – |
+| | B (TypeScript), PB (Python) | The raw JSON Schemas | No |
+| **flong, before this work** | C (TypeScript), PC (Python) | flong's types, with no descriptions or limits | No |
+| | D | As C | `tsc --strict` |
+| | E | As D, plus the raw JSON Schemas | `tsc --strict` |
+| | F | As D | `tsc --strict`, and no `any` or other escape hatches |
+| **flong with documentation** (PR #41) | H (TypeScript), PH (Python) | flong's types with descriptions and limits as comments | No |
+| | I | As H | As F |
+| | PI | As PH | `mypy --strict`, and no `Any`, `cast` or `# type: ignore` |
 
-## 8. Threats to validity and corrections
+Most comparisons are pairs of setups that differ in one thing:
 
-**Internal validity.** Two harness bugs were found during this work.
+- C → H and PC → PH: does documentation help?
+- C → D: does a type check help?
+- B → H: types against JSON Schemas as the description.
 
-1. **Grading by key order.** The first grader compared objects by key order, so it failed correct answers whose keys came in a different order. All 216 affected episodes were rerun under a fixed grader, not just the failed ones. Each record now stores its final state changes, so a future grader fix can re-grade without rerunning.
-2. **Missing declarations.** Extending the harness to a second API made the prompts for setups C–G show `[object Object]` in place of flong's declarations. An earlier version of this report drew conclusions from those runs, and they are withdrawn. Their records are kept separately (Appendix I).
+### Models and runs
 
-   The setups were rerun. The one unaffected run agrees exactly with the rerun on the tasks both covered (§5.1). The self-test now checks every prompt.
+- **Models:** Claude Haiku 5.5, Sonnet 5.5 and Opus 5.5, at medium effort, with prompt caching.
+- **Runs:** every model ran every task three times in every setup, on both APIs. That's 198 runs per setup per API, and 4,752 in all, for $54.90.
+- **Round 1:** the follow-up experiment in §3.8 added 792 runs for $7.53.
 
-**Construct validity.** "Invalid calls" counts calls whose arguments the schema rules out. That's a proxy for wasted work, not for harm. On this strict server they cost a turn, not data.
+### How to read the numbers
 
-**External validity.** See §7.2.
+We compare setups on the same model, task and attempt, so differences come from the setup rather than from luck in which tasks were drawn.
 
-**Reproducibility.** Model outputs vary between runs. We report three runs per cell and task-clustered intervals. Exact model behavior may drift as models are updated.
+A range in brackets, such as −22% [−32%, −12%], is a 95% range. The true effect is very likely inside it. If the range doesn't include zero, the difference is real.
 
-## 9. Recommendations for flong
+We compute these ranges by resampling whole tasks. Runs of the same task tend to go the same way, and treating them as independent would make the ranges look about three times narrower than they should be [8].
 
-1. **Keep the doc comments.** They account for the whole measured improvement: 0.55 fewer invalid calls, 0.6 fewer turns and 16–26% lower cost per episode, in both languages. This holds pending the held-out test in §7.3.
-2. **Reconsider the client-side argument check.** It refused one call in 1,584 episodes, and it duplicates a strict server's validation. It adds a dependency on the SDK's validator in TypeScript and an untyped `jsonschema` import in Python. Keep it if lenient servers (§7.3, item 4) show a need; otherwise remove it.
-3. **Make the Python module more compact for prompts.** It costs 18–22% more tokens than the JSON Schemas it replaces.
-4. **Position type checking as insurance, not a success booster.** It reliably catches type-level mistakes before they reach a server, including silent misreads (§5.6), but frontier models rarely make them when the API is well described. If a code-mode gate is offered, reject `any`, `as unknown as`, `as never` and `@ts-` directives, since models reach for them in a third of episodes.
+With 22 tasks, the smallest change in cost this benchmark can reliably detect is about 9–17%, depending on how evenly a change affects the tasks.
 
-## 10. Reproducing
+---
+
+## 3. What we found
+
+### 3.1 Every setup finishes almost every task
+
+Every setup passed 196–198 of its 198 runs.
+
+All six failures in 4,752 runs were the same slip: Sonnet, on the "refund every late Q3 order" task, also refunded one order that arrived on time. It happened in four different setups, so it isn't caused by any of them.
+
+These tasks are within reach of all three models, however the API is described. So success can't tell the setups apart here. Everything below compares how much work and money each setup took to get there.
+
+### 3.2 One missing fact caused all the wasted calls
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="report/figures/fig1-invalid-calls-dark.svg"><img src="report/figures/fig1-invalid-calls.svg" alt="Bar chart of invalid calls per run for each of twelve setups on two APIs: about 0.55 for setups C, D, F and PC, and zero or near zero for all others." width="720"></picture>
+
+*Figure 1. Invalid calls per run, by setup. Lines show the 95% range.*
+
+With flong's clients from before this work (C, D, F, PC), agents made about 0.55 invalid calls per run, on both APIs and in both languages.
+
+They were nearly all the same mistake: asking for a page bigger than the maximum of 50. It happened once in roughly every other run, only on the 13–15 tasks that read more than one page, and the pattern was always the same:
+
+```ts
+// Sonnet 5.5, setup C, "count open tickets from VIP customers"
+const r = await shop.customers_search({ tag: "vip", limit: 100, cursor: c });
+// → error: arguments/limit must be <= 50
+const r = await shop.customers_search({ tag: "vip", limit: 50, cursor: c });   // the next program
+```
+
+The type said `limit?: number`, and no TypeScript or Python type can say "at most 50". Setups that showed the raw JSON Schemas (B, PB, E), which do state the limit, made no such calls.
+
+Everything else the types carried, the models got right: argument names, types and enum values, on both APIs. Even with the unfamiliar names and money objects, they made no naming or shape mistakes, apart from 5 unknown-argument calls in one Python setup (PC). **Types worked as documentation. The one fact they couldn't hold was the one that cost turns.**
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="report/figures/fig3-per-task-dark.svg"><img src="report/figures/fig3-per-task.svg" alt="Heatmap of invalid calls per run by task and setup, showing about one invalid call per run in the paginated tasks for setups C, D and PC, and none for the JSON Schema and documented setups." width="760"></picture>
+
+*Figure 3. Invalid calls per run, by task. They appear only in the tasks that read several pages.*
+
+### 3.3 Putting the documentation into the client fixed it
+
+The documented clients (H, I, PH, PI) add each tool's description, plus a line for every argument with a description or a limit the type can't show:
+
+```ts
+/**
+ * List orders, oldest first, filtered by customer, status and placement time.
+ *
+ * Arguments:
+ * - limit: Page size, default 20, at most 50. (maximum 50, minimum 1)
+ */
+"orders_list": { ... };
+```
+
+With them, invalid calls went to zero, each paginated task saved a round trip, and runs got cheaper:
+
+| Change | API | Invalid calls per run | Turns per run | Cost per run |
+|---|---|---|---|---|
+| TypeScript (C → H) | conventional | 0.55 → 0.00 | 3.03 → 2.42 | −22% [−32%, −12%] |
+| | unfamiliar | 0.55 → 0.01 | 3.10 → 2.58 | −16% [−27%, −5%] |
+| TypeScript, checked (F → I) | conventional | 0.55 → 0.00 | 3.11 → 2.46 | −21% [−32%, −10%] |
+| | unfamiliar | 0.53 → 0.00 | 3.27 → 2.66 | −26% [−37%, −14%] |
+| Python (PC → PH) | conventional | 0.56 → 0.00 | 2.98 → 2.35 | −25% [−38%, −14%] |
+| | unfamiliar | 0.58 → 0.00 | 3.17 → 2.55 | −21% [−30%, −13%] |
+
+*Table 1. The documentation change. Each row compares 198 matched runs.*
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="report/figures/fig4-paired-effects-dark.svg"><img src="report/figures/fig4-paired-effects.svg" alt="Forest plot of paired changes in invalid calls and in cost for eight comparisons on two APIs, with 95% ranges; the documentation comparisons cut invalid calls by about 0.55 and cost by 16 to 26 percent, the type-check gates change neither invalid calls nor, except mypy, cost." width="780"></picture>
+
+*Figure 4. How much each change moved invalid calls (left) and cost (right).*
+
+**The saving comes from turns, not from shorter text.** Every turn sends the whole conversation back to the model, so one avoided round trip saves far more than trimming the description.
+
+### 3.4 Code mode is cheaper, and flong's TypeScript types are the cheapest description
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="report/figures/fig2-cost-vs-invalid-dark.svg"><img src="report/figures/fig2-cost-vs-invalid.svg" alt="Scatter plot of cost per run against invalid calls per run for twelve setups on two APIs; setup H has the lowest cost with no invalid calls, setup A the highest cost." width="780"></picture>
+
+*Figure 2. Cost per run against invalid calls per run, for each setup.*
+
+**Tool calling against code mode.** Calling tools one at a time (A) cost $0.023 per run, 2.2–2.8 times as much as code mode with a full API description (B, H, PB, PH). It also took about one more turn.
+
+**TypeScript.** flong's documented TypeScript client (H) described the API as well as the raw JSON Schemas (B): it got the same number of invalid calls and turns. It did so in 38–43% fewer tokens, which made runs 9–10% cheaper. It was the cheapest setup we measured.
+
+**Python.** The generated module was larger than the JSON Schemas it replaced, so PH cost 4–12% more than PB. §3.8 fixes that.
+
+### 3.5 Type-checking the program first: little gain, some cost
+
+- **`tsc --strict` before running (C → D)** changed no outcome. Invalid calls and turns stayed the same, and cost went up 3–8%. Once models could see the types, they made almost no type errors to catch, and the one systematic mistake (§3.2) is invisible to a type checker.
+- **Models reach for escape hatches.** Even with full types in view, agents wrote `any` or `as unknown as` in about a third of runs under the TypeScript check. Banning them (F, I) made the agents write typed code instead, with no effect on success or invalid calls.
+- **`mypy --strict` in Python (PH → PI)** added 0.5–0.6 turns per run and 15–27% to cost, for no gain: PH already had zero invalid calls. Most of the 370 errors mypy sent back were strictness rules rather than real bugs. The most common, 172 of them, was a helper function written without type annotations (Appendix G).
+
+### 3.6 What a type checker catches when mistakes do happen
+
+The models rarely made type mistakes, so the runs can't show what a checker does about them. To find out, we took each task's correct program and planted one realistic mistake at a time, such as:
+
+- a misspelled field;
+- reading `o.total` when the field is `o.totalCents`;
+- reading the wrong cursor field.
+
+We ran each altered program both without a check (as in C) and with one (as in D). No model is involved in this part.
+
+| Of the 500 planted mistakes that changed the result | Without a check | With a check |
+|---|---:|---:|
+| Rejected by the server | 267 | – |
+| Program crashed | 181 | – |
+| **Wrong answer, no error** | 29 | – |
+| **Wrong only once results run past the first page** | 23 | – |
+| Left some writes done before failing | 13 | 0 |
+| Caught before anything ran | – | 490 |
+| Missed | – | 10 |
+
+*Table 2. Planted mistakes, both APIs. Appendix H has every kind of mistake.*
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="report/figures/fig5-injected-mistakes-dark.svg"><img src="report/figures/fig5-injected-mistakes.svg" alt="Stacked bars for each kind of planted mistake, without and with a check; with a check almost all are caught before running, without one they split between server rejections, crashes and silent or latent errors; the two control families are silently wrong either way." width="760"></picture>
+
+*Figure 5. Where planted mistakes surface.*
+
+**The checker's real value is in the silent cases.** Reading a field that doesn't exist gives `undefined`. That turns into `NaN` in a sum, or an empty list in a filter, and nothing raises an error.
+
+**What it missed.** All 10 misses were on the unfamiliar API.
+- Nine were misspelled keys inside `...(token ? { pageToken: token } : {})`, a common pagination idiom where TypeScript doesn't check for unknown keys.
+- The tenth was returning a money object where its amount was meant.
+
+**One false alarm.** It refused one correct program.
+
+**What it can't catch.** As expected, it caught none of 29 control mistakes that are about meaning rather than types, such as a wrong date range or a flipped sign.
+
+So type checking is insurance against a risk these models rarely took. Its value should grow with weaker models, bigger and less familiar APIs, and longer programs, none of which this benchmark has.
+
+### 3.7 Where an agent's money goes
+
+To see what flong could still improve, we labelled every turn of every code-mode run:
+
+- **The necessary turns:** the first program and the final answer. A perfect run needs only these two.
+- **Recovery turns:** a turn after a program failed.
+- **Exploration turns:** a turn after a program that succeeded and wrote nothing.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="report/figures/fig6-cost-parts-dark.svg"><img src="report/figures/fig6-cost-parts.svg" alt="Stacked bars of cost per run for setups B, C, H, PC and PH on two APIs, split into the necessary turns, recovery turns and exploration turns; recovery is about a quarter of the cost for C and PC and absent for the documented setups; exploration is 14 to 31 percent everywhere." width="780"></picture>
+
+*Figure 6. What each run's cost is spent on (computed by `src/turns.mts`).*
+
+- **Turns are what cost money.** One extra turn costs $0.00027 with Haiku, $0.0035 with Sonnet and $0.010 with Opus: 32–58% of a typical run for that model. About half of each run's cost is the model's own output, roughly half of which is its thinking. Reading the API description is 12–32%.
+- **Recovery was what the documentation fixed.** Recovery turns were 21–24% of cost with the old clients and are now under 1%.
+- **What's left is exploration, and better types won't remove it.** It's 14–31% of cost. In 63–82% of these turns, the model looked at the records it was about to change, then changed them in a second program. This happened at the same rate whether the model saw JSON Schemas, the old types or the documented ones. It's caution, not confusion about the API.
+- **Results are small in code mode.** Programs send back 0.5–1k characters per run, against about 7k for tool calling. Shaping results has nothing to win here.
+
+So, on this benchmark, flong has removed the turns it could remove. The one cost left that the client controls is the size of the API description, and that matters mainly for Python.
+
+### 3.8 Follow-up: a smaller Python client cut cost by 8.7%
+
+The Python module shown to the model was 2.4 times the size of the TypeScript declarations. It included the client's code and long spellings like `_typing.Union[_typing.Literal["a"], _typing.Literal["b"]]`.
+
+flong now also writes an `__init__.pyi` stub: the types, signatures and documentation without the code, spelled compactly. That made the Python prompt 30% shorter. We tested it as round 1 of a careful improvement loop ([HILLCLIMB.md](HILLCLIMB.md)). We wrote down the prediction and four pass/fail checks before running, then ran 396 matched pairs of runs. One arm showed the module (PH), the other the stub (PS).
+
+| Check, fixed before the run | Predicted | Measured | |
+|---|---|---|---|
+| The description the model reads each turn shrinks | −20% to −32% | −29% | pass |
+| Cost per turn falls | −6% to −10% | −9.1% [−12.7%, −5.4%] | pass |
+| Turns don't go up | no change | +0.01 per run | pass |
+| Success and invalid calls hold | no change | 395 = 395 passed, no invalid calls | pass |
+
+**Cost per run fell 8.7% [−12.4%, −4.8%].** One thing we didn't predict: runs took 3.9% longer in wall time, with a range that only just excludes zero. Nothing in the change explains it, so it's recorded to watch. The details are in [hillclimb/r1/result.md](hillclimb/r1/result.md). The stub is [PR #42](https://github.com/holon-sh/flong/pull/42).
+
+### 3.9 What real MCP servers look like
+
+To check whether the shop is representative, we started 52 public MCP servers locally and analysed their tool lists ([census/](census/), per-server table in [census/summary.md](census/summary.md)). They include GitHub, Notion, Playwright, Atlassian, Azure and AWS Labs' servers: 1,516 tools in all.
+
+| Question | What we found | What it means for flong |
+|---|---|---|
+| Do tools describe their results? | Only 15 of 52 servers declare structured result types; most return plain text | More precise result types would help only a minority of servers |
+| Do arguments have limits types can't express? | 18% of tools state one in the schema, and many more state limits only in prose, like Twilio's "the maximum is 1000" | flong's comments already carry both, because they copy the descriptions |
+| Is pagination done one way? | No: at least 12 different conventions, and only 12 of 122 paged tools say where the next page is | A generic "fetch all pages" helper can't be generated reliably |
+| How big are tool lists? | The median server has 9 tools and about 5k tokens. 13 servers exceed 10k tokens, and Azure reaches 160k. Descriptions are 54% of the text | For large servers, the descriptions are the cost, and types don't shrink them |
+| Does flong handle them? | 51 of 52 generate and type-check cleanly in TypeScript and Python | flong refuses GitLab, whose tools omit `"type": "object"`; one bad tool blocks the whole server. A fix is queued separately |
+
+On real servers, the Python stub is 54% of the module's size, a bigger saving than on the shop.
+
+---
+
+## 4. What changed in flong
+
+| Change | Why | Where |
+|---|---|---|
+| Generated clients carry each tool's description, and every argument's description and limits, as comments (TypeScript, Python, Go) | Removed every invalid call and cut cost 16–26% (§3.3) | [PR #41](https://github.com/holon-sh/flong/pull/41) |
+| Python clients come with an `__init__.pyi` stub. Both Python files spell types compactly | Cut Python cost 8.7% (§3.8) | [PR #42](https://github.com/holon-sh/flong/pull/42), stacked on #41 |
+| Dropped the client-side argument check that an earlier version added | It refused 1 call in 1,584 runs, and the server would have rejected that call anyway. It added a runtime dependency in both languages, and it could refuse calls a server would accept when the server's schema is sloppy | Not in #41 |
+
+The argument check validated arguments against the schema inside the client, before calling. Its one possible benefit is protecting against servers that don't check their own arguments, and nothing measured so far shows that matters. If an experiment ever does, it can come back as an option.
+
+---
+
+## 5. What we did right, and where to be careful
+
+| Practice | Status |
+|---|---|
+| Fresh data for every run | Yes |
+| Grading checked against reference solutions | Yes: 88 solutions pass every grader and gate. A do-nothing agent fails every task |
+| Write tasks graded on the whole final state | Yes, so changing anything extra fails the task |
+| Paired comparisons, with ranges that respect task clustering | Yes |
+| Programs isolated from the grader | **No.** Programs ran with the harness's permissions. We scanned all 7,743 programs and none tried to read files, the environment or the network |
+| Baselines | A do-nothing agent, and plain tool calling (A) |
+| All data, code and transcripts published | Yes |
+
+**Two harness bugs were found and fixed during the work.**
+
+1. **The grader compared objects by key order**, so it failed some correct answers. All 216 affected runs were rerun.
+2. **Setups C–G showed `[object Object]` instead of flong's types** after the harness was extended to a second API. Conclusions an earlier draft drew from those runs were withdrawn, the setups were rerun, and the self-test now checks every prompt. The runs that weren't affected match the rerun exactly. Appendix I lists the withdrawn runs ($26.73).
+
+---
+
+## 6. What this can't tell us yet, and what's next
+
+**Limits of this benchmark:**
+
+- **It's at ceiling.** The question users care about most, whether types help agents succeed, can't be answered when every setup succeeds. The best model in MCPMark, a harder MCP benchmark, solves about half its tasks [6]. Ours are too easy.
+- **One fact carries the main result.** The documentation effect rests on a single limit in 13–15 tasks. The survey (§3.9) shows real schemas carry many such facts, often in prose, but we haven't measured agents tripping on them.
+- **The documentation fix was designed and tested on the same tasks.** It should be confirmed on servers and tasks it wasn't designed on [9].
+- **It covers one server, one model family, one effort setting and one harness.** Prompt wording wasn't varied either.
+
+**Next steps.** These are planned in [HILLCLIMB.md](HILLCLIMB.md), with a budget of $150 and no Opus runs:
+
+1. **A harder benchmark,** where Sonnet succeeds 40–80% of the time:
+   - longer shop workflows;
+   - a server with about 100 tools, replaying a real tool list;
+   - held-out tasks from MCPMark's PostgreSQL and Filesystem suites, never used for tuning.
+2. **One change per round,** each with its prediction and pass/fail checks written down first, as in round 1. Every attempt goes in the log, including failures.
+3. **Candidates, in order:**
+   - showing large servers an index of their tools, with details loaded on demand (descriptions are most of a large server's cost);
+   - clearer error messages;
+   - distinct types for ids.
+
+   Generic pagination helpers are dropped (§3.9).
+
+---
+
+## 7. Reproducing
 
 ```sh
 cd bench/codemode && npm install && uv sync --project ../../tooling
-npm run generate          # FLONG_BEFORE=<flong at 0f55b8d> also rebuilds generated/
+npm run generate          # FLONG_BEFORE / FLONG_DOCS rebuild generated/ and generated-docs/
 npm run selftest
 node src/mutate.mts && node src/mutate.mts --hard
 M=claude-haiku-5-5,claude-sonnet-5-5,claude-opus-5-5
 ANTHROPIC_API_KEY=... node src/run.mts --models $M --setups A,B,C,D,E,F,H,I,PB,PC,PH,PI --reps 3
 ANTHROPIC_API_KEY=... node src/run.mts --suite hard --models $M --setups A,B,C,D,E,F,H,I,PB,PC,PH,PI --reps 3
-node src/analyze.mts && node src/report-tables.mts
+node src/analyze.mts && node src/report-tables.mts && node src/turns.mts
 uv run --with matplotlib --with numpy python src/figures.py
+# Round 1: --setups PH,PS --out results/hillclimb/r1/runs.jsonl, then src/compare.mts
 ```
 
 | | |
 |---|---|
-| Models | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5` |
-| Model settings | Adaptive thinking, `effort: medium`, default temperature, `max_tokens` 16,000, at most 24 turns, top-level prompt caching |
+| Models | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`; adaptive thinking, `effort: medium`, at most 24 turns, prompt caching |
 | Prices ($ per million tokens: input / output / cache read; cache writes at 1.25× input) | Haiku 0.10 / 0.50 / 0.01 · Sonnet 2 / 10 / 0.10 · Opus 4 / 20 / 0.20 |
-| Spend | $54.90 for the 4,752 reported episodes; $26.73 for the withdrawn records |
+| Spend | $54.90 (main runs) + $7.53 (round 1) + $26.73 (withdrawn runs) |
 | Software | MCP TypeScript SDK 1.32.2 · MCP Python SDK 2.3.0 · TypeScript 5.9.3 · mypy 2.4.1 · Node 22 · Python 3.13 |
-| flong commits | before: `0f55b8d` · documented: `8c317ce` |
-| Results | `results/runs.jsonl` and `runs-hard.jsonl`: one record per episode, with every invalid call's arguments and message, every type error, and the final state changes |
-| Summary | `results/summary.json` |
-| Error-injection study | `results/mutants*.json` |
-| Transcripts | `results/transcripts.tar.gz` |
-| Withdrawn runs | `results/runs-prompt-bug.jsonl` |
+| Clients tested | `generated/` (flong before), `generated-docs/` (with documentation), `generated-compact/` (with the Python stub) |
+| Data | `results/runs*.jsonl` (one record per run), `results/summary.json`, `results/turns.json`, `results/mutants*.json`, `results/hillclimb/`, `census/` |
+| Transcripts | `results/transcripts.tar.gz`, `results/hillclimb/r1/transcripts.tar.gz` |
+
+---
+
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| 95% range | The range the true effect very likely falls in. Ours resample whole tasks |
+| Code mode | The agent writes a program that calls tools, instead of calling them one per turn |
+| Escape hatch | A way to switch off type checking for one expression: `any` or `as unknown as` in TypeScript; `Any`, `cast` or `# type: ignore` in Python |
+| Gate | A type check a program must pass before it runs |
+| McNemar test | The test used to compare pass/fail between two setups on matched runs (Appendix C) |
+| pass^3 | The share of (model, task) pairs where all three attempts passed [5] |
+| Prompt caching | Reusing an already-processed prompt prefix at a tenth of the price, which is why description size matters less than turns |
+| Stub (`.pyi`) | A Python file with types and signatures but no code, read by type checkers |
 
 ## References
 
-1. X. Wang, Y. Chen, L. Yuan, Y. Zhang, Y. Li, H. Peng, H. Ji. *Executable Code Actions Elicit Better LLM Agents.* ICML 2024. https://arxiv.org/abs/2402.01030
+1. X. Wang et al. *Executable Code Actions Elicit Better LLM Agents.* ICML 2024. https://arxiv.org/abs/2402.01030
 2. K. Varda, S. Pai. *Code Mode: the better way to use MCP.* Cloudflare blog, Sep 2025. https://blog.cloudflare.com/code-mode/
 3. A. Jones, C. Kelly. *Code execution with MCP: Building more efficient agents.* Anthropic Engineering, Nov 2025. https://www.anthropic.com/engineering/code-execution-with-mcp
 4. Y. Zhu et al. *Establishing Best Practices for Building Rigorous Agentic Benchmarks.* 2025. https://arxiv.org/abs/2507.02825
@@ -449,7 +421,17 @@ uv run --with matplotlib --with numpy python src/figures.py
 
 ## Appendices
 
-Appendices A–I are generated from `results/` by `src/report-tables.mts`, so every number in them comes from the data.
+Every number in Appendices A–I is generated from `results/` by `src/report-tables.mts`. They hold the full detail behind the sections above:
+
+- **A:** each setup's totals, including tokens by kind.
+- **B:** the same, split by model.
+- **C:** every paired comparison, with its statistics.
+- **D:** the tasks.
+- **E:** invalid calls by cause.
+- **F:** every failed run.
+- **G:** what the type checkers sent back.
+- **H:** the planted-mistake study, by kind of mistake.
+- **I:** the withdrawn runs.
 
 <!-- Appendix tables: generated by src/report-tables.mts; do not edit below. -->
 

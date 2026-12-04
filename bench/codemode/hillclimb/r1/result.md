@@ -31,6 +31,6 @@ The changes came in as predicted:
 
 What wasn't predicted: wall time rose 3.9%, with an interval that only just excludes zero. Fewer input tokens should make a turn faster, not slower, and nothing in the change explains it. It was not a gate. It is reported here rather than dropped, and it should be watched in later rounds.
 
-Both failures are the same known slip: Sonnet on `wf-refund-late-q3`, on the unfamiliar API. It refunded one order that was delivered on time, as in the main runs (REPORT.md §4).
+Both failures are the same known slip: Sonnet on `wf-refund-late-q3`, on the unfamiliar API. It refunded one order that was delivered on time, as in the main runs (REPORT.md §3.1).
 
 **Decision: kept.** The stub ships in flong, and Python setups show it from now on. Transcripts are in `results/hillclimb/r1/transcripts.tar.gz`.
