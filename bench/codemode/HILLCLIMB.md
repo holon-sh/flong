@@ -97,7 +97,7 @@ Ranked by expected value after the survey:
 
 | | Change | Targets | Must move | Predicted effect | Testable on | Evidence so far |
 |---|---|---|---|---|---|---|
-| 1 | **Python stub** (round 1, built): `__init__.pyi` with types, signatures and docs but no code; `Literal["a", "b"]`; bare names where nothing shadows them | Description | Cache-read tokens per turn fall 20–32%; turns unchanged | PS cost per turn −6% to −10% | Current benchmark | Finding 5. On real servers the stub is 54% the size of the module |
+| 1 | **Python stub** (round 1: kept; cost −8.7% per episode, [hillclimb/r1](hillclimb/r1/result.md)): `__init__.pyi` with types, signatures and docs but no code; `Literal["a", "b"]`; bare names where nothing shadows them | Description | Cache-read tokens per turn fall 20–32%; turns unchanged | PS cost per turn −6% to −10% | Current benchmark | Finding 5. On real servers the stub is 54% the size of the module |
 | 2 | Progressive disclosure for large servers: an index in the prompt, details on demand | Description | Cache reads fall on the large train server, with no extra turns | Pays only when the description cost it saves exceeds a turn (32–58% of an episode) | 100-tool train server | 13 of 52 servers exceed 10k tokens; descriptions are 54% of them |
 | 3 | Error messages that name the fix ("limit is at most 50") | Recovery | At most one recovery turn per failure | Small, unless the held-out baseline shows recovery above 10% of cost | New benchmark | Recovery is ~0 on the shop with documented clients |
 | 4 | Remove the client-side argument check | Nothing | No metric moves | Cost-neutral; less generated code and one fewer dependency | Current benchmark | It refused one call in 1,584 episodes |

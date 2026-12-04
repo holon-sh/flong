@@ -1,0 +1,70 @@
+{
+ "a": "PH",
+ "b": "PS",
+ "pairs": 396,
+ "clusters": 44,
+ "results": [
+  {
+   "name": "Turns / ep",
+   "kind": "difference",
+   "estimate": 0.012626262626262626,
+   "lo": -0.030303030303030304,
+   "hi": 0.05303030303030303
+  },
+  {
+   "name": "Invalid calls / ep",
+   "kind": "difference",
+   "estimate": 0,
+   "lo": 0,
+   "hi": 0
+  },
+  {
+   "name": "Cache-read tokens / turn",
+   "kind": "ratio",
+   "estimate": -0.29348355892049993,
+   "lo": -0.2967714015026256,
+   "hi": -0.29053365468562764
+  },
+  {
+   "name": "Cost / turn",
+   "kind": "ratio",
+   "estimate": -0.0914307301605286,
+   "lo": -0.12682813233984214,
+   "hi": -0.05402697401644008
+  },
+  {
+   "name": "Cost / ep",
+   "kind": "ratio",
+   "estimate": -0.08675220662891447,
+   "lo": -0.12441683499677847,
+   "hi": -0.048377438806111006
+  },
+  {
+   "name": "Output tokens / ep",
+   "kind": "ratio",
+   "estimate": 0.0023259390257968082,
+   "lo": -0.022113470949629455,
+   "hi": 0.03003466673223021
+  },
+  {
+   "name": "Seconds / ep",
+   "kind": "ratio",
+   "estimate": 0.039180623748030774,
+   "lo": 0.0024213679808915423,
+   "hi": 0.0747094805882369
+  }
+ ],
+ "mcnemar": {
+  "passedA": 395,
+  "passedB": 395,
+  "onlyA": 1,
+  "onlyB": 1,
+  "p": 1
+ },
+ "perModel": {
+  "claude-haiku-5-5": -0.12666514829005093,
+  "claude-sonnet-5-5": -0.13008038663606658,
+  "claude-opus-5-5": -0.09210495080707781
+ },
+ "spend": 7.526191690000003
+}
