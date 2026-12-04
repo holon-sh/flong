@@ -24,7 +24,7 @@ impl<'a> Source<'a> {
     fn parse(source: &'a str) -> Source<'a> {
         if source.starts_with("http://") || source.starts_with("https://") {
             Source::Url(Cow::Borrowed(source))
-        } else if loopback(source) {
+        } else if has_port(source) {
             Source::Url(Cow::Owned(format!("http://{source}")))
         } else {
             Source::Command(source)
@@ -32,15 +32,17 @@ impl<'a> Source<'a> {
     }
 }
 
-fn loopback(source: &str) -> bool {
-    let Some(rest) = ["localhost:", "127.0.0.1:", "[::1]:"]
-        .into_iter()
-        .find_map(|prefix| source.strip_prefix(prefix))
-    else {
+fn has_port(source: &str) -> bool {
+    let authority = source.split(['/', '?', '#']).next().unwrap_or("");
+    let Some((host, port)) = authority.rsplit_once(':') else {
         return false;
     };
-    let port = rest.split(['/', '?', '#']).next().unwrap_or("");
-    !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit())
+    !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']'))
+        && !port.is_empty()
+        && port.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn named(name: &str) -> bool {
