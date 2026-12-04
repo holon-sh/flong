@@ -23,23 +23,24 @@ fn valid_mcp_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 1024 && !name.contains(['\0', '\r', '\n'])
 }
 
-pub fn decode_tool(listed: wire::Tool) -> Result<(String, Tool), Refusal> {
+pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
     let name = listed.name;
     if !valid_mcp_name(&name) {
         refuse!("tool name {} is not a valid MCP name", quoted(&name));
     }
-    let Some(input @ Value::Object(_)) = listed.input else {
+    let Some(Value::Object(input)) = &mut listed.input else {
         refuse!("{name}: inputSchema must be an object");
     };
     let (None | Some(Value::Object(_))) = listed.output else {
         refuse!("{name}: outputSchema must be an object");
     };
-    let typed = matches!(&input, Value::Object(input)
-        if matches!(input.get("type"), Some(Value::String(name)) if name == "object"));
-    if !typed {
+    let typed = input
+        .entry("type".into())
+        .or_insert_with(|| Value::String("object".into()));
+    if !matches!(typed, Value::String(typed) if typed == "object") {
         refuse!("{name}: inputSchema must have type object");
     }
-    let output = listed.output;
+    let (input, output) = (Value::Object(std::mem::take(input)), listed.output);
     Ok((name, Tool { input, output }))
 }
 

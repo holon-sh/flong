@@ -7,7 +7,7 @@ use crate::{TARGETS, files, generate, named, strings};
 
 const ORDERS: &str = include_str!("../../testdata/orders.json");
 
-const LISTS: [(&str, &str); 7] = [
+const LISTS: [(&str, &str); 8] = [
     ("orders", ORDERS),
     ("mysql", include_str!("../../testdata/nested-types.json")),
     ("schemas", include_str!("../../testdata/kitchen-sink.json")),
@@ -17,6 +17,10 @@ const LISTS: [(&str, &str); 7] = [
     (
         "strings",
         r#"[{"name": "t", "inputSchema": {"type": "object", "properties": {"a.json.b": {"type": "string"}}}}]"#,
+    ),
+    (
+        "untyped",
+        r#"[{"name": "create_branch", "inputSchema": {"$schema": "http://json-schema.org/draft-07/schema#"}}]"#,
     ),
 ];
 
