@@ -7,7 +7,7 @@ use rmcp::transport::streamable_http_client::{
 };
 use rmcp::transport::{StreamableHttpClientTransport, TokioChildProcess};
 use rmcp::{RoleClient, ServiceExt};
-use rustls::{CertificateError, InvalidMessage};
+use rustls::InvalidMessage;
 use serde_json::Value;
 
 pub struct Server<'a> {
@@ -156,19 +156,11 @@ fn cause(mut error: &(dyn Error + 'static)) -> Cause {
                 _ => {}
             }
         }
-        if let Some(tls) = error.downcast_ref::<rustls::Error>() {
-            return match tls {
-                rustls::Error::InvalidMessage(
-                    InvalidMessage::InvalidContentType | InvalidMessage::UnknownProtocolVersion,
-                ) => Cause::NotTls,
-                rustls::Error::InvalidCertificate(CertificateError::Other(other)) => {
-                    Cause::Other(format!("TLS certificate error: {other}"))
-                }
-                rustls::Error::InvalidCertificate(other) => {
-                    Cause::Other(format!("TLS certificate error: {other}"))
-                }
-                other => Cause::Other(format!("TLS error: {other}")),
-            };
+        if let Some(rustls::Error::InvalidMessage(
+            InvalidMessage::InvalidContentType | InvalidMessage::UnknownProtocolVersion,
+        )) = error.downcast_ref()
+        {
+            return Cause::NotTls;
         }
         match next(error) {
             Some(inner) => error = inner,
