@@ -9,7 +9,7 @@ use crate::names::Map;
 use crate::sha256;
 use crate::tools::{Refusal, refuse};
 
-const DEPTH_LIMIT: usize = 128;
+pub const DEPTH_LIMIT: usize = 128;
 
 static TRUE: Value = Value::Bool(true);
 static NO_PROPERTIES: Object = Object::new();
@@ -361,7 +361,7 @@ fn unescape_pointer_token(token: &str) -> Cow<'_, str> {
     token.replace("~1", "/").replace("~0", "~").into()
 }
 
-fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)> {
+pub fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)> {
     let path = decode_fragment(fragment)?;
     let (mut target, mut pointer) = (root, String::with_capacity(path.len() + 1));
     pointer.push('#');

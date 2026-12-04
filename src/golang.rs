@@ -394,7 +394,8 @@ fn write_client(tools: &Tools, symbols: &[[String; 3]]) -> String {
         };
         client.push('\n');
         for line in doc(tool) {
-            let _ = writeln!(client, "//{}{line}", if line.is_empty() { "" } else { " " });
+            let line = format!("// {line}");
+            let _ = writeln!(client, "{}", line.trim_end());
         }
         let name = quoted(name);
         let _ = write!(

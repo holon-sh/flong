@@ -572,10 +572,8 @@ fn min_items_counts_the_json_integer_however_it_is_written() {
         let tuple = r#""type": "array", "prefixItems": [{}, {}, {}]"#;
         let schema = format!(r#"{{{tuple}, "minItems": {min_items}}}"#);
         let types = types("typescript", &property(&schema));
-        let typed = types
-            .lines()
-            .filter(|line| !line.starts_with("  /**") && !line.starts_with("   *"));
-        typed.collect::<Vec<_>>().join("\n")
+        let input = types.lines().find(|line| line.starts_with("  \"t\":"));
+        input.unwrap().to_string()
     };
     let integers = ["0", "2", "3"].map(types);
     assert!(integers[0] != integers[1] && integers[1] != integers[2]);
