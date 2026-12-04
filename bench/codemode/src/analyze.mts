@@ -121,6 +121,8 @@ function runSummary(file: string, suite: string) {
       clean: xs.filter(r => errorsOf(r) === 0).length / Math.max(1, xs.length),
       turns: mean(xs.map(r => r.turns)), actions: mean(xs.map(r => r.actions)), serverCalls: mean(xs.map(r => r.serverCalls)),
       tokens: mean(xs.map(r => r.inputTokens + r.cacheReadTokens + r.cacheWriteTokens + r.outputTokens)), outputTokens: mean(xs.map(r => r.outputTokens)),
+      inputTokens: mean(xs.map(r => r.inputTokens)), cacheReadTokens: mean(xs.map(r => r.cacheReadTokens)), cacheWriteTokens: mean(xs.map(r => r.cacheWriteTokens)),
+      passAll: (() => { const g = new Map<string, boolean[]>(); for (const r of xs) g.set(`${r.model}|${r.task}`, [...(g.get(`${r.model}|${r.task}`) ?? []), r.pass]); const v = [...g.values()]; return v.filter(x => x.every(Boolean)).length / Math.max(1, v.length); })(),
       cost: mean(xs.map(r => r.costUsd)), seconds: mean(xs.map(r => r.seconds)) };
   };
   const cells = models.flatMap(m => setups.map(s => ({ model: m, setup: s, ...cell(rs.filter(r => r.model === m && r.setup === s)) })));
@@ -147,7 +149,23 @@ function runSummary(file: string, suite: string) {
       const boots: number[] = [];
       for (let i = 0; i < 2000; i++) { let t = 0; for (let j = 0; j < d.length; j++) t += d[Math.floor(rand() * d.length)]; boots.push(t / d.length); }
       boots.sort((x, y) => x - y);
-      return [name, { mean: mean(d), lo: boots[50], hi: boots[1949], meanA: mean(ps.map(([x]) => f(x))), meanB: mean(ps.map(([, y]) => f(y))) }];
+      // Episodes of one task are not independent, so also resample whole tasks
+      // (all models and runs of a task together), and give the cluster-robust
+      // standard error: sqrt(sum over tasks of (sum of residuals in the task)^2) / n.
+      const byTask = new Map<string, number[]>();
+      ps.forEach(([, y], i) => byTask.set(y.task, [...(byTask.get(y.task) ?? []), d[i]]));
+      const groups = [...byTask.values()], m = mean(d);
+      const clusterBoots: number[] = [];
+      for (let i = 0; i < 2000; i++) {
+        let total = 0, count = 0;
+        for (let j = 0; j < groups.length; j++) { const g = groups[Math.floor(rand() * groups.length)]; for (const x of g) total += x; count += g.length; }
+        clusterBoots.push(total / count);
+      }
+      clusterBoots.sort((x, y) => x - y);
+      const se = Math.sqrt(groups.reduce((t, g) => t + g.reduce((u, x) => u + (x - m), 0) ** 2, 0)) / d.length;
+      const naiveSe = Math.sqrt(d.reduce((t, x) => t + (x - m) ** 2, 0) / Math.max(1, d.length - 1) / d.length);
+      return [name, { mean: m, lo: boots[50], hi: boots[1949], meanA: mean(ps.map(([x]) => f(x))), meanB: mean(ps.map(([, y]) => f(y))),
+        clusterLo: clusterBoots[50], clusterHi: clusterBoots[1949], clusterSe: se, naiveSe, tasksWithChange: groups.filter(g => g.some(x => x !== 0)).length }];
     })) };
   });
   const badCallReasons = setups.map(s => {
@@ -159,7 +177,21 @@ function runSummary(file: string, suite: string) {
   for (const r of rs) for (const e of r.typeErrors ?? []) { const c = /TS\d+/.exec(e)?.[0] ?? "other"; tsCodes[c] = (tsCodes[c] ?? 0) + 1; }
   const failures = rs.filter(r => !r.pass).map(r => ({ model: r.model, setup: r.setup, task: r.task, rep: r.rep, stop: r.stop, answer: r.answer, expected: r.expected, wrongState: r.wrongState, turns: r.turns }));
   const byTask = [...new Set(rs.map(r => r.task))].map(t => ({ task: t, ...Object.fromEntries(setups.map(s => { const xs = rs.filter(r => r.task === t && r.setup === s); return [s, xs.filter(r => r.pass).length / Math.max(1, xs.length)]; })) }));
-  return { diffs, episodes: rs.length, totalCost: rs.reduce((s, r) => s + r.costUsd, 0), models, setups, cells, pooled, comparisons, badCallReasons, tsCodes, failures, byTask };
+  // Where invalid calls happen: per task and setup, invalid calls per episode.
+  const invalidByTask = [...new Set(rs.map(r => r.task))].map(t => ({ task: t, ...Object.fromEntries(setups.map(s => { const xs = rs.filter(r => r.task === t && r.setup === s); return [s, mean(xs.map(invalid))]; })) }));
+  // Consistency: pass^k, the share of (model, task) whose every run passed (tau-bench's measure).
+  const passK = setups.map(s => {
+    const groups = new Map<string, boolean[]>();
+    for (const r of rs.filter(r => r.setup === s)) groups.set(`${r.model}|${r.task}`, [...(groups.get(`${r.model}|${r.task}`) ?? []), r.pass]);
+    const gs = [...groups.values()];
+    return { setup: s, groups: gs.length, passAll: gs.filter(g => g.every(Boolean)).length / Math.max(1, gs.length), passAny: gs.filter(g => g.some(Boolean)).length / Math.max(1, gs.length) };
+  });
+  // How invalid calls are spread over episodes.
+  const invalidDistribution = setups.map(s => {
+    const xs = rs.filter(r => r.setup === s).map(invalid);
+    return { setup: s, zero: xs.filter(x => x === 0).length, one: xs.filter(x => x === 1).length, two: xs.filter(x => x === 2).length, more: xs.filter(x => x > 2).length };
+  });
+  return { invalidByTask, passK, invalidDistribution, diffs, episodes: rs.length, totalCost: rs.reduce((s, r) => s + r.costUsd, 0), models, setups, cells, pooled, comparisons, badCallReasons, tsCodes, failures, byTask };
 }
 
 const summary = {
