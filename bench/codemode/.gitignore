@@ -2,3 +2,10 @@ node_modules/
 generated/node_modules
 generated/__program.mts
 results/transcripts/
+generated-docs/node_modules
+generated-docs/__program.mts
+generated*/.mypy_cache
+generated*/_p_*.py
+generated*/_r_*.jsonl
+generated*/clients/**/__pycache__
+generated*/__pycache__

@@ -5,6 +5,8 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import http from "node:http";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { seed, type Db } from "./data.mts";
 import type { CallRecord } from "./shop.mts";
@@ -18,8 +20,10 @@ export function makeServer(db: Db, log: CallRecord[], suite: Suite = "standard")
   return server;
 }
 
-export interface Session { db: Db; log: CallRecord[]; client: Client; close(): Promise<void> }
+export interface Session { db: Db; log: CallRecord[]; client: Client; url: string; close(): Promise<void> }
 
+// One shop per episode, reachable in-process (client) and, for programs in other
+// languages, over stateless Streamable HTTP on localhost (url).
 export async function openSession(suite: Suite = "standard"): Promise<Session> {
   const db = seed(), log: CallRecord[] = [];
   const server = makeServer(db, log, suite);
@@ -27,5 +31,14 @@ export async function openSession(suite: Suite = "standard"): Promise<Session> {
   const client = new Client({ name: "bench", version: "1.0.0" });
   await Promise.all([server.connect(a), client.connect(b)]);
   await client.listTools();
-  return { db, log, client, close: async () => { await client.close(); await server.close(); } };
+  const web = http.createServer(async (req, res) => {
+    const perRequest = makeServer(db, log, suite);
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    res.on("close", () => { void transport.close(); void perRequest.close(); });
+    await perRequest.connect(transport);
+    await transport.handleRequest(req, res);
+  });
+  await new Promise<void>(resolve => web.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${(web.address() as { port: number }).port}/mcp`;
+  return { db, log, client, url, close: async () => { await client.close(); await server.close(); await new Promise(resolve => web.close(resolve)); } };
 }

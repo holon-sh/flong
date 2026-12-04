@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { MutantResult } from "./mutate.mts";
 import type { RunRecord } from "./run.mts";
-import { escapes } from "./setups.mts";
+import { escapes, pythonEscapes, isPython, type SetupId } from "./setups.mts";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const res = (f: string) => path.join(root, "results", f);
@@ -65,7 +65,12 @@ const reason = (b: { outcome: string; message?: string }) => {
   if (b.outcome === "unknown_tool") return "unknown tool";
   if (b.outcome === "tool_error") return "refused by a business rule";
   const m = b.message ?? "";
-  if (/must be <=|must be >=|must be < |must be > /.test(m)) return "number out of range";
+  if (/must be <=|must be >=|must be < |must be > |greater than the maximum|less than the minimum/.test(m)) return "number out of range";
+  if (/Additional properties are not allowed/.test(m)) return "unknown argument";
+  if (/is a required property/.test(m)) return "missing required argument";
+  if (/is not one of/.test(m)) return "enum value";
+  if (/is not of type/.test(m)) return "wrong type";
+  if (/is not valid under any of the given schemas|is valid under each of/.test(m)) return "union or not-zero rule";
   if (/must match format/.test(m)) return "string format";
   if (/must match pattern/.test(m)) return "string pattern";
   if (/must NOT have additional properties/.test(m)) return "unknown argument";
@@ -85,7 +90,8 @@ function programStats(suite: string) {
     if (!f.startsWith(`${suite}__`)) continue;
     const t = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
     let programs = 0, escaping = 0;
-    for (const m of t.messages) if (Array.isArray(m.content)) for (const b of m.content) if (b.type === "tool_use" && typeof b.input?.code === "string") { programs++; if (escapes(b.input.code).length) escaping++; }
+    const setup = f.split("__")[2] as SetupId, detect = isPython(setup) ? pythonEscapes : escapes;
+    for (const m of t.messages) if (Array.isArray(m.content)) for (const b of m.content) if (b.type === "tool_use" && typeof b.input?.code === "string") { programs++; if (detect(b.input.code).length) escaping++; }
     out.set(f.replace(/\.json$/, "").split("__").slice(1).join("|"), { programs, escaping });
   }
   return out;
@@ -97,13 +103,16 @@ function runSummary(file: string, suite: string) {
   if (!fs.existsSync(res(file))) return null;
   const rs: RunRecord[] = fs.readFileSync(res(file), "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l)).filter((r: RunRecord) => r.stop !== "harness_error");
   const models = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"].filter(m => rs.some(r => r.model === m));
-  const setups = ["A", "B", "C", "D", "E", "F", "G"].filter(s => rs.some(r => r.setup === s));
-  const errorsOf = (r: RunRecord) => r.invalidArgs + r.unknownTool + r.toolErrors + r.runtimeErrors + r.typeErrorRuns + r.syntaxErrors + r.timeouts;
+  const setups = ["A", "B", "C", "D", "E", "F", "H", "I", "PB", "PC", "PH", "PI"].filter(s => rs.some(r => r.setup === s));
+  // Calls with arguments the schema rules out, whether the client or the server stopped them.
+  const invalid = (r: RunRecord) => r.invalidArgs + r.unknownTool + (r.clientRefusals ?? 0);
+  const errorsOf = (r: RunRecord) => invalid(r) + r.toolErrors + r.runtimeErrors + r.typeErrorRuns + r.syntaxErrors + r.timeouts;
   const cell = (xs: RunRecord[]) => {
     const k = xs.filter(r => r.pass).length;
     return { n: xs.length, passed: k, pass: k / Math.max(1, xs.length), ci: wilson(k, xs.length),
       byCategory: Object.fromEntries(["lookup", "aggregate", "mutate", "workflow"].map(c => { const ys = xs.filter(r => r.category === c); return [c, ys.filter(r => r.pass).length / Math.max(1, ys.length)]; })),
-      badCalls: mean(xs.map(r => r.invalidArgs + r.unknownTool)), episodesWithBadCalls: xs.filter(r => r.invalidArgs + r.unknownTool > 0).length / Math.max(1, xs.length),
+      badCalls: mean(xs.map(invalid)), episodesWithBadCalls: xs.filter(r => invalid(r) > 0).length / Math.max(1, xs.length),
+      serverRejections: mean(xs.map(r => r.invalidArgs + r.unknownTool)), clientRefusals: mean(xs.map(r => r.clientRefusals ?? 0)),
       badWrites: mean(xs.map(r => r.badMutatingCalls)), ruleRefusals: mean(xs.map(r => r.toolErrors)),
       typeRejections: mean(xs.map(r => r.typeErrorRuns)), episodesWithTypeRejections: xs.filter(r => r.typeErrorRuns > 0).length / Math.max(1, xs.length),
       runtimeErrors: mean(xs.map(r => r.runtimeErrors)),
@@ -123,13 +132,13 @@ function runSummary(file: string, suite: string) {
     for (const r of xs.filter(r => r.setup === b)) { const x = A.get(key(r)); if (x === undefined) continue; if (x && !r.pass) onlyA++; if (!x && r.pass) onlyB++; }
     return { a, b, onlyA, onlyB, p: binomP(onlyA, onlyB) };
   };
-  const pairsToCompare = [["A", "B"], ["B", "C"], ["C", "D"], ["A", "D"], ["B", "D"], ["B", "E"], ["D", "E"], ["D", "F"], ["D", "G"], ["G", "E"]].filter(([a, b]) => setups.includes(a) && setups.includes(b));
+  const pairsToCompare = [["A", "B"], ["B", "C"], ["C", "D"], ["D", "F"], ["D", "E"], ["B", "E"], ["C", "H"], ["F", "I"], ["B", "H"], ["B", "I"], ["H", "I"], ["PB", "PC"], ["PC", "PH"], ["PH", "PI"], ["PB", "PH"], ["PB", "PI"], ["PC", "PI"]].filter(([a, b]) => setups.includes(a) && setups.includes(b));
   const comparisons = [...models.map(m => ({ model: m, list: pairsToCompare.map(([a, b]) => compare(rs.filter(r => r.model === m), a, b)) })),
     { model: "all", list: pairsToCompare.map(([a, b]) => compare(rs, a, b)) }];
   // Paired bootstrap: mean per-episode difference (b - a) with a 95% interval, over (model, task, rep).
   let seedState = 12345;
   const rand = () => { seedState = (seedState * 1103515245 + 12345) % 2147483648; return seedState / 2147483648; };
-  const metricOf: Record<string, (r: RunRecord) => number> = { badCalls: r => r.invalidArgs + r.unknownTool, turns: r => r.turns, cost: r => r.costUsd, tokens: r => r.inputTokens + r.cacheReadTokens + r.cacheWriteTokens + r.outputTokens };
+  const metricOf: Record<string, (r: RunRecord) => number> = { badCalls: invalid, turns: r => r.turns, cost: r => r.costUsd, tokens: r => r.inputTokens + r.cacheReadTokens + r.cacheWriteTokens + r.outputTokens };
   const diffs = pairsToCompare.map(([a, b]) => {
     const A = new Map(rs.filter(r => r.setup === a).map(r => [key(r), r]));
     const ps = rs.filter(r => r.setup === b && A.has(key(r))).map(r => [A.get(key(r))!, r] as const);

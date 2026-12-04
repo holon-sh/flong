@@ -12,7 +12,7 @@ import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { openSession } from "./server.mts";
 import type { Suite } from "./suites.mts";
-import { systemPrompt, modelTools, execute, callDirect, SETUPS, type SetupId } from "./setups.mts";
+import { systemPrompt, modelTools, execute, executePython, isPython, callDirect, SETUPS, type SetupId } from "./setups.mts";
 import { TASKS, normalize, diffKeys, type Task } from "./tasks.mts";
 import { seed } from "./data.mts";
 import { expectations, grade, type Expectation } from "./expect.mts";
@@ -44,7 +44,7 @@ export interface RunRecord {
   stop: "answered" | "max_turns" | "refusal" | "max_tokens" | "harness_error"; error?: string;
   badCalls: { tool: string; outcome: string; message?: string; args: unknown }[]; typeErrors: string[]; stateDiff?: Record<string, unknown>;
   turns: number; actions: number;
-  serverCalls: number; invalidArgs: number; unknownTool: number; toolErrors: number; badMutatingCalls: number;
+  serverCalls: number; invalidArgs: number; unknownTool: number; toolErrors: number; badMutatingCalls: number; clientRefusals: number;
   typeErrorRuns: number; typeErrorCount: number; runtimeErrors: number; syntaxErrors: number; timeouts: number;
   inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number; costUsd: number; seconds: number;
 }
@@ -61,7 +61,7 @@ async function episode(model: string, setup: SetupId, task: Task, rep: number, e
   const s = await openSession(SUITE);
   const rec: RunRecord = {
     suite: SUITE, model, setup, setupName: SETUPS[setup], task: task.id, category: task.category, rep, pass: false, wrongState: [], stop: "max_turns", badCalls: [], typeErrors: [],
-    turns: 0, actions: 0, serverCalls: 0, invalidArgs: 0, unknownTool: 0, toolErrors: 0, badMutatingCalls: 0,
+    turns: 0, actions: 0, serverCalls: 0, invalidArgs: 0, unknownTool: 0, toolErrors: 0, badMutatingCalls: 0, clientRefusals: 0,
     typeErrorRuns: 0, typeErrorCount: 0, runtimeErrors: 0, syntaxErrors: 0, timeouts: 0,
     inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0, costUsd: 0, seconds: 0,
   };
@@ -96,7 +96,9 @@ async function episode(model: string, setup: SetupId, task: Task, rep: number, e
           results.push({ type: "tool_result", tool_use_id: use.id, content: r.output, is_error: r.isError });
         } else {
           const code = String((use.input as { code?: unknown }).code ?? "");
-          const r = await execute(setup, code, s.client, SUITE);
+          const r = isPython(setup) ? await executePython(setup, code, s.url, SUITE) : await execute(setup, code, s.client, SUITE);
+          rec.clientRefusals += r.refusals.length;
+          for (const refusal of r.refusals) rec.badCalls.push({ tool: refusal.tool, outcome: "refused_by_client", message: refusal.message.slice(0, 300), args: refusal.args });
           if (r.kind === "type_error") { rec.typeErrorRuns++; rec.typeErrorCount += r.typeErrors!.length; rec.typeErrors.push(...r.typeErrors!.slice(0, 5).map(e => e.slice(0, 300))); }
           if (r.kind === "runtime_error") rec.runtimeErrors++;
           if (r.kind === "syntax_error") rec.syntaxErrors++;
