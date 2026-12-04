@@ -12,7 +12,25 @@ use serde_json::Value;
 
 pub struct Server<'a> {
     pub name: &'a str,
-    source: &'a str,
+    source: Source<'a>,
+}
+
+enum Source<'a> {
+    Url(String),
+    Command(&'a str),
+}
+
+fn has_port(source: &str) -> bool {
+    let authority = source.split(['/', '?', '#']).next().unwrap_or("");
+    let Some((host, port)) = authority.rsplit_once(':') else {
+        return false;
+    };
+    !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']'))
+        && !port.is_empty()
+        && port.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn named(name: &str) -> bool {
@@ -26,9 +44,16 @@ fn named(name: &str) -> bool {
 impl<'a> Server<'a> {
     pub fn parse(word: &'a str) -> Result<Server<'a>, String> {
         match word.split_once('=') {
-            Some((name, source)) if named(name) && !source.is_empty() => {
-                Ok(Server { name, source })
-            }
+            Some((name, source)) if named(name) && !source.is_empty() => Ok(Server {
+                name,
+                source: if source.starts_with("http://") || source.starts_with("https://") {
+                    Source::Url(source.into())
+                } else if has_port(source) {
+                    Source::Url(format!("http://{source}"))
+                } else {
+                    Source::Command(source)
+                },
+            }),
             _ => Err(format!(
                 "-s {word}: write NAME=URL or NAME=COMMAND, with NAME in lower-case letters, digits and hyphens"
             )),
@@ -40,22 +65,24 @@ impl<'a> Server<'a> {
     }
 
     pub fn tools(&self) -> Result<Value, String> {
-        let source = self.source;
-        if !source.starts_with("http://") && !source.starts_with("https://") {
-            return list_command(source)
-                .map_err(|error| format!("{source}: {}", reason(error.as_ref(), None)));
-        }
+        let url = match &self.source {
+            Source::Command(command) => {
+                return list_command(command)
+                    .map_err(|error| format!("{command}: {}", reason(error.as_ref(), None)));
+            }
+            Source::Url(url) => url.as_str(),
+        };
         let variable = format!("{}_MCP_TOKEN", self.directory().to_uppercase());
         let token = env::var(&variable).ok();
         let hint = match token {
             Some(_) => format!("; the token came from {variable}"),
             None => format!("; if it needs a token, set {variable}"),
         };
-        list_url(source, token).map_err(|error| {
-            let reason = reason(error.as_ref(), Some(source));
+        list_url(url, token).map_err(|error| {
+            let reason = reason(error.as_ref(), Some(url));
             let unauthorized = reason.starts_with("HTTP 401") || reason.starts_with("HTTP 403");
             let hint = if unauthorized { hint.as_str() } else { "" };
-            format!("{source}: {reason}{hint}")
+            format!("{url}: {reason}{hint}")
         })
     }
 }

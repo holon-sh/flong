@@ -213,6 +213,20 @@ fn a_url_gets_its_servers_token_from_the_environment() {
 }
 
 #[test]
+fn a_host_and_port_without_a_scheme_uses_http() {
+    let project = Project::new("host-port", &[("go.mod", GO_MOD)]);
+    let server = HttpServer::start("unauthorized");
+    let bare = server.1.strip_prefix("http://").unwrap();
+    let localhost = bare.replacen("127.0.0.1:", "localhost:", 1);
+    for address in [bare, localhost.as_str()] {
+        let named = format!("orders={address}");
+        project
+            .generate_with(&[&named], &[("ORDERS_MCP_TOKEN", "right")])
+            .exits(0);
+    }
+}
+
+#[test]
 fn an_https_url_to_an_http_server_names_the_http_url() {
     let project = Project::new("https-to-http", &[("go.mod", GO_MOD)]);
     let http = HttpServer::start("unauthorized");
@@ -228,7 +242,8 @@ fn a_server_that_cannot_be_listed_is_named_and_nothing_is_written() {
     let project = Project::new("failures", &[("go.mod", GO_MOD)]);
     let run = project.0.join("run");
     let url = format!("https://127.0.0.1:1/;touch '{}'", run.display());
-    for source in ["http://127.0.0.1:1/mcp", &url, "exit 0"] {
+    let host_port = format!("127.0.0.1:1/;touch '{}'", run.display());
+    for source in ["http://127.0.0.1:1/mcp", &url, &host_port, "exit 0"] {
         let servers = [command("orders", ""), format!("down={source}")];
         let outcome = project.generate(&[&servers[0], &servers[1]]);
         outcome.exits(2).names(source);
