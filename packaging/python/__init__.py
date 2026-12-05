@@ -1,6 +1,7 @@
 import ctypes
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -12,8 +13,16 @@ class Refused(ValueError):
     pass
 
 
-def check(tools: Sequence[Tool]) -> None:
-    _run({"check": tools})
+@dataclass(frozen=True)
+class Finding:
+    rule: str
+    tool: str
+    message: str
+    spec: str
+
+
+def check(tools: Sequence[Tool]) -> list[Finding]:
+    return [Finding(**finding) for finding in json.loads(_run({"check": tools}))]
 
 
 def generate(target: Target, name: str, tools: Sequence[Tool]) -> dict[str, str]:

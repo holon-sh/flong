@@ -17,6 +17,7 @@ pub struct Tool {
     pub description: Option<String>,
     pub input: Value,
     pub output: Option<Value>,
+    pub annotations: Option<Value>,
 }
 
 pub type Tools = BTreeMap<String, Tool>;
@@ -47,6 +48,7 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
         description: listed.description,
         input,
         output: listed.output,
+        annotations: listed.annotations,
     };
     Ok((name, tool))
 }
