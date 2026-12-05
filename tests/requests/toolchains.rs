@@ -767,6 +767,7 @@ fn every_language_reads_back_each_tool_name() {
 #[test]
 #[ignore = "needs tooling/ installed"]
 fn each_tool_gets_one_method() {
+    let long = format!("get{}_and_delete", "_page".repeat(40));
     let tools = [
         "9",
         "Caller",
@@ -776,6 +777,7 @@ fn each_tool_gets_one_method() {
         "class",
         "runtime.run",
         "ÅInput",
+        &long,
     ];
     for (target, methods) in [
         ("typescript", tools),
@@ -790,6 +792,7 @@ fn each_tool_gets_one_method() {
                 "class_",
                 "runtime_run",
                 "Input",
+                &long,
             ],
         ),
         (
@@ -803,6 +806,7 @@ fn each_tool_gets_one_method() {
                 "Class",
                 "RuntimeRun",
                 "Input",
+                &format!("Get{}AndDelete", "Page".repeat(40)),
             ],
         ),
     ] {
