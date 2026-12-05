@@ -50,6 +50,13 @@ flong check
 
 A generated client calls its server through the language's official MCP SDK, and a wrong tool name or argument is a type error.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/typecheck-dark.gif">
+    <img src=".github/typecheck-light.gif" width="720" alt="A TypeScript editor using the Hugging Face client. Completion lists the server's tools; calling hub_repo_search with limit &quot;3&quot; is underlined: Type 'string' is not assignable to type 'number'. Calling hub_search is underlined: Property 'hub_search' does not exist.">
+  </picture>
+</p>
+
 ### Python
 
 ```python
