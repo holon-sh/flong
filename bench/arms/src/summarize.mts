@@ -86,7 +86,7 @@ for (const rs of cellsTA.values()) {
   for (const r of rs) dev.set(r.position, [...(dev.get(r.position) ?? []), Math.log(r.costUsd) - m]);
 }
 if (dev.size) console.log("\nposition in job, log cost against the same task and arm: " + [...dev].sort(([a], [b]) => a - b).map(([p, xs]) => `#${p} ${mean(xs).toFixed(3)} (n ${xs.length})`).join(", "));
-const spend = runs.reduce((n, r) => n + (r.costUsd ?? 0), 0);
+const spend = runs.reduce((n, r) => n + (r.costUsd ?? 0) + (r.grade?.judgeUsd ?? 0), 0);  // agent plus judge
 const planned = comparisons.filter((c) => c.within != null);
 if (planned.length) {
   console.log("\nvariance of the per-run log cost ratio, and the smallest change detectable (80% power) with T tasks x R runs");

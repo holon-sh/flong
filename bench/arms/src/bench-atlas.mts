@@ -112,8 +112,9 @@ export const judgeCost = { usd: 0 };
 export async function judge(claims: string[], response: string, model = JUDGE) {
   anthropic ??= new Anthropic({ maxRetries: 8, timeout: 600_000 });
   // MCP-Atlas scores an empty or failed response 0 without asking the judge, and truncates at 500k characters.
-  if (!response.trim() || response.startsWith("ERROR:")) return { coverage: 0, perClaim: claims.map((claim) => ({ claim, outcome: "not_fulfilled", reason: "empty response" })) };
+  if (!response.trim() || response.startsWith("ERROR:")) return { coverage: 0, perClaim: claims.map((claim) => ({ claim, outcome: "not_fulfilled", reason: "empty response" })), usd: 0 };
   const text = response.slice(0, 500_000);
+  let usd = 0;
   const perClaim = await Promise.all(claims.map(async (claim) => {
     try {
       const res = await anthropic!.messages.create({
@@ -121,7 +122,8 @@ export async function judge(claims: string[], response: string, model = JUDGE) {
         output_config: { format: { type: "json_schema", schema: SCHEMA } },
       } as Anthropic.MessageCreateParamsNonStreaming);
       const price = model.includes("haiku") ? [0.1, 0.5] : model.includes("opus") ? [4, 20] : [2, 10];
-      judgeCost.usd += (res.usage.input_tokens * price[0] + res.usage.output_tokens * price[1]) / 1e6;
+      const cost = (res.usage.input_tokens * price[0] + res.usage.output_tokens * price[1]) / 1e6;
+      judgeCost.usd += cost; usd += cost;
       const out = JSON.parse(res.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join(""));
       return { claim, outcome: out.coverage_outcome as string, reason: String(out.justification).slice(0, 400) };
     } catch (e) {
@@ -129,7 +131,7 @@ export async function judge(claims: string[], response: string, model = JUDGE) {
     }
   }));
   const coverage = Math.round((perClaim.reduce((n, c) => n + (SCORE[c.outcome] ?? 0), 0) / claims.length) * 1000) / 1000;
-  return { coverage, perClaim };
+  return { coverage, perClaim, usd };
 }
 
 const adapter: Adapter = {
@@ -165,7 +167,7 @@ const adapter: Adapter = {
     const t = task as AtlasTask;
     // MCP-Atlas grades the last assistant message with text, whether or not the episode ended with an answer.
     const g = await judge(t.claims, episode.lastText ?? episode.finalText);
-    return { pass: g.coverage >= 0.75, score: g.coverage, details: { judge: JUDGE, perClaim: g.perClaim } };
+    return { pass: g.coverage >= 0.75, score: g.coverage, details: { judge: JUDGE, judgeUsd: g.usd, perClaim: g.perClaim } };
   },
 };
 export default adapter;
