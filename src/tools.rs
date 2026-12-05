@@ -107,11 +107,21 @@ pub struct Note {
 
 impl Note {
     fn text(&self) -> String {
-        if self.facts.is_empty() {
-            return self.description.clone();
-        }
-        let text = format!("{} ({})", self.description, self.facts.join(", "));
-        text.trim_start().into()
+        note(&self.description, &self.facts)
+    }
+}
+
+pub fn note(description: &str, facts: &[String]) -> String {
+    if facts.is_empty() {
+        return description.into();
+    }
+    let text = format!("{description} ({})", facts.join(", "));
+    text.trim_start().into()
+}
+
+fn join(description: &mut String, more: &str) {
+    if !description.contains(more) {
+        *description = format!("{description} {more}").trim().into();
     }
 }
 
@@ -123,10 +133,16 @@ pub struct Doc {
     pub returns: Notes,
 }
 
+impl Tool {
+    pub fn description_lines(&self) -> Vec<String> {
+        let lines = self.description.iter().flat_map(|text| text.trim().lines());
+        lines.map(plain).collect()
+    }
+}
+
 pub fn doc(tool: &Tool) -> Doc {
-    let description = tool.description.iter().flat_map(|text| text.trim().lines());
     Doc {
-        description: description.map(plain).collect(),
+        description: tool.description_lines(),
         arguments: notes(&tool.input),
         returns: tool.output.as_ref().map(notes).unwrap_or_default(),
     }
@@ -182,9 +198,7 @@ fn walk<'v>(
         let path = plain(path);
         match notes.iter_mut().find(|note| note.path == path) {
             Some(note) => {
-                if !note.description.contains(&description) {
-                    note.description = format!("{} {description}", note.description).trim().into();
-                }
+                join(&mut note.description, &description);
                 for fact in facts {
                     if !note.facts.contains(&fact) {
                         note.facts.push(fact);
@@ -228,10 +242,18 @@ const IMPLIED: [&str; 3] = [
     "minimum -9007199254740991",
 ];
 
-pub fn tags(root: &Value, schema: &Value) -> Vec<String> {
-    let mut tags = Vec::new();
-    collect_tags(root, schema, "", 0, &mut Vec::new(), &mut tags);
-    tags
+#[derive(Default)]
+pub struct Described {
+    pub description: String,
+    pub tags: Vec<String>,
+}
+
+// A property's description and tags, gathered through references, its
+// branches and its items. A description of the items is not the property's.
+pub fn described(root: &Value, schema: &Value) -> Described {
+    let mut described = Described::default();
+    collect_tags(root, schema, "", 0, &mut Vec::new(), &mut described);
+    described
 }
 
 fn collect_tags<'v>(
@@ -240,7 +262,7 @@ fn collect_tags<'v>(
     items: &str,
     depth: usize,
     followed: &mut Vec<&'v str>,
-    tags: &mut Vec<String>,
+    described: &mut Described,
 ) {
     let Value::Object(schema) = schema else {
         return;
@@ -248,6 +270,10 @@ fn collect_tags<'v>(
     if depth > DEPTH_LIMIT {
         return;
     }
+    if items.is_empty() {
+        join(&mut described.description, &description(schema));
+    }
+    let tags = &mut described.tags;
     for (key, value) in keywords(schema) {
         let tag = plain(&format!("{items}{key} {}", tag_value(value)));
         if !IMPLIED.contains(&tag.as_str()) && !tags.contains(&tag) {
@@ -255,14 +281,14 @@ fn collect_tags<'v>(
         }
     }
     if let Some(target) = referenced(root, schema, followed) {
-        collect_tags(root, target, items, depth + 1, followed, tags);
+        collect_tags(root, target, items, depth + 1, followed, described);
     }
     for branch in branches(schema) {
-        collect_tags(root, branch, items, depth + 1, followed, tags);
+        collect_tags(root, branch, items, depth + 1, followed, described);
     }
     if let Some(value) = schema.get("items") {
         let items = format!("{items}items.");
-        collect_tags(root, value, &items, depth + 1, followed, tags);
+        collect_tags(root, value, &items, depth + 1, followed, described);
     }
 }
 

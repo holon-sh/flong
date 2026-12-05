@@ -1,4 +1,5 @@
 use crate::json::{Value, encode, quoted};
+use crate::schema::Docs;
 use crate::share::{Catalog, Declares, parse_catalog};
 use crate::tools::{Refusal, Tools, decode_tools, refuse};
 use crate::{golang, python, typescript, wire};
@@ -10,17 +11,24 @@ pub type Files = Vec<(&'static str, String)>;
 type Package = fn(&str, &Catalog, &Tools) -> Result<Files, Refusal>;
 
 pub fn generate(request: wire::Generate) -> Result<String, Refusal> {
-    let (declares, package, comment): (Declares, Package, &str) = match request.target.as_str() {
-        "typescript" => (|_| true, typescript::package, "//"),
-        "python" => (python::declares, python::package, "#"),
-        "go" => (golang::declares, golang::package, "//"),
-        target => refuse!(
-            "unknown target {}; choose typescript, python or go",
-            quoted(target)
-        ),
-    };
+    // The docs each target writes on a field of its inputs and its outputs.
+    let (declares, package, comment, docs): (Declares, Package, &str, [Docs; 2]) =
+        match request.target.as_str() {
+            "typescript" => (
+                |_| true,
+                typescript::package,
+                "//",
+                [Docs::Tags, Docs::None],
+            ),
+            "python" => (python::declares, python::package, "#", [Docs::Described; 2]),
+            "go" => (golang::declares, golang::package, "//", [Docs::None; 2]),
+            target => refuse!(
+                "unknown target {}; choose typescript, python or go",
+                quoted(target)
+            ),
+        };
     let tools = decode_tools(request.tools)?;
-    let catalog = parse_catalog(&tools, declares, request.target == "typescript")?;
+    let catalog = parse_catalog(&tools, declares, docs)?;
     let files = package(&request.name, &catalog, &tools)?
         .into_iter()
         .map(|(path, text)| {

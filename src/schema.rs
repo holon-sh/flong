@@ -7,9 +7,17 @@ use std::rc::Rc;
 use crate::json::{Object, Value, encode};
 use crate::names::Map;
 use crate::sha256;
-use crate::tools::{Refusal, refuse, tags};
+use crate::tools::{Described, Refusal, described, refuse};
 
 pub const DEPTH_LIMIT: usize = 128;
+
+/// What a field records beside its type.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Docs {
+    None,
+    Tags,
+    Described,
+}
 
 static TRUE: Value = Value::Bool(true);
 static NO_PROPERTIES: Object = Object::new();
@@ -97,6 +105,7 @@ pub struct Field {
     pub value: Parsed,
     pub required: bool,
     pub tags: Vec<String>,
+    pub description: String,
 }
 
 #[derive(Clone, Copy)]
@@ -183,9 +192,19 @@ fn key_of(kind: &Kind) -> Key {
     for field in fields {
         append_string(&mut encoding, field.name.as_bytes());
         encoding.extend_from_slice(if field.required { b"true" } else { b"false" });
-        append_uvarint(&mut encoding, field.tags.len() as u64);
+        // No tag starts with "description ", so the description cannot read
+        // as a tag, and a field without one keys as it did before.
+        let described = !field.description.is_empty();
+        append_uvarint(
+            &mut encoding,
+            (field.tags.len() + usize::from(described)) as u64,
+        );
         for tag in &field.tags {
             append_string(&mut encoding, tag.as_bytes());
+        }
+        if described {
+            let description = format!("description {}", field.description);
+            append_string(&mut encoding, description.as_bytes());
         }
         member(&mut encoding, &field.value);
     }
@@ -273,11 +292,11 @@ impl Rest {
 pub fn parse_shape(
     root: &Value,
     cyclic: &mut Vec<Cyclic>,
-    tagged: bool,
+    docs: Docs,
 ) -> Result<ParsedShape, Refusal> {
     let mut parser = Parser {
         root,
-        tagged,
+        docs,
         located: Map::default(),
         references: Vec::new(),
         open: Vec::new(),
@@ -498,7 +517,7 @@ struct Frame<'a> {
 
 struct Parser<'a, 'c> {
     root: &'a Value,
-    tagged: bool,
+    docs: Docs,
     located: Map<*const Value, usize>,
     references: Vec<Reference<'a>>,
     open: Vec<usize>,
@@ -922,15 +941,20 @@ impl<'a> Parser<'a, '_> {
         };
         let mut fields = Vec::with_capacity(properties.len());
         for (name, schema) in properties {
+            let Described { description, tags } = match self.docs {
+                Docs::None => Described::default(),
+                Docs::Tags => Described {
+                    description: String::new(),
+                    ..described(self.root, schema)
+                },
+                Docs::Described => described(self.root, schema),
+            };
             fields.push(Field {
                 name: name.clone(),
                 value: self.parse(schema, depth + 1)?,
                 required: false,
-                tags: if self.tagged {
-                    tags(self.root, schema)
-                } else {
-                    Vec::new()
-                },
+                tags,
+                description,
             });
         }
         if !fields.is_empty()

@@ -1,12 +1,12 @@
 use std::collections::BTreeSet;
-use std::{mem, ptr};
+use std::{iter, mem, ptr};
 
 use crate::generate::Files;
 use crate::json::quoted;
 use crate::names::{Allocator, Map, ascii_words, server_identifier, type_identifier, unusable};
 use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
 use crate::share::{Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Scope, Type};
-use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, section};
+use crate::tools::{Refusal, Tool, Tools, encode_tools, note, plain};
 
 pub const KEYWORDS: [&str; 35] = [
     "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
@@ -93,6 +93,9 @@ from mcp.types import TextContent as _TextContent";
 
 const STUB_IMPORTS: &str = "# mypy: disable-error-code=overload-cannot-match";
 
+const CLIENT_DOC: &str =
+    "    \"\"\"Each method calls its tool and raises ToolError if the tool fails.\"\"\"\n";
+
 const CALLER: &str = "class Caller(_typing.Protocol):
     async def call_tool(self, name: _builtins.str, arguments: _builtins.dict[_builtins.str, _typing.Any] | None = None) -> _CallToolResult: ...
 
@@ -175,7 +178,8 @@ pub fn declares(value: &Parsed) -> bool {
 
 struct Emitter<'d> {
     scope: Scope<'d>,
-    shapes: Vec<String>,
+    // Each declaration as the module and the stub write it.
+    shapes: Vec<(String, String)>,
     emitted: BTreeSet<DeclarationId>,
     defined: BTreeSet<DeclarationId>,
     members: Map<*const Field, String>,
@@ -211,7 +215,8 @@ impl Emitter<'_> {
         } else {
             let rendered = self.render(value, &name);
             let alias = self.typing("TypeAlias");
-            self.shapes.push(format!("{name}: {alias} = {rendered}"));
+            let line = format!("{name}: {alias} = {rendered}");
+            self.shapes.push((line.clone(), line));
         }
         self.merging = merging;
         self.defined.insert(id);
@@ -223,30 +228,59 @@ impl Emitter<'_> {
         }
     }
 
-    fn members<'t>(&mut self, fields: impl IntoIterator<Item = &'t Field>, name: &str) -> String {
+    fn members<'t>(
+        &mut self,
+        fields: impl IntoIterator<Item = &'t Field>,
+        name: &str,
+    ) -> Vec<(&'t Field, String)> {
         let members = fields.into_iter().map(|field| {
             let written = ptr::from_ref(field);
             if let Some(member) = self.members.get(&written) {
-                return member.clone();
+                return (field, member.clone());
             }
             let name = format!("{name}{}", type_identifier(&field.name));
             let rendered = self.render(&field.value, &name);
-            let key = quoted(&field.name);
             let member = if field.required {
-                format!("{key}: {rendered}")
+                rendered
             } else {
-                format!("{key}: {}[{rendered}]", self.typing("NotRequired"))
+                format!("{}[{rendered}]", self.typing("NotRequired"))
             };
             self.members.insert(written, member.clone());
-            member
+            (field, member)
         });
-        members.collect::<Vec<_>>().join(", ")
+        members.collect()
     }
 
-    fn typed_dict(&mut self, name: &str, members: &str) {
-        let (quoted, typed_dict) = (quoted(name), self.typing("TypedDict"));
-        self.shapes
-            .push(format!("{name} = {typed_dict}({quoted}, {{{members}}})"));
+    // The module keeps the functional form, whose values Python evaluates,
+    // so that NotRequired holds at run time. The stub puts each field's doc
+    // after it, unless a key cannot be written as a class attribute.
+    fn typed_dict(&mut self, name: &str, members: &[(&Field, String)]) {
+        let typed_dict = self.typing("TypedDict");
+        let entries = members
+            .iter()
+            .map(|(field, member)| format!("{}: {member}", quoted(&field.name)));
+        let entries = entries.collect::<Vec<_>>().join(", ");
+        let module = format!("{name} = {typed_dict}({}, {{{entries}}})", quoted(name));
+        let stub = if members.iter().all(|(field, _)| identifier(&field.name)) {
+            let lines = members.iter().map(|(field, member)| {
+                let doc = docstring(field_doc(field).as_slice(), 4, 0);
+                format!("    {}: {member}{doc}", field.name)
+            });
+            let header = format!("class {name}({typed_dict}):");
+            block(&header, &lines.collect::<Vec<_>>(), "    ")
+        } else {
+            let lines = members.iter().filter_map(|(field, _)| {
+                field_doc(field).map(|doc| format!("    {}: {doc}", plain(&field.name)))
+            });
+            let lines: Vec<String> = iter::once("Attributes:".into()).chain(lines).collect();
+            let doc = if lines.len() > 1 {
+                docstring(&lines, 0, 4)
+            } else {
+                String::new()
+            };
+            format!("{module}{doc}")
+        };
+        self.shapes.push((module, stub));
     }
 
     fn inline<'t>(&mut self, fields: impl IntoIterator<Item = &'t Field>, name: &str) -> String {
@@ -407,39 +441,39 @@ fn wrap(line: &str, hang: usize) -> Vec<String> {
     lines
 }
 
-fn docstring(tool: &Tool) -> String {
-    let Doc {
-        description,
-        arguments,
-        returns,
-    } = doc(tool);
-    let described = description.len();
-    let field = |path: &str, note: &str| format!("        {path}: {note}");
-    let lines = paragraphs([
-        description,
-        section(
-            &["Args:", "    **arguments: The tool's arguments."],
-            &arguments,
-            field,
-        ),
-        section(
-            &["Returns:", "    The tool's structured content."],
-            &returns,
-            field,
-        ),
-    ]);
+fn field_doc(field: &Field) -> Option<String> {
+    let doc = note(&field.description, &field.tags);
+    (!doc.is_empty()).then_some(doc)
+}
+
+// A quote can end the string only beside another quote or at a line's end.
+fn escaped(line: &str) -> String {
+    let line = line.replace('\\', "\\\\");
+    let mut runes = line.chars().peekable();
+    let mut escaped = String::with_capacity(line.len());
+    while let Some(rune) = runes.next() {
+        if rune == '"' && runes.peek().is_none_or(|&next| next == '"') {
+            escaped.push('\\');
+        }
+        escaped.push(rune);
+    }
+    escaped
+}
+
+// The docstring of lines, written at a column. A line that wraps continues
+// `hang` columns further in.
+fn docstring(lines: &[String], column: usize, hang: usize) -> String {
+    let pad = " ".repeat(column);
     let mut source = Vec::new();
     for (i, line) in lines.iter().enumerate() {
         let quotes = if i == 0 { "\"\"\"" } else { "" };
-        let line = line.replace('\\', "\\\\").replace('"', "\\\"");
-        let line = format!("        {quotes}{line}");
-        let hang = if i < described { 0 } else { 4 };
+        let line = format!("{pad}{quotes}{}", escaped(line));
         source.extend(wrap(line.trim_end(), indent(&line) + hang));
     }
     match source.as_slice() {
         [] => String::new(),
         [line] if line.chars().count() + 3 <= WIDTH => format!("\n{line}\"\"\""),
-        lines => format!("\n{}\n        \"\"\"", lines.join("\n")),
+        lines => format!("\n{}\n{pad}\"\"\"", lines.join("\n")),
     }
 }
 
@@ -450,7 +484,7 @@ fn write_method(
     method: &str,
     arguments: &[String],
 ) -> (String, String) {
-    let docstring = docstring(tool);
+    let docstring = docstring(&tool.description_lines(), 8, 0);
     let name = quoted(name);
     let call = format!("await self._caller.call_tool({name}, {{**arguments}})");
     let output = format!("Outputs.{method}");
@@ -545,10 +579,10 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         catalog.no_such_tool(methods.iter().map(String::as_str), "**")
     ));
     let mut body = vec![format!(
-        "class {class}:\n    def __init__(self, caller: Caller) -> None:\n        self._caller = caller\n\n    def __getattr__(self, name: _builtins.str) -> _typing.Any:\n        tool = name if name in _METHODS else _named(name, _METHODS)\n        if tool is None:\n            raise _builtins.AttributeError(name + {no_such_tool})\n        return _builtins.getattr(self, _METHODS[tool])"
+        "class {class}:\n{CLIENT_DOC}\n    def __init__(self, caller: Caller) -> None:\n        self._caller = caller\n\n    def __getattr__(self, name: _builtins.str) -> _typing.Any:\n        tool = name if name in _METHODS else _named(name, _METHODS)\n        if tool is None:\n            raise _builtins.AttributeError(name + {no_such_tool})\n        return _builtins.getattr(self, _METHODS[tool])"
     )];
     let mut declared = vec![format!(
-        "class {class}:\n    def __init__(self, caller: Caller) -> None: ..."
+        "class {class}:\n{CLIENT_DOC}\n    def __init__(self, caller: Caller) -> None: ..."
     )];
     for ((name, tool), method) in catalog.tools.iter().zip(&methods) {
         let prefix = type_identifier(name);
@@ -579,9 +613,12 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
             }
         }
     }
-    let mut types = emitter.shapes;
+    let (mut module_types, mut types): (Vec<String>, Vec<String>) =
+        emitter.shapes.into_iter().unzip();
     for (name, lines) in EXPORT_NAMES.iter().zip(&exports) {
-        types.push(block(&format!("class {name}:"), lines, "    "));
+        let exported = block(&format!("class {name}:"), lines, "    ");
+        module_types.push(exported.clone());
+        types.push(exported);
     }
     let (b, t) = (spelling.builtins, spelling.typing);
     let tools_type = format!("{b}list[{b}dict[{b}str, {t}Any]]");
@@ -590,7 +627,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         _ => format!("{IMPORTS}\n\n{SDK_IMPORTS}"),
     };
     let mut module = vec![imports];
-    module.extend(types.iter().cloned());
+    module.extend(module_types);
     module.push(format!(
         "TOOLS: {tools_type} = _json.loads({})",
         quoted(&encode_tools(tools))
