@@ -11,16 +11,10 @@ pub struct Finding {
 }
 
 enum Rule {
-    ParameterDescription {
-        parameter: String,
-    },
-    /// The hints are those of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations).
+    ParameterDescription { parameter: String },
     BehaviorHints,
-    /// See [outputSchema](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-outputschema).
     OutputSchema,
-    DistinctDescription {
-        earlier: String,
-    },
+    DistinctDescription { earlier: String },
 }
 
 pub fn check(listed: Vec<wire::Tool>) -> Result<Vec<Finding>, Refusal> {
@@ -87,19 +81,30 @@ pub fn encode(found: &[Finding]) -> String {
     let found: Vec<String> = found
         .iter()
         .map(|Finding { tool, rule }| {
-            let (rule, detail) = match rule {
+            let (rule, detail, spec) = match rule {
                 Rule::ParameterDescription { parameter } => (
                     "parameter-description",
                     format!(",\"parameter\":{}", quoted(parameter)),
+                    "https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema",
                 ),
-                Rule::BehaviorHints => ("behavior-hints", String::new()),
-                Rule::OutputSchema => ("output-schema", String::new()),
+                Rule::BehaviorHints => (
+                    "behavior-hints",
+                    String::new(),
+                    "https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations",
+                ),
+                Rule::OutputSchema => (
+                    "output-schema",
+                    String::new(),
+                    "https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-outputschema",
+                ),
                 Rule::DistinctDescription { earlier } => (
                     "distinct-description",
                     format!(",\"earlier\":{}", quoted(earlier)),
+                    "https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-description",
                 ),
             };
-            format!("{{\"rule\":\"{rule}\",\"tool\":{}{detail}}}", quoted(tool))
+            let tool = quoted(tool);
+            format!("{{\"rule\":\"{rule}\",\"tool\":{tool}{detail},\"spec\":\"{spec}\"}}")
         })
         .collect();
     format!("[{}]", found.join(","))

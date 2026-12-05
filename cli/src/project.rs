@@ -136,44 +136,46 @@ fn client(
 }
 
 #[derive(Deserialize)]
+struct Finding {
+    tool: String,
+    spec: String,
+    #[serde(flatten)]
+    rule: Rule,
+}
+
+#[derive(Deserialize)]
 #[serde(tag = "rule", rename_all = "kebab-case")]
-enum Finding {
+enum Rule {
     ParameterDescription {
-        tool: String,
         parameter: String,
     },
     /// The hints of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations).
-    BehaviorHints {
-        tool: String,
-    },
+    BehaviorHints,
     /// See [outputSchema](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-outputschema).
-    OutputSchema {
-        tool: String,
-    },
+    OutputSchema,
     DistinctDescription {
-        tool: String,
         earlier: String,
     },
 }
 
 impl Display for Finding {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        match self {
-            Finding::ParameterDescription { tool, parameter } => {
-                write!(
-                    formatter,
-                    "{tool}: parameter {parameter} has no description"
-                )
+        let Finding { tool, spec, rule } = self;
+        write!(formatter, "{tool}: ")?;
+        match rule {
+            Rule::ParameterDescription { parameter } => {
+                write!(formatter, "parameter {parameter} has no description")
             }
-            Finding::BehaviorHints { tool } => write!(
+            Rule::BehaviorHints => write!(
                 formatter,
-                "{tool}: declares no readOnlyHint, destructiveHint, idempotentHint or openWorldHint"
+                "declares no readOnlyHint, destructiveHint, idempotentHint or openWorldHint"
             ),
-            Finding::OutputSchema { tool } => write!(formatter, "{tool}: has no outputSchema"),
-            Finding::DistinctDescription { tool, earlier } => {
-                write!(formatter, "{tool}: has the same description as {earlier}")
+            Rule::OutputSchema => write!(formatter, "has no outputSchema"),
+            Rule::DistinctDescription { earlier } => {
+                write!(formatter, "has the same description as {earlier}")
             }
-        }
+        }?;
+        write!(formatter, "; see {spec}")
     }
 }
 

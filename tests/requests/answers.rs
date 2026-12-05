@@ -139,21 +139,28 @@ fn a_tool_is_read_as_tools_list_returns_it() {
 #[test]
 fn check_answers_each_quality_rule_a_tool_breaks_without_refusing() {
     let answered = r#""outputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}"#;
-    for (rule, tools, findings) in [
+    let spec = "https://modelcontextprotocol.io/specification/2025-11-25/schema";
+    for (rule, tools, anchor, findings) in [
         (
             "none",
             format!(
                 r#"[{{"name": "get_order", "description": "Get an order", "inputSchema": {{"properties": {{"orderId": {{"type": "string", "description": "The order"}}}}}}, {answered}}},
                 {{"name": "list_orders", "description": "List orders", "inputSchema": {{"type": "object"}}, "outputSchema": {{"type": "object"}}, "annotations": {{"destructiveHint": false}}}}]"#
             ),
-            "[]",
+            "",
+            vec![],
         ),
         (
             "parameter-description",
             format!(
                 r#"[{{"name": "get_order", "inputSchema": {{"properties": {{"orderId": {{"type": "string"}}, "status": {{"description": " "}}, "note": {{"description": "A note"}}, "any": true}}}}, {answered}}}]"#
             ),
-            r#"[{"rule":"parameter-description","tool":"get_order","parameter":"any"},{"rule":"parameter-description","tool":"get_order","parameter":"orderId"},{"rule":"parameter-description","tool":"get_order","parameter":"status"}]"#,
+            "tool-inputschema",
+            vec![
+                r#""tool":"get_order","parameter":"any""#,
+                r#""tool":"get_order","parameter":"orderId""#,
+                r#""tool":"get_order","parameter":"status""#,
+            ],
         ),
         (
             "behavior-hints",
@@ -161,13 +168,15 @@ fn check_answers_each_quality_rule_a_tool_breaks_without_refusing() {
                 {"name": "b", "inputSchema": {}, "outputSchema": {}, "annotations": {"title": "B"}},
                 {"name": "c", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": "yes"}},
                 {"name": "d", "inputSchema": {}, "outputSchema": {}, "annotations": {"openWorldHint": false}}]"#.into(),
-            r#"[{"rule":"behavior-hints","tool":"a"},{"rule":"behavior-hints","tool":"b"},{"rule":"behavior-hints","tool":"c"}]"#,
+            "toolannotations",
+            vec![r#""tool":"a""#, r#""tool":"b""#, r#""tool":"c""#],
         ),
         (
             "output-schema",
             r#"[{"name": "a", "inputSchema": {}, "annotations": {"readOnlyHint": false}},
                 {"name": "b", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": false}}]"#.into(),
-            r#"[{"rule":"output-schema","tool":"a"}]"#,
+            "tool-outputschema",
+            vec![r#""tool":"a""#],
         ),
         (
             "distinct-description",
@@ -179,10 +188,16 @@ fn check_answers_each_quality_rule_a_tool_breaks_without_refusing() {
                 {{"name": "e", "description": " ", "inputSchema": {{}}, {answered}}},
                 {{"name": "f", "inputSchema": {{}}, {answered}}}]"#
             ),
-            r#"[{"rule":"distinct-description","tool":"b","earlier":"a"}]"#,
+            "tool-description",
+            vec![r#""tool":"b","earlier":"a""#],
         ),
     ] {
-        assert_eq!(run(&check(&tools)), Ok(findings.into()), "{rule}");
+        let findings: Vec<String> = findings
+            .iter()
+            .map(|members| format!(r#"{{"rule":"{rule}",{members},"spec":"{spec}#{anchor}"}}"#))
+            .collect();
+        let findings = format!("[{}]", findings.join(","));
+        assert_eq!(run(&check(&tools)), Ok(findings), "{rule}");
     }
 }
 
