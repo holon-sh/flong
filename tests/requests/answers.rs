@@ -592,19 +592,36 @@ fn min_items_counts_the_json_integer_however_it_is_written() {
 
 #[test]
 fn clients_document_descriptions_and_limits_their_types_cannot_show() {
-    let tools = r#"[{"name": "t", "description": "Lists orders.\nNewest first.", "inputSchema": {"type": "object", "properties": {"after": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}], "default": null}, "limit": {"type": "integer", "maximum": 50, "description": "Page size."}}}}]"#;
-    for (target, limit) in [
+    let tools = r#"[{"name": "t", "description": "Lists orders.\nNewest first.", "inputSchema": {"type": "object", "properties": {"after": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}], "default": null, "description": "Cursor."}, "contact": {"anyOf": [{"type": "string", "minLength": 1}, {"type": "string", "minLength": 1, "format": "email"}]}, "limit": {"type": "integer", "maximum": 50, "description": "Page size."}, "page": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}}}}]"#;
+    for (target, notes) in [
         (
             "typescript",
-            "   * @param input.limit - Page size. (maximum 50)",
+            [
+                "   * @param input.after - Cursor. (default null, minimum 0)",
+                "   * @param input.limit - Page size. (maximum 50)",
+            ],
         ),
-        ("python", "                limit: Page size. (maximum 50)"),
-        ("go", "//   - limit: Page size. (maximum 50)"),
+        (
+            "python",
+            [
+                "                after: Cursor. (default null, minimum 0)",
+                "                limit: Page size. (maximum 50)",
+            ],
+        ),
+        (
+            "go",
+            [
+                "//   - after: Cursor. (default null, minimum 0)",
+                "//   - limit: Page size. (maximum 50)",
+            ],
+        ),
     ] {
         let text: String = files(&generate(target, "x", tools)).into_values().collect();
         assert!(text.contains("Lists orders."), "{target}");
         assert!(text.contains("Newest first."), "{target}");
-        assert!(text.lines().any(|line| line == limit), "{target}");
+        for note in notes {
+            assert!(text.lines().any(|line| line == note), "{target}: {note}");
+        }
     }
     let index = &files(&generate("typescript", "x", tools))["index.d.mts"];
     assert!(index.contains("Lists orders."), "{index}");
@@ -612,6 +629,6 @@ fn clients_document_descriptions_and_limits_their_types_cannot_show() {
         !index.contains("Newest") && !index.contains("Page size"),
         "{index}"
     );
-    let line = "  t: { after?: (number | null); limit?: number; }; // after: default null, minimum 0; limit: maximum 50";
+    let line = "  t: { after?: (number | null); contact?: (string | string); limit?: number; page?: number; }; // after: minimum 0; contact: minLength 1, format \"email\"; limit: maximum 50; page: minimum 0";
     assert!(index.lines().any(|found| found == line), "{index}");
 }

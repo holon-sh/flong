@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use crate::generate::Files;
@@ -7,7 +6,7 @@ use crate::names::Allocator;
 use crate::schema::{Literal, LiteralKind};
 use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Scope, Type};
 use crate::tools::{
-    Doc, Refusal, Tool, Tools, argument_facts, doc, encode_tools, paragraphs, plain, section,
+    Doc, Notes, Refusal, Tool, Tools, doc, encode_tools, paragraphs, plain, section,
 };
 
 const INDEX: &str = "// client(caller).<tool>(Inputs[tool]) resolves to Outputs[tool] (or callTool's result if absent) and throws ToolError if the tool fails. Full docs: client.d.mts.
@@ -175,14 +174,22 @@ fn write_summary(out: &mut String, tool: &Tool) {
     }
 }
 
-fn facts_comment(tool: &Tool) -> String {
-    let mut merged: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for (path, facts) in argument_facts(tool) {
-        merged.entry(path).or_default().push(facts);
-    }
-    let facts: Vec<String> = merged
+// Facts that say nothing to a caller: pydantic's default for an optional
+// argument, and the safe-integer bounds zod gives every integer.
+const IMPLIED: [&str; 3] = [
+    "default null",
+    "maximum 9007199254740991",
+    "minimum -9007199254740991",
+];
+
+fn facts_comment(arguments: &Notes) -> String {
+    let facts: Vec<String> = arguments
         .iter()
-        .map(|(path, facts)| format!("{path}: {}", facts.join(", ")))
+        .filter_map(|note| {
+            let facts = note.facts.iter().map(String::as_str);
+            let facts: Vec<&str> = facts.filter(|fact| !IMPLIED.contains(fact)).collect();
+            (!facts.is_empty()).then(|| format!("{}: {}", note.path, facts.join(", ")))
+        })
         .collect();
     if facts.is_empty() {
         return String::new();
@@ -190,12 +197,12 @@ fn facts_comment(tool: &Tool) -> String {
     format!(" // {}", facts.join("; "))
 }
 
-fn write_doc(out: &mut String, name: &str, tool: &Tool) {
+fn write_doc(out: &mut String, name: &str, doc: Doc) {
     let Doc {
         description,
         arguments,
         returns,
-    } = doc(tool);
+    } = doc;
     let parameter = |path: &str, note: &str| format!("@param input.{path} - {note}");
     let arguments = section(
         &["@param input - The tool's arguments."],
@@ -226,9 +233,10 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
     let mut exports = EXPORT_NAMES.map(|name| format!("export interface {name} {{\n"));
     let mut docs = String::from("export interface Docs {\n");
     for (name, tool) in &catalog.tools {
+        let doc = doc(&tools[name]);
+        let comments = [facts_comment(&doc.arguments), String::new()];
         write_summary(&mut exports[0], &tools[name]);
-        write_doc(&mut docs, name, &tools[name]);
-        let comments = [facts_comment(&tools[name]), String::new()];
+        write_doc(&mut docs, name, doc);
         for (index, shape) in tool.shapes().enumerate() {
             for &id in &shape.declared {
                 imported.push(scope.name(id));
