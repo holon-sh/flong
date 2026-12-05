@@ -92,9 +92,9 @@ def _words(name: _builtins.str) -> _builtins.list[_builtins.str]:
     return _re.findall(\"[a-z0-9]+\", _re.sub(\"([a-z0-9])([A-Z])\", r\"\\1 \\2\", name).lower())
 
 def _no_such_tool(name: _builtins.str, signatures: _builtins.list[_builtins.list[_builtins.str]]) -> _builtins.str:
-    guess = _builtins.set(_words(name))
-    ranked = _builtins.sorted(signatures, key=lambda tool: -_builtins.sum(word in guess for word in _words(tool[0])))
-    return f\"{name}: no such tool; the tools are \" + \", \".join(f\"{tool}({arguments})\" for tool, arguments in ranked)";
+    guess = set(_words(name))
+    ranked = sorted(signatures, key=lambda tool: -sum(word in guess for word in _words(tool[0])))
+    return f\"{name}: no such tool; the tools are \" + \", \".join(signature for _, signature in ranked)";
 
 fn identifier(name: &str) -> bool {
     let mut bytes = name.bytes();

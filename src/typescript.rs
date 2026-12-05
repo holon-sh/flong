@@ -25,7 +25,7 @@ const noSuchTool = name => {
   const guess = new Set(words(name));
   const shared = ([tool]) => words(tool).filter(word => guess.has(word)).length;
   const ranked = [...signatures].sort((a, b) => shared(b) - shared(a));
-  return `no such tool; the tools are ${ranked.map(([tool, input]) => `${tool}(${input})`).join(", ")}`;
+  return `no such tool; the tools are ${ranked.map(([, signature]) => signature).join(", ")}`;
 };
 export function client(caller) {
   const call = async (tool, structured, input) => {

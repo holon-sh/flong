@@ -162,7 +162,7 @@ impl Catalog {
         tools.map(|tool| names.unique(&name(tool))).collect()
     }
 
-    /// Each tool's name and arguments as a list literal that JavaScript and Python both read.
+    /// Each tool's name and signature as a list literal that JavaScript and Python both read.
     pub fn signatures<'n>(&self, names: impl IntoIterator<Item = &'n str>, unpack: &str) -> String {
         let declarations = &self.declarations;
         let signatures = self.tools.values().zip(names).map(|(tool, name)| {
@@ -184,8 +184,8 @@ impl Catalog {
                 });
                 format!("{unpack}{{{}}}", fields.collect::<Vec<_>>().join(", "))
             });
-            let alternatives = alternatives.collect::<Vec<_>>().join(" | ");
-            format!("[{}, {}]", quoted(name), quoted(&alternatives))
+            let signature = format!("{name}({})", alternatives.collect::<Vec<_>>().join(" | "));
+            format!("[{}, {}]", quoted(name), quoted(&signature))
         });
         format!("[{}]", signatures.collect::<Vec<_>>().join(", "))
     }

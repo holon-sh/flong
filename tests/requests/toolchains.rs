@@ -772,9 +772,9 @@ assert.throws(() => client({}).wikipediaSearch, { message: "wikipediaSearch: no 
         r#"from wiki import Wiki
 
 try:
-    Wiki(None).wikipedia_search
+    Wiki(None).wikipediaSearch
 except AttributeError as error:
-    assert str(error) == "wikipedia_search: no such tool; the tools are search_wikipedia(**{}), test_wikipedia_connectivity(**{}), get_article(**{})", error
+    assert str(error) == "wikipediaSearch: no such tool; the tools are search_wikipedia(**{}), test_wikipedia_connectivity(**{}), get_article(**{})", error
 else:
     raise AssertionError
 "#,
