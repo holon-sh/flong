@@ -46,6 +46,7 @@ pub struct Field {
     pub name: String,
     pub value: Type,
     pub required: bool,
+    pub tags: Vec<String>,
 }
 
 impl Type {
@@ -117,7 +118,10 @@ impl Declarations {
             open |= matches!(rest, Rest::Open { .. });
             for field in own {
                 let previous: Option<&Field> = fields.insert(field.name.as_str(), field);
-                if previous.is_some_and(|previous| previous != field) {
+                let differs = |previous: &Field| {
+                    (previous.required, &previous.value) != (field.required, &field.value)
+                };
+                if previous.is_some_and(differs) {
                     return None;
                 }
             }
@@ -200,13 +204,17 @@ fn candidate(value: &Parsed) -> bool {
         || matches!(value.kind(), Kind::Object { fields, .. } if !fields.is_empty())
 }
 
-pub fn parse_catalog(tools: &Tools, declares: Declares) -> Result<Catalog, Refusal> {
+pub fn parse_catalog(
+    tools: &Tools,
+    declares: Declares,
+    tagged_inputs: bool,
+) -> Result<Catalog, Refusal> {
     let mut cyclic = Vec::new();
     let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
     for tool in tools.values() {
-        inputs.push(parse_shape(&tool.input, &mut cyclic)?);
+        inputs.push(parse_shape(&tool.input, &mut cyclic, tagged_inputs)?);
         if let Some(output) = &tool.output {
-            outputs.push(parse_shape(output, &mut cyclic)?);
+            outputs.push(parse_shape(output, &mut cyclic, false)?);
         }
     }
     let mut declarations = Declarations::default();
@@ -292,6 +300,7 @@ fn share(
                 name: name.clone(),
                 value: sharing.rewrite(value),
                 required: true,
+                tags: Vec::new(),
             })
             .collect();
         sharing.build();
@@ -419,6 +428,7 @@ impl<'s> Sharing<'s> {
                         name: field.name.clone(),
                         value: self.rewrite(&field.value),
                         required: field.required,
+                        tags: field.tags.clone(),
                     })
                     .collect(),
                 rest: self.rewrite_rest(rest),
