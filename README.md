@@ -13,6 +13,11 @@
 
 <p align="center"><a href="https://flong.holon.tools">Try it in your browser</a> · <a href="https://flong.holon.tools/docs/">Docs</a> · <a href="https://flong.holon.tools/docs/library/">Library</a></p>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/typecheck-dark.gif">
+  <img src=".github/typecheck-light.gif" alt="An editor connecting to Hugging Face's MCP server with the official SDK, in Python, then TypeScript. In each, completion lists the server's tools, then passing one repository ID to hub_repo_details as a string, and calling a misspelled hub_search, are underlined with what mypy and tsc say of them: in TypeScript, Type 'string' is not assignable to type 'string[]', and Property 'hub_search' does not exist.">
+</picture>
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/benchmark-dark.svg">
@@ -50,47 +55,35 @@ flong check
 
 A generated client calls its server through the language's official MCP SDK, and a wrong tool name or argument is a type error.
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/typecheck-dark.gif">
-    <img src=".github/typecheck-light.gif" width="720" alt="A TypeScript editor using the Hugging Face client. Completion lists the server's tools; calling hub_repo_search with limit &quot;3&quot; is underlined: Type 'string' is not assignable to type 'number'. Calling hub_search is underlined: Property 'hub_search' does not exist.">
-  </picture>
-</p>
-
 ### Python
 
 ```python
+from mcp import Client
+
 from clients.huggingface import Huggingface
 
-huggingface = Huggingface(client)
-await huggingface.hub_repo_search(query="llama")
+async with Client("https://huggingface.co/mcp") as client:
+    huggingface = Huggingface(client)
+    await huggingface.hub_repo_details(repo_ids=["openai/gpt-oss-120b"])
 
-await huggingface.hub_repo_details()
-# error: Missing named argument "repo_ids" for "hub_repo_details" of "Huggingface"  [call-arg]
+    await huggingface.hub_repo_details(repo_ids="openai/gpt-oss-120b")
+    # error: Argument "repo_ids" to "hub_repo_details" of "Huggingface" has incompatible type "str"; expected "list[str]"  [arg-type]
 ```
 
 ### TypeScript
 
 ```ts
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { client } from "./clients/huggingface/index.mjs";
 
+const mcp = new Client({ name: "app", version: "1.0.0" });
+await mcp.connect(new StreamableHTTPClientTransport(new URL("https://huggingface.co/mcp")));
+
 const huggingface = client(mcp);
-await huggingface.hub_repo_search({ query: "llama" });
+await huggingface.hub_repo_details({ repo_ids: ["openai/gpt-oss-120b"] });
 
-await huggingface.hub_repo_search({ limit: "3" });
-// error TS2322: Type 'string' is not assignable to type 'number'.
-```
-
-### Go
-
-```go
-import "example.com/app/clients/huggingface"
-
-client := huggingface.Client{Caller: session}
-client.HubRepoSearch(ctx, huggingface.HubRepoSearchInput{Query: &query})
-
-client.HubSearch(ctx, huggingface.HubRepoSearchInput{Query: &query})
-// client.HubSearch undefined (type huggingface.Client has no field or method HubSearch)
+await huggingface.hub_search({ query: "llama" });
+// error TS2339: Property 'hub_search' does not exist on type 'Client<…>'.
 ```
 
 ## Usage
