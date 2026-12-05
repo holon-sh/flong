@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -247,6 +248,176 @@ fn check_names_a_server_it_refuses_or_cannot_list() {
             .exits(code)
             .names(named);
     }
+}
+
+#[test]
+fn generate_and_check_answer_as_the_library_does_for_the_tools_a_server_lists() {
+    const ORDER: &str = r#""name":"get_order","inputSchema":{"type":"object","properties":{"id":{"type":"string"}}}"#;
+    let tool = |members: &str| format!("{{{ORDER}{members}}}");
+    let property = |schema: &str| {
+        format!(
+            r#"{{"name":"get_order","inputSchema":{{"type":"object","properties":{{"id":{schema}}}}}}}"#
+        )
+    };
+    let cases = [
+        (true, vec![vec![tool("")]]),
+        (
+            true,
+            vec![vec![tool(r#","annotations":{"readOnlyHint":"yes"}"#)]],
+        ),
+        (true, vec![vec![tool(r#","annotations":"x""#)]]),
+        (true, vec![vec![tool(r#","annotations":{"title":5}"#)]]),
+        (true, vec![vec![tool(r#","annotations":null"#)]]),
+        (true, vec![vec![tool(r#","description":5"#)]]),
+        (true, vec![vec![tool(r#","description":null"#)]]),
+        (true, vec![vec![tool(r#","description":"\ud800""#)]]),
+        (true, vec![vec![tool(r#","title":5"#)]]),
+        (true, vec![vec![tool(r#","icons":"x""#)]]),
+        (true, vec![vec![tool(r#","icons":[{}]"#)]]),
+        (true, vec![vec![tool(r#","_meta":"x""#)]]),
+        (
+            true,
+            vec![vec![tool(r#","execution":{"taskSupport":"optional"}"#)]],
+        ),
+        (false, vec![vec![tool(r#","outputSchema":null"#)]]),
+        (false, vec![vec![tool(r#","outputSchema":true"#)]]),
+        (false, vec![vec![r#"{"name":"get_order"}"#.into()]]),
+        (
+            false,
+            vec![vec![r#"{"name":"get_order","inputSchema":null}"#.into()]],
+        ),
+        (
+            false,
+            vec![vec![r#"{"name":"get_order","inputSchema":true}"#.into()]],
+        ),
+        (
+            true,
+            vec![vec![
+                r#"{"name":"get_order","inputSchema":{"properties":{}}}"#.into(),
+            ]],
+        ),
+        (
+            false,
+            vec![vec![r#"{"inputSchema":{"type":"object"}}"#.into()]],
+        ),
+        (
+            false,
+            vec![vec![r#"{"name":5,"inputSchema":{"type":"object"}}"#.into()]],
+        ),
+        (
+            true,
+            vec![vec![
+                r#"{"name":"first","name":"get_order","inputSchema":{"type":"object"}}"#.into(),
+            ]],
+        ),
+        (
+            true,
+            vec![vec![property(
+                r#"{"type":"string"},"id":{"type":"integer"}"#,
+            )]],
+        ),
+        (
+            true,
+            vec![vec![property(r#"{"type":"number","maximum":1e3}"#)]],
+        ),
+        (
+            true,
+            vec![vec![property(
+                r#"{"type":"number","maximum":0.1000000000000000055511151231257827}"#,
+            )]],
+        ),
+        (
+            true,
+            vec![vec![property(r#"{"type":"number","maximum":1e400}"#)]],
+        ),
+        (
+            true,
+            vec![vec![property(r#"{"const":18446744073709551616}"#)]],
+        ),
+        (true, vec![vec![property(r#"{"const":-0}"#)]]),
+        (false, vec![vec!["5".into()]]),
+        (
+            true,
+            vec![
+                vec![tool("")],
+                vec![r#"{"name":"list_orders","inputSchema":{"type":"object"}}"#.into()],
+            ],
+        ),
+    ];
+    for (i, (accepted, pages)) in cases.into_iter().enumerate() {
+        let manifests = [
+            ("package.json", PACKAGE_JSON),
+            ("pyproject.toml", PYPROJECT_TOML),
+            ("go.mod", GO_MOD),
+        ];
+        let project = Project::new(&format!("listed-{i}"), &manifests);
+        let files: Vec<String> = pages
+            .iter()
+            .enumerate()
+            .map(|(page, tools)| {
+                let text = format!("[{}]", tools.join(","));
+                let path = project.write(&format!("page-{page}.json"), text.as_bytes());
+                format!("'{}'", path.display())
+            })
+            .collect();
+        let listed = format!("[{}]", pages.concat().join(","));
+        let answers = ["typescript", "python", "go"].map(|target| {
+            let request =
+                format!(r#"{{"generate":{{"target":"{target}","name":"stub","tools":{listed}}}}}"#);
+            flong::run(request.into_bytes())
+        });
+        let found = flong::run(format!(r#"{{"check":{listed}}}"#).into_bytes());
+        let server = format!("stub=python3 '{SERVER}' listed {}", files.join(" "));
+        let outcome = project.generate(&[&server]);
+        let checked = flong(&["check", "-s", &server], &[]);
+        if accepted {
+            outcome.exits(0);
+            let found: Vec<BTreeMap<String, String>> =
+                serde_json::from_str(&found.unwrap()).unwrap();
+            let printed = found.iter().map(|finding| {
+                let (message, spec) = (&finding["message"], &finding["spec"]);
+                format!("stub: {message}; see {spec}\n")
+            });
+            checked.exits(0);
+            assert_eq!(checked.output, printed.collect::<String>(), "{listed}");
+            for answer in answers {
+                let files: BTreeMap<String, String> =
+                    serde_json::from_str(&answer.unwrap()).unwrap();
+                for (file, text) in files {
+                    let written = project.read(&format!("clients/stub/{file}"));
+                    assert_eq!(
+                        written.as_deref(),
+                        Some(text.as_str()),
+                        "{file} for {listed}"
+                    );
+                }
+            }
+        } else {
+            outcome.exits(1);
+            let refusals = answers.map(Result::unwrap_err);
+            let named = refusals
+                .iter()
+                .any(|refusal| outcome.message.contains(refusal));
+            assert!(named, "{} is none of {refusals:?}", outcome.message);
+            checked.exits(1).names(&found.unwrap_err());
+            assert!(
+                !project.0.join("clients").exists(),
+                "{listed} wrote a client"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_url_that_answers_in_a_session_with_events_is_listed() {
+    let project = Project::new("events", &[("go.mod", GO_MOD)]);
+    let server = HttpServer::start("events");
+    let named = format!("orders={}", server.1);
+    project
+        .generate_with(&[&named], &[("ORDERS_MCP_TOKEN", "right")])
+        .exits(0);
+    let client = project.read("clients/orders/client.go").unwrap();
+    assert!(client.contains(") GetOrder("), "{client}");
 }
 
 #[test]

@@ -126,11 +126,13 @@ fn languages(dir: &Path) -> Result<Vec<&'static Language>, String> {
 fn client(
     language: &Language,
     name: &str,
-    tools: &Value,
+    tools: impl Display,
 ) -> Result<BTreeMap<String, String>, Failure> {
-    let request = json!({"generate": {"target": language.target, "name": name, "tools": tools}});
+    let (target, quoted) = (json!(language.target), json!(name));
+    let request =
+        format!(r#"{{"generate":{{"target":{target},"name":{quoted},"tools":{tools}}}}}"#);
     let refused = |message| Failure::refused(format!("{name}: {message}"));
-    let answer = flong::run(request.to_string().into_bytes()).map_err(refused)?;
+    let answer = flong::run(request.into_bytes()).map_err(refused)?;
     Ok(serde_json::from_str(&answer).expect("generate answers with files"))
 }
 
@@ -140,7 +142,7 @@ pub fn generate(dir: &Path, servers: &[Server]) -> Result<(), Failure> {
     for server in servers {
         let directory = server.directory();
         for language in &languages {
-            client(language, server.name, &json!([]))?;
+            client(language, server.name, "[]")?;
             if language.unusable.contains(&directory.as_str()) {
                 return Err(Failure::refused(format!(
                     "{}: {} cannot import clients/{directory}; choose another name",
