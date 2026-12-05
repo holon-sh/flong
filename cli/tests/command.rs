@@ -58,6 +58,7 @@ impl Project {
 
 struct Outcome {
     code: Option<i32>,
+    output: String,
     message: String,
 }
 
@@ -80,6 +81,7 @@ fn flong(words: &[&str], variables: &[(&str, &str)]) -> Outcome {
         .unwrap();
     Outcome {
         code: output.status.code(),
+        output: String::from_utf8(output.stdout).unwrap(),
         message: String::from_utf8(output.stderr).unwrap(),
     }
 }
@@ -120,7 +122,7 @@ fn words_outside_the_usage_get_the_usage() {
         "generate . -s",
         "generate . .. -s orders=server",
         "generate --all -s orders=server",
-        "check -s orders=server",
+        "check . -s orders=server",
         "run request.json",
     ] {
         let words: Vec<&str> = words.split_whitespace().collect();
@@ -195,6 +197,55 @@ fn a_command_is_run_by_the_shell_and_every_page_of_its_tools_is_listed() {
     let client = project.read("clients/my_orders/client.go").unwrap();
     for expected in ["\npackage myorders\n", ") TwoWords(", ") FromEnvironment("] {
         assert!(client.contains(expected), "{expected} is not in {client}");
+    }
+}
+
+#[test]
+fn check_prints_what_each_servers_tools_leave_out_and_generate_does_not() {
+    let servers = [
+        command("orders", "get_order list_orders"),
+        command("users", "get_user"),
+    ];
+    let spec = "https://modelcontextprotocol.io/specification/2025-11-25/schema";
+    let hints = "readOnlyHint, destructiveHint, idempotentHint or openWorldHint";
+    let mut expected = String::new();
+    for (server, tool) in [
+        ("orders", "get_order"),
+        ("orders", "list_orders"),
+        ("users", "get_user"),
+    ] {
+        expected += &format!("{server}: {tool}: declares no {hints}; see {spec}#toolannotations\n");
+        expected +=
+            &format!("{server}: {tool}: has no outputSchema; see {spec}#tool-outputschema\n");
+    }
+    let checked = flong(&["check", "-s", &servers[0], "-s", &servers[1]], &[]);
+    checked.exits(0);
+    assert_eq!(
+        (checked.output.as_str(), checked.message.as_str()),
+        (expected.as_str(), "")
+    );
+    let project = Project::new("quiet", &[("go.mod", GO_MOD)]);
+    let generated = project.generate(&[&servers[0], &servers[1]]);
+    generated.exits(0);
+    assert_eq!(
+        (generated.output.as_str(), generated.message.as_str()),
+        ("", "")
+    );
+}
+
+#[test]
+fn check_names_a_server_it_refuses_or_cannot_list() {
+    for (server, code, named) in [
+        (command("broken", "get_order ''"), 1, "broken: tool name"),
+        (
+            "down=http://127.0.0.1:1/mcp".into(),
+            2,
+            "http://127.0.0.1:1/mcp",
+        ),
+    ] {
+        flong(&["check", "-s", &server], &[])
+            .exits(code)
+            .names(named);
     }
 }
 

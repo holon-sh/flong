@@ -67,6 +67,7 @@ jobs:
           merge-multiple: true
       - name: Build the npm packages and the wheels
         run: |
+          npm ci --prefix tooling
           python3 packaging/package.py ${{ inputs.tag }} binaries packages
           npm pack ./packages/*/ --pack-destination packages
       - name: npx and uvx run the packaged binary
