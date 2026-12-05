@@ -4,7 +4,7 @@ use crate::generate::Files;
 use crate::json::quoted;
 use crate::names::Allocator;
 use crate::schema::{Literal, LiteralKind};
-use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Scope, Type};
+use crate::share::{Catalog, Declarations, EXPORT_NAMES, Field, Rest, Scope, Type};
 use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, section};
 
 const CLIENT: &str = r#"export class ToolError extends Error {
@@ -16,7 +16,6 @@ const CLIENT: &str = r#"export class ToolError extends Error {
   }
 }
 const text = result => Array.isArray(result.content) ? result.content.filter(part => part.type === "text").map(part => part.text).join("\n") : "";
-const signature = ({ name, inputSchema: { properties = {}, required = [] } }) => `${name}({${Object.keys(properties).map(key => required.includes(key) ? key : `${key}?`).join(", ")}})`;
 export function client(caller) {
   const call = async (tool, structured, input) => {
     const result = await caller.callTool({ name: tool, arguments: input });
@@ -28,7 +27,7 @@ export function client(caller) {
   return new Proxy(Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, input)])), {
     get(methods, key) {
       if (typeof key === "symbol" || key in methods || key === "then" || key === "toJSON") return methods[key];
-      throw new ToolError(key, undefined, `no such tool; the tools are ${tools.map(signature).join(", ")}`);
+      throw new ToolError(key, undefined, `no such tool; the tools are ${signatures}`);
     },
   });
 }
@@ -38,7 +37,7 @@ const CLIENT_TYPES: &str = "export interface Tool { readonly name: string; reado
 export declare const tools: readonly Tool[];
 export interface Result { readonly [key: string]: unknown }
 export interface Caller<R extends Result = Result> { callTool(params: { name: string; arguments?: Record<string, unknown> }): Promise<R> }
-export declare class ToolError extends Error { readonly tool: string; readonly result: Result }
+export declare class ToolError extends Error { readonly tool: string; readonly result: Result | undefined }
 export type Client<R extends Result = Result> = { readonly [T in keyof Inputs]: (...input: {} extends Inputs[T] ? [input?: Inputs[T]] : [input: Inputs[T]]) => Promise<T extends keyof Outputs ? Outputs[T] : R> };
 export declare function client<R extends Result>(caller: Caller<R>): Client<R>;
 ";
@@ -196,14 +195,50 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> String {
     types + &exports.join("}\n") + "}\n"
 }
 
+fn expanded<'t>(value: &'t Type, declarations: &'t Declarations) -> &'t Type {
+    match value.unwrapped() {
+        Type::Declared(id) => declarations[*id].value.unwrapped(),
+        value => value,
+    }
+}
+
+fn signatures(catalog: &Catalog) -> String {
+    let declarations = &catalog.declarations;
+    let signatures = catalog.tools.iter().map(|(name, tool)| {
+        let alternatives = match expanded(&tool.input.value, declarations) {
+            Type::Union(items) if !items.is_empty() => items.as_slice(),
+            value => std::slice::from_ref(value),
+        };
+        let alternatives = alternatives.iter().map(|alternative| {
+            let items = match expanded(alternative, declarations) {
+                Type::Intersection(items) => items.as_slice(),
+                value => std::slice::from_ref(value),
+            };
+            let Some(merged) = declarations.merged(items, |_| true) else {
+                return "...".to_string();
+            };
+            let fields = merged.fields.iter().map(|field| {
+                let optional = if field.required { "" } else { "?" };
+                format!("{}{optional}", field.name)
+            });
+            format!("{{{}}}", fields.collect::<Vec<_>>().join(", "))
+        });
+        format!("{name}({})", alternatives.collect::<Vec<_>>().join(" | "))
+    });
+    signatures.collect::<Vec<_>>().join(", ")
+}
+
 pub fn package(_: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
     let scope = Scope::new(catalog, Allocator::reserving(&EXPORT_NAMES));
     let types = write_types(catalog, tools, &scope) + CLIENT_TYPES;
     let tools = quoted(&encode_tools(tools));
+    let signatures = quoted(&signatures(catalog));
     Ok(vec![
         (
             "index.mjs",
-            format!("export const tools = JSON.parse({tools});\n{CLIENT}"),
+            format!(
+                "export const tools = JSON.parse({tools});\nconst signatures = {signatures};\n{CLIENT}"
+            ),
         ),
         ("index.d.mts", types),
     ])
