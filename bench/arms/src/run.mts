@@ -11,7 +11,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
-import { ARMS, runEpisode, type Arm, type Episode } from "./agent.mts";
+import { ARMS, language, runEpisode, type Arm, type Episode } from "./agent.mts";
+import { pythonRuntime } from "./sandbox.mts";
 import { connect, writeWorkspace, flongBinary, type ServerSpec, type Connected } from "./servers.mts";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -59,6 +60,7 @@ const tasks = await adapter.tasks(opt.tasks ? opt.tasks.split(",") : []);
 const arms = opt.arms!.split(",") as Arm[];
 const builds = Object.fromEntries(arms.map((a) => [a, buildOf(flongBinary(a))]));
 for (const a of arms.filter((a) => a.startsWith("flong"))) console.log(`${a}: flong ${builds[a].commit.slice(0, 7)} (binary sha256 ${builds[a].sha256.slice(0, 12)})`);
+if (arms.some((a) => language(a) === "Python")) await pythonRuntime();  // before any episode, so a failure costs nothing
 const client = new Anthropic({ maxRetries: 8, timeout: 600_000 });
 
 const jobs: { model: string; task: BenchTask; rep: number; taskIndex: number }[] = [];

@@ -5,8 +5,8 @@
 // network modules refuse to load. Every tool call leaves through the IPC channel; the harness makes
 // the MCP call and sends the result back.
 //
-// Message in:  {code, arm: "raw" | "flong", servers: [{name, client?}], timeoutMs}
-// Message out: {ok, output} | {ok: false, output, error}
+// Message in:  {code, arm: "raw" | "flong", servers: [{name, client?}]}
+// Message out: {ok, output}; the harness cuts the output to its limit
 
 import module from "node:module";
 import ts from "typescript";
@@ -50,7 +50,7 @@ const unwrap = (name, result) => {
   return result.structuredContent ?? result;
 };
 
-async function run({ code, arm, servers, maxOutput }) {
+async function run({ code, arm, servers }) {
   const lines = [];
   const show = (args) => args.map((a) => (typeof a === "string" ? a : inspect(a, { depth: 6, breakLength: 120 }))).join(" ");
   const sandboxConsole = { log: (...a) => lines.push(show(a)), error: (...a) => lines.push(show(a)), warn: (...a) => lines.push(show(a)), info: (...a) => lines.push(show(a)) };
@@ -68,7 +68,6 @@ async function run({ code, arm, servers, maxOutput }) {
     let output = lines.join("\n");
     if (ok && value !== undefined) output += (output ? "\n" : "") + "=> " + (typeof value === "string" ? value : inspect(value, { depth: 8, breakLength: 120, maxArrayLength: 200 }));
     if (!ok) output += (output ? "\n" : "") + `${error.name ?? "Error"}: ${error.message}`;
-    if (output.length > maxOutput) output = output.slice(0, maxOutput) + `\n[output truncated at ${maxOutput} characters]`;
     return { ok, output };
   };
   let js;

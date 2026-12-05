@@ -21,6 +21,10 @@ All arms use the same model, settings, task text, system prompt from the benchma
 | `tools` | The servers' MCP tools as native tools | Their names, descriptions and input schemas, sent with every request, as tool calling works |
 | `raw` | `execute` (runs TypeScript), `read_workspace_file`, `list_workspace` | `servers/<name>/tools.json`: the tools/list result, exactly as served |
 | `flong` | `execute`, `read_workspace_file`, `list_workspace` | `servers/<name>/index.d.mts`: flong's declarations, with each tool's documentation |
+| `raw-py` | `execute` (runs Python), `read_workspace_file`, `list_workspace` | `servers/<name>/tools.json`, as in `raw` |
+| `flong-py` | `execute` (runs Python), `read_workspace_file`, `list_workspace` | `servers/<name>/__init__.pyi`: flong's Python declarations, with each tool's documentation (and `__init__.py`, the client) |
+
+The Python arms repeat the two code-mode arms in another language, so that a difference between raw JSON and flong can be told apart from a difference between languages. Their environment paragraph and `execute` description are the TypeScript ones with Python's name and call syntax. `flong-py` runs flong built from main (`FLONG_PY`), whose Python client has the docstrings of PR #54; the TypeScript arms keep their build, and every record carries the build its arm used. The two primary comparisons below are unchanged.
 
 **What the code-mode arms share.** In both, programs reach the servers through the same relay with the same result handling:
 
@@ -28,13 +32,13 @@ All arms use the same model, settings, task text, system prompt from the benchma
 - a tool with an output schema returns its structured content;
 - otherwise the call returns the raw result.
 
-The only differences are the description the agent reads and the call syntax: `servers.x.callTool("t", args)` against `servers.x.t(args)`.
+The only differences are the description the agent reads and the call syntax: `servers.x.callTool("t", args)` against `servers.x.t(args)`, and in Python `servers.x.call_tool("t", args)` against `servers.x.t(**args)`. The raw Python call behaves as the TypeScript one; flong's Python client behaves as generated (a `ToolError` for an error result).
 
 **Nothing is pasted into context.** The agent decides what to read. No arm gets strategy hints such as "prefer one program".
 
-**Programs run in a sandbox.** Each runs in its own Node process, with no credentials in its environment and with Node's permission model on. It can read the workspace (in both code-mode arms) and nothing else, can't write files, can't start processes and has no network: the fetch-style globals are deleted and the network modules refuse to load. Its tool calls leave only through the harness's relay. `src/sandbox-check.mts` probes ten ways out.
+**Programs run in a sandbox.** A TypeScript program runs in its own Node process, with no credentials in its environment and with Node's permission model on. It can read the workspace (in both code-mode arms) and nothing else, can't write files, can't start processes and has no network: the fetch-style globals are deleted and the network modules refuse to load. CPython has no permission model, so a Python program runs in its own container instead (`python:3.13.18-slim`, with `mcp` 2.3.0 as `tooling/` pins it), where the kernel enforces the same limits: no network (`--network none`), only `PATH` and `LANG` in its environment, none of the host's files (it sees the image, the workspace and the packages, all read-only, and nothing is writable), no other processes (`--pids-limit 1`), as user nobody with no capabilities. Either way, a program is the body of an async function with `servers` in scope, gets 120 seconds, and its output is cut at 50,000 characters; its tool calls leave only through the harness's relay. `src/sandbox-check.mts` probes ten ways out for TypeScript and eleven for Python.
 
-**Arm order** is balanced within each task: a task's runs take the cyclic rotations of the arm list (reversed for every other task), so over three runs each arm holds each position once.
+**Arm order** is balanced within each task: a task's runs take the cyclic rotations of the arm list (reversed for every other task), so over as many runs as there are arms (three for `tools`, `raw` and `flong`) each arm holds each position once.
 
 ## Benchmarks
 
@@ -87,7 +91,7 @@ The main study runs every task 5 times on Haiku and 3 times on Sonnet (whose run
 ## Validity checks
 
 - **Grader.** Before any arm runs, each task's grader is run on the untouched initial state and must fail there (`src/precheck.mts`). The MCP-Atlas judge must pass each task's claims written out as an answer and fail the same with altered digits and another task's claims (`src/judge-check.mts`).
-- **Sandbox.** `src/sandbox-check.mts` must report every probe blocked except reading the workspace.
+- **Sandbox.** `src/sandbox-check.mts` must report every probe blocked except reading the workspace. `src/python-check.mts` runs both Python arms against a stub relay with clients generated from stored real tool lists: a normal call, a tool error, a structured result, a misspelled and an unknown tool name, a tool timeout, the output limit and the time limit; each raw case must print the same in TypeScript.
 - **State.** Every episode starts from fresh state: a database copied from its template, a fresh copy of the file tree, a fresh MCP-Atlas container.
 - **Ground truth.** It is kept out of the workspace and the sandbox.
 - **Transcripts.** Every pilot transcript is read for harness faults before the main run.
