@@ -503,6 +503,27 @@ fn a_definition_never_takes_the_name_of_an_export() {
     assert_eq!(declared(&types, TYPESCRIPT_INPUT), ["Types2"].into());
 }
 
+#[test]
+fn a_go_field_keeps_every_word_and_widens_no_other() {
+    let words = "_page".repeat(20_000);
+    let types = types(
+        "go",
+        &format!(
+            r#"{{"type": "object", "properties": {{"get{words}_and_delete": {{}}, "get{words}_and_update": {{}}, "id": {{}}}}}}"#
+        ),
+    );
+    let words = "Page".repeat(20_000);
+    for field in [
+        format!("Get{words}AndDelete"),
+        format!("Get{words}AndUpdate"),
+        "Id".into(),
+    ] {
+        let line = format!("\t{field} json.RawMessage ");
+        let end = &field[field.len().saturating_sub(16)..];
+        assert!(types.contains(&line), "no unpadded field ending {end}");
+    }
+}
+
 fn declared_types(tools: &[String]) -> BTreeMap<String, String> {
     let tools = format!("[{}]", tools.join(","));
     files(&generate("typescript", "notebooks", &tools))["index.d.mts"]

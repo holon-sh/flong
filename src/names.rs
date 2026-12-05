@@ -41,7 +41,7 @@ pub fn ascii_words(text: &str) -> impl Iterator<Item = &str> {
         .filter(|word| !word.is_empty())
 }
 
-const LONGEST_IDENTIFIER: usize = 128;
+pub const LONGEST_IDENTIFIER: usize = 128;
 
 fn capitalized(value: &str, longest: usize) -> String {
     let mut name = String::new();
@@ -71,6 +71,10 @@ pub fn type_identifier(value: &str) -> String {
 
 pub fn method_identifier(tool: &str) -> String {
     identifier(tool, usize::MAX)
+}
+
+pub fn field_identifier(property: &str) -> String {
+    identifier(property, usize::MAX)
 }
 
 pub fn server_identifier(name: &str) -> Result<String, Refusal> {

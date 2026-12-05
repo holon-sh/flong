@@ -4,7 +4,8 @@ use std::slice;
 use crate::generate::Files;
 use crate::json::{Value, encode, quoted};
 use crate::names::{
-    Allocator, Map, method_identifier, server_identifier, type_identifier, unusable,
+    Allocator, LONGEST_IDENTIFIER, Map, field_identifier, method_identifier, server_identifier,
+    unusable,
 };
 use crate::schema::{self, Kind as Schema, LiteralKind, Parsed};
 use crate::share::{
@@ -322,17 +323,27 @@ impl Writer<'_> {
                 format!("{},{omitted}", field.name)
             };
             rows.push([
-                names.unique(&type_identifier(&field.name)),
+                names.unique(&field_identifier(&field.name)),
                 text,
                 quoted(&format!("json:{}", quoted(&tag))),
             ]);
         }
+        let long = |name: &str| name.len() > LONGEST_IDENTIFIER;
+        let sections = rows.chunk_by(|[name, text, _], [next, ..]| {
+            !text.contains('\n') && !long(name) && !long(next)
+        });
         let mut out = String::from("struct {\n");
-        for section in rows.split_inclusive(|[_, text, _]| text.contains('\n')) {
+        let mut apart = None;
+        for section in sections {
+            let alone = long(&section[0][0]);
+            if apart.is_some_and(|apart| apart || alone) {
+                out.push('\n');
+            }
+            apart = Some(alone);
             let aligned = |column: usize| {
                 let rows = section
                     .iter()
-                    .filter(|row| column == 0 || !row[1].contains('\n'));
+                    .filter(|row| !long(&row[0]) && (column == 0 || !row[1].contains('\n')));
                 rows.map(|row| row[column].len()).max().unwrap_or(0)
             };
             let (names, types) = (aligned(0), aligned(1));

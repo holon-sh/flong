@@ -382,8 +382,23 @@ func shareCycles(cycle CycleInput, fromC CycleFromCInput, dropped DroppedCycleIn
 }
 "#,
     );
+    let words = "_page".repeat(40);
+    app.write_client(
+        "go",
+        "long",
+        &format!(
+            r#"[{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"a": {{"type": "string"}}, "get{words}_and_delete": {{"type": "string"}}, "get{words}_and_update": {{"type": "string"}}, "id": {{"type": "string"}}}}}}}}]"#
+        ),
+    );
+    let words = "Page".repeat(40);
+    app.write(
+        "long/uses.go",
+        &format!(
+            "package long\n\nfunc use(input TInput) {{\n\tinput.Get{words}AndDelete = input.Get{words}AndUpdate\n}}\n"
+        ),
+    );
     app.run("go", &["vet", "./..."]);
-    let mut gofmt = vec!["-l"];
+    let mut gofmt = vec!["-l", "long"];
     gofmt.extend(LISTS.map(|(name, _)| name));
     assert_eq!(app.run("gofmt", &gofmt), "");
 }
