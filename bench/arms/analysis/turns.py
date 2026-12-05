@@ -8,7 +8,7 @@ Also: how programs consume results, and what the failures were.
 """
 import glob, json, re, sys, collections, statistics as st
 
-DESC = re.compile(r"servers/[^/\s'\"]+/(tools\.json|index\.d\.mts)")
+DESC = re.compile(r"servers/[^/\s'\"]+/(tools\.json|index\.d\.mts|client\.d\.mts)")
 def failed(text, err):
     return err or bool(re.match(r"^(\w*Error|ToolError)", text.split("=> ")[-1].strip()))
 

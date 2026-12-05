@@ -3,7 +3,7 @@
     python analysis/mechanism.py results/<run>/<bench> [more dirs]
 
   desc_chars     characters of API description the model read with the workspace tool
-                 (servers/*/tools.json or index.d.mts), plus programs that open those files
+                 (servers/*/tools.json, index.d.mts or client.d.mts), plus programs that open those files
   desc_programs  programs whose code reads a description file
   after_error    model turns that follow a turn in which a tool call or program failed
   arg_errors     failed calls whose error text reads as a bad argument
@@ -12,7 +12,7 @@ import glob, json, re, sys, collections, statistics
 
 ARG = re.compile(r"invalid|validation|required|must be|expected|unknown (field|argument|key)|is not a function|not enabled", re.I)
 READ_TOOLS = {"read_file", "read_workspace_file"}
-DESC = re.compile(r"servers/[^/\s'\"]+/(tools\.json|index\.d\.mts)")
+DESC = re.compile(r"servers/[^/\s'\"]+/(tools\.json|index\.d\.mts|client\.d\.mts)")
 
 def measures(t):
     uses, out = {}, collections.Counter()

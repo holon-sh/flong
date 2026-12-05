@@ -43,3 +43,49 @@
   (defaults, formats), which could raise argument errors.
 
 Pilot data are not confirmatory.
+
+## Outcome (added after the run)
+
+600 episodes, all answered, no harness errors; spend $12.75 ($2.94 agent, $9.81 judge). Builds stamped on every
+record: flong 0df5bea, flong-next 1ac3372. Per-task tools = `atlas`; all 19 servers = `atlas-all`.
+
+| | per-task tools | all 19 servers |
+| --- | --- | --- |
+| Cost per run, flong-next vs flong | -12.8% [-21.2%, -4.2%] | -2.3% [-14.7%, +13.7%] |
+| Cost per run, flong vs raw | +2.8% [-9.4%, +17.7%] | -19.5% [-28.8%, -7.2%] |
+| Cost per run, flong-next vs raw | -10.4% [-21.0%, +3.8%] | -21.4% [-32.4%, -7.6%] |
+| Cost per run, flong-next vs native tools | -66.3% [-78.7%, -28.8%] | -78.7% [-84.3%, -70.3%] |
+| Passes of 75: tools / raw / flong / flong-next | 41 / 34 / 36 / 37 | 43 / 40 / 42 / 41 |
+| Description characters read per episode: raw / flong / flong-next | 6,559 / 7,610 / 2,101 | 14,218 / 5,657 / 2,504 |
+| Share of cost reading descriptions: raw / flong / flong-next | 12.9% / 14.3% / 4.4% | 20.5% / 10.8% / 4.9% |
+
+95% intervals resample tasks. analysis/misses.py finds misses from the programs' code, so the
+misses the old client hid are counted too.
+
+- P1 holds. flong-next read 72% fewer description characters than flong with per-task tools and
+  56% fewer with all servers.
+- P2 holds. No flong-next episode opened client.d.mts (0 of 150).
+- P3 holds for what it claimed. Programs whose `?.()` miss went unreported fell from 15 to 0 and from
+  13 to 0, and after a miss flong-next read a description 0.00 and 0.01 times per episode (flong 0.11
+  and 0.07). The number of misses did not fall: 32 calls against 35 and 50 against 51. Guessed
+  names are as common as before; they now fail loudly and are corrected from the error. Miss turns
+  cost 2 to 3.5% of an episode in every code-mode arm.
+- P4 is mixed. With per-task tools the saving is larger than predicted (-12.8%) and its interval
+  excludes zero; with all servers it is -2.3%, within noise. With all servers the old flong already
+  read little (36 of 75 episodes opened an index, against 60 of 75 with per-task tools), so a
+  smaller index had less to save.
+- P5 holds for pass rate (36 to 37, 42 to 41). Argument errors rose from 2 to 3 and from 1 to 7
+  episodes; four of them trace to notes the index drops: desktop-commander's advice to use absolute
+  paths, not ~ or ., and fetch's max_length bound (exclusiveMaximum 1000000). The rest are
+  unrelated (a pubmed argument typed string sent as a list, a syntax error, a program bug).
+- Not predicted: with all servers, both flong arms cost about 20% less than raw, and the interval
+  excludes zero. Pilot 5 leaned the same way on its 10 tasks (-9.2% [-22.6%, +1.5%]). Raw read
+  2.5 times as many description characters, mostly the full JSON schemas of osm, wikipedia and
+  desktop-commander. With per-task tools, flong and raw are level.
+- Native tools passed 4 to 7 more tasks of 75 than any code arm with per-task tools, and 1 to 3 more
+  with all servers.
+- Mean tool calls are driven by one task (…c1f23b) whose programs loop hundreds of calls; medians are 7 to 8 in
+  every arm.
+
+Pilot data are not confirmatory: these 25 tasks are now spent, and a confirmatory run needs new
+held-out tasks and the sample sizes in PROTOCOL.md.
