@@ -1,0 +1,1 @@
+[{"rule":"parameter-description","tool":"get_order","parameter":"orderId"},{"rule":"behavior-hints","tool":"get_order"},{"rule":"output-schema","tool":"get_order"},{"rule":"behavior-hints","tool":"list_orders"}]

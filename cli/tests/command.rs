@@ -199,6 +199,18 @@ fn a_command_is_run_by_the_shell_and_every_page_of_its_tools_is_listed() {
 }
 
 #[test]
+fn generate_writes_the_client_and_prints_what_each_tool_leaves_out() {
+    let project = Project::new("findings", &[("go.mod", GO_MOD)]);
+    let outcome = project.generate(&[&command("orders", "get_order list_orders")]);
+    outcome.exits(0);
+    assert!(project.read("clients/orders/client.go").is_some());
+    for tool in ["get_order", "list_orders"] {
+        outcome.names(&format!("orders: {tool}: has no outputSchema\n"));
+        outcome.names(&format!("orders: {tool}: declares no readOnlyHint"));
+    }
+}
+
+#[test]
 fn a_url_gets_its_servers_token_from_the_environment() {
     let project = Project::new("token", &[("go.mod", GO_MOD)]);
     for mode in ["unauthorized", "forbidden"] {
