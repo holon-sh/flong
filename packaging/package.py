@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import shutil
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -30,8 +31,10 @@ def npm_package(root: Path, manifest: dict[str, object]) -> None:
 def launcher(version: str, out: Path) -> None:
     platforms = [f"@holon-sh/flong-{platform}" for _, platform, _, _ in TARGETS]
     npm_package(out / "flong", MANIFEST | {"version": version, "optionalDependencies": dict.fromkeys(platforms, version)})
-    for file in ("flong.js", "index.js", "index.d.ts"):
-        shutil.copy(LAUNCHER / file, out / "flong")
+    shutil.copy(LAUNCHER / "flong.js", out / "flong")
+    tooling = ROOT / "tooling/node_modules"
+    tsc = [tooling / ".bin/tsc", "--strict", "--declaration", "--module", "nodenext", "--target", "es2022"]
+    subprocess.run([*tsc, "--typeRoots", tooling / "@types", "--outDir", out / "flong", LAUNCHER / "index.ts"], check=True)
 
 
 def platform_package(binary: Path, library: Path, version: str, platform: str, addon: str, out: Path) -> None:

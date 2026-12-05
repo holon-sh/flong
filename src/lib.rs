@@ -1,3 +1,4 @@
+mod findings;
 mod generate;
 mod golang;
 mod json;
@@ -21,7 +22,7 @@ pub fn run(request: Vec<u8>) -> Result<String, String> {
     let read = wire::request(&request);
     drop(request);
     let answered = read.and_then(|request| match request {
-        Request::Check(checked) => checked.map(|()| String::new()),
+        Request::Check(listed) => findings::check(listed),
         Request::Generate(request) => generate::generate(request),
     });
     answered.map_err(|Refusal(message)| message)

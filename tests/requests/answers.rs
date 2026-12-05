@@ -121,7 +121,7 @@ fn a_tool_is_read_as_tools_list_returns_it() {
         r#"{trimmed}, "title": "Read", "icons": [{{"src": "https://example.com/i.png"}}], "annotations": {{"readOnlyHint": true}}, "_meta": {{"a": [1, {{"b": null}}]}}, "unspecified": "x"}}"#
     );
     let listed = format!("[{listed}]");
-    assert_eq!(run(&check(&listed)), Ok(String::new()));
+    assert_eq!(run(&check(&listed)), Ok("[]".into()));
     for target in TARGETS {
         assert_eq!(
             files(&generate(target, "x", &listed)),
@@ -133,6 +133,78 @@ fn a_tool_is_read_as_tools_list_returns_it() {
         let tool = format!(r#"{trimmed}, "title": {skipped}}}"#);
         let checked = run(&check(&format!("[{tool}]")));
         assert!(checked.is_err(), "{skipped} was skipped as JSON");
+    }
+}
+
+#[test]
+fn check_answers_each_quality_rule_a_tool_breaks_without_refusing() {
+    let answered = r#""outputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}"#;
+    let spec = "https://modelcontextprotocol.io/specification/2025-11-25/schema";
+    let hints = "declares no readOnlyHint, destructiveHint, idempotentHint or openWorldHint";
+    for (rule, tools, anchor, findings) in [
+        (
+            "none",
+            format!(
+                r#"[{{"name": "get_order", "description": "Get an order", "inputSchema": {{"properties": {{"orderId": {{"type": "string", "description": "The order"}}}}}}, {answered}}},
+                {{"name": "list_orders", "description": "List orders", "inputSchema": {{"type": "object"}}, "outputSchema": {{"type": "object"}}, "annotations": {{"destructiveHint": false}}}}]"#
+            ),
+            "",
+            vec![],
+        ),
+        (
+            "parameter-description",
+            format!(
+                r#"[{{"name": "get_order", "inputSchema": {{"properties": {{"orderId": {{"type": "string"}}, "status": {{"description": " "}}, "note": {{"description": "A note"}}, "any": true, "x\ny": {{}}}}}}, {answered}}}]"#
+            ),
+            "tool-inputschema",
+            vec![
+                ("get_order", "parameter any has no description"),
+                ("get_order", "parameter orderId has no description"),
+                ("get_order", "parameter status has no description"),
+                ("get_order", "parameter x y has no description"),
+            ],
+        ),
+        (
+            "output-schema",
+            r#"[{"name": "a", "inputSchema": {}, "annotations": {"readOnlyHint": false}},
+                {"name": "b", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": false}}]"#.into(),
+            "tool-outputschema",
+            vec![("a", "has no outputSchema")],
+        ),
+        (
+            "behavior-hints",
+            r#"[{"name": "a", "inputSchema": {}, "outputSchema": {}},
+                {"name": "b", "inputSchema": {}, "outputSchema": {}, "annotations": {"title": "B"}},
+                {"name": "c", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": "yes"}},
+                {"name": "d", "inputSchema": {}, "outputSchema": {}, "annotations": {"openWorldHint": false}},
+                {"name": "e", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": true, "readOnlyHint": "yes"}},
+                {"name": "f", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": "yes", "readOnlyHint": true}}]"#.into(),
+            "toolannotations",
+            vec![("a", hints), ("b", hints), ("c", hints), ("e", hints)],
+        ),
+        (
+            "distinct-description",
+            format!(
+                r#"[{{"name": "a", "description": "Get an order", "inputSchema": {{}}, {answered}}},
+                {{"name": "b", "description": "  Get an order\n", "inputSchema": {{}}, {answered}}},
+                {{"name": "c", "description": "Get an Order", "inputSchema": {{}}, {answered}}},
+                {{"name": "d", "description": "", "inputSchema": {{}}, {answered}}},
+                {{"name": "e", "description": " ", "inputSchema": {{}}, {answered}}},
+                {{"name": "f", "inputSchema": {{}}, {answered}}}]"#
+            ),
+            "tool-description",
+            vec![("b", "has the same description as a")],
+        ),
+    ] {
+        let findings: Vec<String> = findings
+            .iter()
+            .map(|(tool, missing)| {
+                let message = format!("{tool}: {missing}");
+                format!(r#"{{"message":"{message}","rule":"{rule}","spec":"{spec}#{anchor}","tool":"{tool}"}}"#)
+            })
+            .collect();
+        let findings = format!("[{}]", findings.join(","));
+        assert_eq!(run(&check(&tools)), Ok(findings), "{rule}");
     }
 }
 
@@ -390,7 +462,7 @@ fn schemas_type_to_128_levels_and_check_at_any_depth() {
             assert_eq!(answered, typed, "{open} {target} {depth}");
         }
         let checked = run(&check(&tools));
-        assert_eq!(checked, Ok(String::new()), "{open} {depth}");
+        assert!(checked.is_ok(), "{open} {depth}");
     }
 }
 
