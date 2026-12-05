@@ -5,7 +5,11 @@ use crate::json::quoted;
 use crate::names::Allocator;
 use crate::schema::{Literal, LiteralKind};
 use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Scope, Type};
-use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, section};
+use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, plain, section};
+
+const INDEX: &str = "// client(caller).<tool>(Inputs[tool]) resolves to Outputs[tool] (or callTool's result if absent) and throws ToolError if the tool fails. Full docs: client.d.mts.
+export * from \"./client.mjs\";
+";
 
 const CLIENT: &str = r#"export class ToolError extends Error {
   constructor(tool, result, reason) {
@@ -16,6 +20,20 @@ const CLIENT: &str = r#"export class ToolError extends Error {
   }
 }
 const text = result => Array.isArray(result.content) ? result.content.filter(part => part.type === "text").map(part => part.text).join("\n") : "";
+const words = name => name.split(/[^A-Za-z0-9\u0080-\uFFFF]+|(?<=[a-z0-9])(?=[A-Z])/).map(word => word.toLowerCase());
+const spelled = name => words(name).join("");
+const serverWords = words(server);
+const folded = name => words(name).filter(word => !serverWords.includes(word)).join("");
+const shapes = new Map(tools.map(({ name, ...shape }) => [name, JSON.stringify(shape)]));
+const named = (key, names) => {
+  if (!/^[A-Za-z0-9\u0080-\uFFFF]/.test(key)) return undefined;
+  for (const fold of [spelled, folded]) {
+    const target = fold(key);
+    const matches = names.filter(name => fold(name) === target);
+    const distinct = matches.filter(name => !matches.some(other => other !== name && shapes.get(name) === shapes.get(other) && spelled(name) === spelled(server) + spelled(other)));
+    if (matches.length > 0) return distinct.length === 1 ? distinct[0] : undefined;
+  }
+};
 export function client(caller) {
   const call = async (tool, structured, input) => {
     const result = await caller.callTool({ name: tool, arguments: input });
@@ -24,7 +42,14 @@ export function client(caller) {
     if (typeof result.structuredContent !== "object" || result.structuredContent === null) throw new ToolError(tool, result, "the tool declares an output schema and its result has no structured content");
     return result.structuredContent;
   };
-  return Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, input)]));
+  return new Proxy(Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, input)])), {
+    get(methods, key) {
+      if (typeof key === "symbol" || key in methods || key === "then" || key === "toJSON") return methods[key];
+      const tool = named(key, Object.keys(methods));
+      if (tool !== undefined) return methods[tool];
+      throw new ToolError(key, undefined, noSuchTool);
+    },
+  });
 }
 "#;
 
@@ -32,7 +57,7 @@ const CLIENT_TYPES: &str = "export interface Tool { readonly name: string; reado
 export declare const tools: readonly Tool[];
 export interface Result { readonly [key: string]: unknown }
 export interface Caller<R extends Result = Result> { callTool(params: { name: string; arguments?: Record<string, unknown> }): Promise<R> }
-export declare class ToolError extends Error { readonly tool: string; readonly result: Result }
+export declare class ToolError extends Error { readonly tool: string; readonly result: Result | undefined }
 export type Client<R extends Result = Result> = { readonly [T in keyof Inputs]: (...input: {} extends Inputs[T] ? [input?: Inputs[T]] : [input: Inputs[T]]) => Promise<T extends keyof Outputs ? Outputs[T] : R> };
 export declare function client<R extends Result>(caller: Caller<R>): Client<R>;
 ";
@@ -104,23 +129,61 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
     }
 }
 
+fn key(name: &str) -> String {
+    let mut runes = name.chars();
+    let start = |rune: char| rune.is_ascii_alphabetic() || matches!(rune, '_' | '$');
+    if runes.next().is_some_and(start) && runes.all(|rune| start(rune) || rune.is_ascii_digit()) {
+        return name.into();
+    }
+    quoted(name)
+}
+
 fn write_object(out: &mut String, fields: &[Field], item: Option<&Type>, scope: &Scope) {
-    out.push_str("{ ");
+    let mut entries = Vec::new();
     for field in fields {
-        out.push_str(&quoted(&field.name));
+        let mut entry = String::new();
+        write_tags(&mut entry, &field.tags);
+        entry.push_str(&key(&field.name));
         if !field.required {
-            out.push('?');
+            entry.push('?');
         }
-        out.push_str(": ");
-        write_type(out, &field.value, scope);
-        out.push_str("; ");
+        entry.push_str(": ");
+        write_type(&mut entry, &field.value, scope);
+        entries.push(entry + ";");
     }
     if let Some(item) = item {
-        out.push_str("[key: string]: ");
-        write_type(out, item, scope);
-        out.push_str("; ");
+        let mut entry = String::from("[key: string]: ");
+        write_type(&mut entry, item, scope);
+        entries.push(entry + ";");
     }
-    out.push('}');
+    let split = entries.iter().any(|entry| entry.contains('\n'));
+    let start = if split { "\n" } else { " " };
+    let body: String = entries
+        .iter()
+        .map(|entry| format!("{start}{entry}"))
+        .collect();
+    let body = if split { indented(&body) } else { body };
+    let _ = write!(out, "{{{body}{start}}}");
+}
+
+fn write_tags(out: &mut String, tags: &[String]) {
+    let tags: Vec<String> = tags
+        .iter()
+        .map(|tag| format!("@{}", tag.replace("*/", "*\\/")))
+        .collect();
+    match tags.as_slice() {
+        [] => {}
+        [tag] => {
+            let _ = writeln!(out, "/** {tag} */");
+        }
+        tags => {
+            let _ = writeln!(out, "/**\n * {}\n */", tags.join("\n * "));
+        }
+    }
+}
+
+fn indented(text: &str) -> String {
+    text.replace('\n', "\n  ")
 }
 
 fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) {
@@ -134,7 +197,27 @@ fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) 
     out.push(')');
 }
 
-fn write_doc(out: &mut String, tool: &Tool) {
+fn write_summary(out: &mut String, tool: &Tool) {
+    let lines = tool
+        .description
+        .as_deref()
+        .unwrap_or_default()
+        .trim()
+        .lines();
+    let paragraph: Vec<&str> = lines
+        .map(str::trim)
+        .take_while(|line| !line.is_empty())
+        .collect();
+    if let Some(sentence) = plain(&paragraph.join(" ")).split_inclusive(". ").next() {
+        let _ = writeln!(
+            out,
+            "  /** {} */",
+            sentence.trim_end().replace("*/", "*\\/")
+        );
+    }
+}
+
+fn write_doc(out: &mut String, name: &str, tool: &Tool) {
     let Doc {
         description,
         arguments,
@@ -161,24 +244,28 @@ fn write_doc(out: &mut String, tool: &Tool) {
         let line = format!("   * {}", line.replace("*/", "*\\/"));
         let _ = writeln!(out, "{}", line.trim_end());
     }
-    out.push_str("   */\n");
+    let _ = writeln!(out, "   */\n  {}: Client[{}];", key(name), quoted(name));
 }
 
-fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> String {
+fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
     let mut types = String::new();
+    let mut imported = vec!["Inputs", "Outputs"];
     let mut exports = EXPORT_NAMES.map(|name| format!("export interface {name} {{\n"));
+    let mut docs = String::from("export interface Docs {\n");
     for (name, tool) in &catalog.tools {
-        write_doc(&mut exports[0], &tools[name]);
+        write_summary(&mut exports[0], &tools[name]);
+        write_doc(&mut docs, name, &tools[name]);
         for (index, shape) in tool.shapes().enumerate() {
             for &id in &shape.declared {
+                imported.push(scope.name(id));
                 let _ = write!(types, "export type {} = ", scope.name(id));
                 write_type(&mut types, &catalog.declarations[id].value, scope);
                 types.push_str(";\n");
             }
-            let name = quoted(name);
-            let _ = write!(exports[index], "  {name}: ");
-            write_type(&mut exports[index], &shape.value, scope);
-            exports[index].push_str(";\n");
+            let name = key(name);
+            let mut value = String::new();
+            write_type(&mut value, &shape.value, scope);
+            let _ = writeln!(exports[index], "  {name}: {};", indented(&value));
             if shape.named.is_empty() {
                 continue;
             }
@@ -187,18 +274,30 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> String {
             exports[index + 2].push_str(";\n");
         }
     }
-    types + &exports.join("}\n") + "}\n"
+    let [inputs, outputs, input_types, output_types] = exports.map(|export| export + "}\n");
+    let imported = imported.join(", ");
+    [
+        format!(
+            "import type {{ {imported} }} from \"./index.mjs\";\n{CLIENT_TYPES}{input_types}{output_types}{docs}}}\n"
+        ),
+        format!("{INDEX}{inputs}{outputs}{types}"),
+    ]
 }
 
-pub fn package(_: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
+pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
     let scope = Scope::new(catalog, Allocator::reserving(&EXPORT_NAMES));
-    let types = write_types(catalog, tools, &scope) + CLIENT_TYPES;
+    let [client, index] = write_types(catalog, tools, &scope);
+    let no_such_tool = quoted(&catalog.no_such_tool(catalog.tools.keys().map(String::as_str), ""));
     let tools = quoted(&encode_tools(tools));
+    let server = quoted(name);
     Ok(vec![
+        ("client.d.mts", client),
         (
             "index.mjs",
-            format!("export const tools = JSON.parse({tools});\n{CLIENT}"),
+            format!(
+                "export const tools = JSON.parse({tools});\nconst noSuchTool = {no_such_tool};\nconst server = {server};\n{CLIENT}"
+            ),
         ),
-        ("index.d.mts", types),
+        ("index.d.mts", index),
     ])
 }

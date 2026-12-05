@@ -61,7 +61,32 @@ from __future__ import annotations
 
 import builtins as _builtins
 import json as _json
+import re as _re
 import typing as _typing";
+
+const NAMED: &str = r#"def _words(name: _builtins.str) -> _builtins.list[_builtins.str]:
+    return [word.lower() for word in _re.split("[^A-Za-z0-9\u0080-\U0010ffff]+|(?<=[a-z0-9])(?=[A-Z])", name)]
+
+def _spelled(name: _builtins.str) -> _builtins.str:
+    return "".join(_words(name))
+
+_SERVER_WORDS = _words(_SERVER)
+
+def _folded(name: _builtins.str) -> _builtins.str:
+    return "".join(word for word in _words(name) if word not in _SERVER_WORDS)
+
+_SHAPES = {tool["name"]: {key: value for key, value in tool.items() if key != "name"} for tool in TOOLS}
+
+def _named(key: _builtins.str, names: _typing.Collection[_builtins.str]) -> _builtins.str | None:
+    if not _re.match("[A-Za-z0-9\u0080-\U0010ffff]", key):
+        return None
+    for fold in (_spelled, _folded):
+        target = fold(key)
+        matches = [name for name in names if fold(name) == target]
+        distinct = [name for name in matches if not any(other != name and _SHAPES[name] == _SHAPES[other] and _spelled(name) == _spelled(_SERVER) + _spelled(other) for other in matches)]
+        if matches:
+            return distinct[0] if len(distinct) == 1 else None
+    return None"#;
 
 const SDK_IMPORTS: &str = "from mcp.types import CallToolResult as _CallToolResult
 from mcp.types import TextContent as _TextContent";
@@ -515,8 +540,12 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     };
     let alias = format!("{}TypeAlias", spelling.typing);
     let mut exports: [Vec<String>; 4] = Default::default();
+    let no_such_tool = quoted(&format!(
+        ": {}",
+        catalog.no_such_tool(methods.iter().map(String::as_str), "**")
+    ));
     let mut body = vec![format!(
-        "class {class}:\n    def __init__(self, caller: Caller) -> None:\n        self._caller = caller"
+        "class {class}:\n    def __init__(self, caller: Caller) -> None:\n        self._caller = caller\n\n    def __getattr__(self, name: _builtins.str) -> _typing.Any:\n        tool = name if name in _METHODS else _named(name, _METHODS)\n        if tool is None:\n            raise _builtins.AttributeError(name + {no_such_tool})\n        return _builtins.getattr(self, _METHODS[tool])"
     )];
     let mut declared = vec![format!(
         "class {class}:\n    def __init__(self, caller: Caller) -> None: ..."
@@ -567,6 +596,17 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         quoted(&encode_tools(tools))
     ));
     module.push(CALLER.to_string());
+    let entries: Vec<String> = catalog
+        .tools
+        .keys()
+        .zip(&methods)
+        .map(|(tool, method)| format!("{}: {}", quoted(tool), quoted(method)))
+        .collect();
+    module.push(format!(
+        "_SERVER = {}\n_METHODS: _builtins.dict[_builtins.str, _builtins.str] = {{{}}}\n\n{NAMED}",
+        quoted(name),
+        entries.join(", ")
+    ));
     module.extend(body);
     let stub_imports = format!(
         "{STUB_IMPORTS}\n{}\n\nfrom mcp.types import CallToolResult as _CallToolResult",
