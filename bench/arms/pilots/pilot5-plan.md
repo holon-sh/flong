@@ -48,7 +48,7 @@ main study.
 
 ## Outcome (added after the run)
 
-180 episodes, Haiku, flong at 0df5bea, summarized thinking on; $4.09 of agent cost plus the judge.
+180 episodes, Haiku, flong at 0df5bea, summarized thinking on; $4.09 in all, judge included.
 No harness errors. (A first start of the task-list condition crashed before any episode: both
 conditions named their containers `atlas-slot0-<ms>` and started in the same millisecond. Names now
 carry the process id, and a setup failure is recorded as a harness error instead of ending the run.)
