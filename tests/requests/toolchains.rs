@@ -771,6 +771,7 @@ fn each_tool_gets_one_method() {
     let tools = [
         "9",
         "Caller",
+        "X9",
         "_hidden",
         "a-b",
         "a_b",
@@ -785,9 +786,10 @@ fn each_tool_gets_one_method() {
             [
                 "x9",
                 "Caller2",
+                "X9",
                 "hidden",
-                "a_b",
                 "a_b2",
+                "a_b",
                 "class_",
                 "runtime_run",
                 "u00c5Input",
@@ -796,8 +798,9 @@ fn each_tool_gets_one_method() {
         (
             "go",
             [
-                "X9",
+                "X92",
                 "Caller2",
+                "X9",
                 "Hidden",
                 "AB",
                 "AB2",
