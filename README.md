@@ -91,10 +91,11 @@ client.HubSearch(ctx, huggingface.HubRepoSearchInput{Query: &query})
 ```
 flong generate [DIR] -s NAME=SERVER [-s NAME=SERVER]...
 flong check [DIR]
+flong check -s NAME=SERVER [-s NAME=SERVER]...
 flong run
 ```
 
-`generate` writes a client for each `SERVER` to `DIR/clients/NAME`, in each language whose manifest depends on the official MCP SDK, and prints each tool that has a parameter without a description, no behavior hints, no output schema, or another tool's description, with a link to the MCP specification's section on it. `check` type-checks `DIR` with `tsc`, `mypy` and `go vet`. `run` answers one request from stdin, such as those in [examples/](examples). A server at a URL gets the token in `NAME_MCP_TOKEN`, if it's set.
+`generate` writes a client for each `SERVER` to `DIR/clients/NAME`, in each language whose manifest depends on the official MCP SDK. `check` type-checks `DIR` with `tsc`, `mypy` and `go vet`. `check -s` prints each tool of each `SERVER` that has a parameter without a description, no behavior hints, no output schema, or another tool's description, with a link to the MCP specification's section on it. `run` answers one request from stdin, such as those in [examples/](examples). A server at a URL gets the token in `NAME_MCP_TOKEN`, if it's set.
 
 ### A server you're writing
 
@@ -102,6 +103,7 @@ Give the command that starts it instead of a URL:
 
 ```sh
 flong generate -s bar="python bar/server.py"
+flong check -s bar="python bar/server.py"
 ```
 
 ## Library

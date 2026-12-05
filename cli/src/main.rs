@@ -1,3 +1,4 @@
+mod findings;
 mod project;
 mod server;
 
@@ -8,6 +9,7 @@ use server::Server;
 
 const USAGE: &str = "usage: flong generate [DIR] -s NAME=SERVER [-s NAME=SERVER]...
        flong check [DIR]
+       flong check -s NAME=SERVER [-s NAME=SERVER]...
        flong run
 ";
 
@@ -28,7 +30,7 @@ impl From<String> for Failure {
     }
 }
 
-fn parse(words: &[String]) -> Option<(&Path, Vec<&str>)> {
+fn parse(words: &[String]) -> Option<(Option<&Path>, Vec<&str>)> {
     let (mut dir, mut servers) = (None, Vec::new());
     let mut words = words.iter();
     while let Some(word) = words.next() {
@@ -40,23 +42,29 @@ fn parse(words: &[String]) -> Option<(&Path, Vec<&str>)> {
             return None;
         }
     }
-    Some((dir.unwrap_or(Path::new(".")), servers))
+    Some((dir, servers))
 }
 
-fn generate(dir: &Path, servers: &[&str]) -> Result<(), Failure> {
-    let servers: Result<Vec<_>, _> = servers.iter().map(|word| Server::parse(word)).collect();
+fn servers<'a>(words: &[&'a str]) -> Result<Vec<Server<'a>>, Failure> {
+    let servers: Result<Vec<_>, _> = words.iter().map(|word| Server::parse(word)).collect();
     rustls_graviola::default_provider()
         .install_default()
         .expect("flong installs one TLS provider");
-    project::generate(dir, &servers?)
+    Ok(servers?)
 }
 
 fn command(words: &[String]) -> Option<Result<(), Failure>> {
     let (verb, rest) = words.split_first()?;
-    let (dir, servers) = parse(rest)?;
-    match (verb.as_str(), servers.is_empty()) {
-        ("generate", false) => Some(generate(dir, &servers)),
-        ("check", true) => Some(project::check(dir)),
+    let (dir, words) = parse(rest)?;
+    let here = dir.unwrap_or(Path::new("."));
+    match (verb.as_str(), dir, words.is_empty()) {
+        ("generate", _, false) => {
+            Some(servers(&words).and_then(|servers| project::generate(here, &servers)))
+        }
+        ("check", _, true) => Some(project::check(here)),
+        ("check", None, false) => {
+            Some(servers(&words).and_then(|servers| findings::check(&servers)))
+        }
         _ => None,
     }
 }
