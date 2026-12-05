@@ -11,8 +11,8 @@ Tokens are characters / 3.5. Haiku 5.5 prices.
 import glob, json, re, sys, statistics as st
 
 WRITE, READ, OUT = 0.125e-6, 0.01e-6, 0.5e-6
-DESC = re.compile(r"servers/[^/\s'\"]+/(?:tools\.json|index\.d\.mts)")
-GUESS = re.compile(r"Unknown tool|is not enabled for this task|servers\.\w+\.\w+ is not a function|Tool .* not found")
+DESC = re.compile(r"servers/[^/\s'\"]+/(?:tools\.json|index\.d\.mts|client\.d\.mts)")
+GUESS = re.compile(r"Unknown tool|is not enabled for this task|no such tool; the tools are|servers\.\w+\.\w+ is not a function|Tool .* not found")
 WRAP = re.compile(r"content: \[\s*\{\s*type: 'text',\s*text: ")
 
 def episode(path, rec):

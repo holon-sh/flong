@@ -12,7 +12,7 @@ import glob, json, re, sys, collections, statistics as st
 
 DESC = re.compile(r"servers/([A-Za-z0-9_$]+)/(?:tools\.json|index\.d\.mts)")
 CALL = re.compile(r"servers\.([A-Za-z0-9_$]+)\.(?:callTool\(\s*['\"]([\w-]+)['\"]|([A-Za-z_$][\w$]*)\s*(?:\?\.)?\()")
-GUESS = re.compile(r"Unknown tool|is not enabled for this task|servers\.(\w+)\.(\w+) is not a function|Tool .* not found")
+GUESS = re.compile(r"Unknown tool|is not enabled for this task|no such tool; the tools are|servers\.(\w+)\.(\w+) is not a function|Tool .* not found")
 
 def episode(path):
     t = json.load(open(path)); uses = {}; out = collections.Counter()
