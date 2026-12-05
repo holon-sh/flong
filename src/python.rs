@@ -6,7 +6,7 @@ use crate::json::quoted;
 use crate::names::{Allocator, Map, ascii_words, server_identifier, type_identifier, unusable};
 use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
 use crate::share::{Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Scope, Type};
-use crate::tools::{Refusal, Tools, doc, encode_tools};
+use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, section};
 
 pub const KEYWORDS: [&str; 35] = [
     "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
@@ -17,8 +17,6 @@ pub const KEYWORDS: [&str; 35] = [
 
 const MODULE_NAMES: [&str; 3] = ["Caller", "TOOLS", "ToolError"];
 
-// The names the types are written with. They are written bare, as in `list[str]`, unless a
-// name in a class body (a method, or a field named like `str`) would shadow one of them.
 const BUILTINS: [&str; 7] = ["bool", "dict", "float", "int", "list", "object", "str"];
 const TYPING: [&str; 10] = [
     "Any",
@@ -68,7 +66,6 @@ import typing as _typing";
 const SDK_IMPORTS: &str = "from mcp.types import CallToolResult as _CallToolResult
 from mcp.types import TextContent as _TextContent";
 
-// The stub declares what the module exports, without the code: what a reader needs.
 const STUB_IMPORTS: &str = "# mypy: disable-error-code=overload-cannot-match";
 
 const CALLER: &str = "class Caller(_typing.Protocol):
@@ -124,7 +121,6 @@ fn block(header: &str, lines: &[String], indent: &str) -> String {
     }
 }
 
-// Literal members merge into one Literal: Literal["a", "b"], not Union[Literal["a"], Literal["b"]].
 fn union(spelling: Spelling, members: &[String]) -> String {
     let literal = format!("{}Literal[", spelling.typing);
     let (literals, others): (Vec<&String>, Vec<&String>) = members
@@ -362,35 +358,78 @@ fn closed(value: &Type) -> bool {
     )
 }
 
-fn docstring(lines: &[String]) -> String {
-    if lines.is_empty() {
-        return String::new();
-    }
-    let escaped = lines.iter().map(|line| {
-        let line = line.replace('\\', "\\\\").replace('"', "\\\"");
-        if line.is_empty() {
-            line
-        } else {
-            format!("        {line}")
-        }
-    });
-    let text = escaped.collect::<Vec<_>>().join("\n");
-    format!("\n        \"\"\"{}\n        \"\"\"", text.trim_start())
+const WIDTH: usize = 80;
+
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
 }
 
-// The method as the module defines it, and as the stub declares it.
+fn wrap(line: &str, hang: usize) -> Vec<String> {
+    if line.chars().count() <= WIDTH {
+        return vec![line.into()];
+    }
+    let (mut lines, mut current) = (Vec::new(), line[..indent(line)].to_string());
+    for word in line.split_whitespace() {
+        let fresh = current.trim_start().is_empty();
+        if !fresh && current.chars().count() + 1 + word.chars().count() > WIDTH {
+            lines.push(mem::replace(&mut current, " ".repeat(hang)));
+        } else if !fresh {
+            current.push(' ');
+        }
+        current.push_str(word);
+    }
+    lines.push(current);
+    lines
+}
+
+fn docstring(tool: &Tool) -> String {
+    let Doc {
+        description,
+        arguments,
+        returns,
+    } = doc(tool);
+    let described = description.len();
+    let field = |path: &str, note: &str| format!("        {path}: {note}");
+    let lines = paragraphs([
+        description,
+        section(
+            &["Args:", "    **arguments: The tool's arguments."],
+            &arguments,
+            field,
+        ),
+        section(
+            &["Returns:", "    The tool's structured content."],
+            &returns,
+            field,
+        ),
+    ]);
+    let mut source = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let quotes = if i == 0 { "\"\"\"" } else { "" };
+        let line = line.replace('\\', "\\\\").replace('"', "\\\"");
+        let line = format!("        {quotes}{line}");
+        let hang = if i < described { 0 } else { 4 };
+        source.extend(wrap(line.trim_end(), indent(&line) + hang));
+    }
+    match source.as_slice() {
+        [] => String::new(),
+        [line] if line.chars().count() + 3 <= WIDTH => format!("\n{line}\"\"\""),
+        lines => format!("\n{}\n        \"\"\"", lines.join("\n")),
+    }
+}
+
 fn write_method(
     spelling: Spelling,
-    tool: &str,
+    name: &str,
+    tool: &Tool,
     method: &str,
     arguments: &[String],
-    structured: bool,
-    doc: &[String],
 ) -> (String, String) {
-    let name = quoted(tool);
+    let docstring = docstring(tool);
+    let name = quoted(name);
     let call = format!("await self._caller.call_tool({name}, {{**arguments}})");
     let output = format!("Outputs.{method}");
-    let (returned, result) = if structured {
+    let (returned, result) = if tool.output.is_some() {
         let cast = quoted(&output);
         (
             output.as_str(),
@@ -403,23 +442,17 @@ fn write_method(
         format!("    async def {method}(self, /, **arguments: {argument}) -> {returned}:")
     };
     let overload = format!("    @{}overload\n", spelling.typing);
-    let docstring = docstring(doc);
-    let stub = match arguments {
-        [argument] if doc.is_empty() => format!("{} ...", signature(argument)),
-        [argument] => format!("{}{docstring}", signature(argument)),
-        arguments => {
-            let declare = |(i, argument): (usize, &String)| {
-                let body = if i == 0 && !doc.is_empty() {
-                    docstring.as_str()
-                } else {
-                    " ..."
-                };
-                format!("{overload}{}{body}", signature(argument))
-            };
-            let declared = arguments.iter().enumerate().map(declare);
-            declared.collect::<Vec<_>>().join("\n")
-        }
+    let decorator = if arguments.len() > 1 { &overload } else { "" };
+    let declare = |(i, argument): (usize, &String)| {
+        let body = if i == 0 && !docstring.is_empty() {
+            &docstring
+        } else {
+            " ..."
+        };
+        format!("{decorator}{}{body}", signature(argument))
     };
+    let stub = arguments.iter().enumerate().map(declare);
+    let stub = stub.collect::<Vec<_>>().join("\n");
     let (overloads, argument) = match arguments {
         [argument] => (String::new(), argument.clone()),
         arguments => {
@@ -498,9 +531,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         let (input, arguments) = emitter.input(&tool.input.value, &format!("{prefix}Input"));
         let output = tool.output.as_ref();
         let output = output.map(|shape| emitter.render(&shape.value, &format!("{prefix}Output")));
-        let doc = doc(&tools[name]);
-        let (defined, stub) =
-            write_method(spelling, name, method, &arguments, output.is_some(), &doc);
+        let (defined, stub) = write_method(spelling, name, &tools[name], method, &arguments);
         body.push(defined);
         declared.push(stub);
         let rendered = [input].into_iter().chain(output);

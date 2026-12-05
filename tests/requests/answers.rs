@@ -79,7 +79,6 @@ fn a_request_that_breaks_a_rule_is_refused() {
                 r#"[{"name": "read", "inputSchema": {"type": "object"}, "outputSchema": null}]"#,
             ),
         ),
-        ("input without a type", check(&tool("{}"))),
         ("input of a null type", check(&tool(r#"{"type": null}"#))),
         (
             "input that is an array",
@@ -135,6 +134,12 @@ fn a_tool_is_read_as_tools_list_returns_it() {
         let checked = run(&check(&format!("[{tool}]")));
         assert!(checked.is_err(), "{skipped} was skipped as JSON");
     }
+}
+
+#[test]
+fn an_input_schema_without_a_type_is_an_object_schema() {
+    let typed = input("go", r#"{"type": "object"}"#);
+    assert_eq!(files(&input("go", "{}")), files(&typed));
 }
 
 #[test]
@@ -567,10 +572,8 @@ fn min_items_counts_the_json_integer_however_it_is_written() {
         let tuple = r#""type": "array", "prefixItems": [{}, {}, {}]"#;
         let schema = format!(r#"{{{tuple}, "minItems": {min_items}}}"#);
         let types = types("typescript", &property(&schema));
-        let typed = types
-            .lines()
-            .filter(|line| !line.starts_with("  /**") && !line.starts_with("   *"));
-        typed.collect::<Vec<_>>().join("\n")
+        let input = types.lines().find(|line| line.starts_with("  \"t\":"));
+        input.unwrap().to_string()
     };
     let integers = ["0", "2", "3"].map(types);
     assert!(integers[0] != integers[1] && integers[1] != integers[2]);
@@ -590,12 +593,16 @@ fn min_items_counts_the_json_integer_however_it_is_written() {
 #[test]
 fn clients_document_descriptions_and_limits_their_types_cannot_show() {
     let tools = r#"[{"name": "t", "description": "Lists orders.", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "maximum": 50, "description": "Page size."}}}}]"#;
-    for target in TARGETS {
+    for (target, limit) in [
+        (
+            "typescript",
+            "   * @param input.limit - Page size. (maximum 50)",
+        ),
+        ("python", "                limit: Page size. (maximum 50)"),
+        ("go", "//   - limit: Page size. (maximum 50)"),
+    ] {
         let text: String = files(&generate(target, "x", tools)).into_values().collect();
         assert!(text.contains("Lists orders."), "{target}");
-        assert!(
-            text.contains("- limit: Page size. (maximum 50)"),
-            "{target}"
-        );
+        assert!(text.lines().any(|line| line == limit), "{target}");
     }
 }
