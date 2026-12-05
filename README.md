@@ -62,14 +62,12 @@ from mcp import Client
 
 from clients.huggingface import Huggingface
 
+async with Client("https://huggingface.co/mcp") as client:
+    huggingface = Huggingface(client)
+    await huggingface.hub_repo_search(query="llama")
 
-async def main() -> None:
-    async with Client("https://huggingface.co/mcp") as client:
-        huggingface = Huggingface(client)
-        await huggingface.hub_repo_search(query="llama")
-
-        await huggingface.hub_repo_details()
-        # error: Missing named argument "repo_ids" for "hub_repo_details" of "Huggingface"  [call-arg]
+    await huggingface.hub_repo_details()
+    # error: Missing named argument "repo_ids" for "hub_repo_details" of "Huggingface"  [call-arg]
 ```
 
 ### TypeScript
@@ -93,26 +91,28 @@ await huggingface.hub_repo_search({ limit: "3" });
 
 ```go
 import (
+	"context"
+	"log"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"example.com/app/clients/huggingface"
 )
 
-func search(ctx context.Context, query string) error {
-	transport := &mcp.StreamableClientTransport{Endpoint: "https://huggingface.co/mcp"}
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "app"}, nil).Connect(ctx, transport, nil)
-	if err != nil {
-		return err
-	}
-	defer session.Close()
-
-	client := huggingface.Client{Caller: session}
-	client.HubRepoSearch(ctx, huggingface.HubRepoSearchInput{Query: &query})
-
-	client.HubSearch(ctx, huggingface.HubRepoSearchInput{Query: &query})
-	// client.HubSearch undefined (type huggingface.Client has no field or method HubSearch)
-	return nil
+ctx := context.Background()
+transport := &mcp.StreamableClientTransport{Endpoint: "https://huggingface.co/mcp"}
+session, err := mcp.NewClient(&mcp.Implementation{Name: "app"}, nil).Connect(ctx, transport, nil)
+if err != nil {
+	log.Fatal(err)
 }
+defer session.Close()
+
+client := huggingface.Client{Caller: session}
+query := "llama"
+client.HubRepoSearch(ctx, huggingface.HubRepoSearchInput{Query: &query})
+
+client.HubSearch(ctx, huggingface.HubRepoSearchInput{Query: &query})
+// client.HubSearch undefined (type huggingface.Client has no field or method HubSearch)
 ```
 
 ## Usage
