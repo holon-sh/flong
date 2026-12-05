@@ -154,7 +154,27 @@ fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) 
     out.push(')');
 }
 
-fn write_summary(out: &mut String, tool: &Tool) {
+// Facts that say nothing to a caller: pydantic's default for an optional
+// argument, and the safe-integer bounds zod gives every integer.
+const IMPLIED: [&str; 3] = [
+    "default null",
+    "maximum 9007199254740991",
+    "minimum -9007199254740991",
+];
+
+fn argument_facts(arguments: &Notes) -> Option<String> {
+    let facts: Vec<String> = arguments
+        .iter()
+        .filter_map(|note| {
+            let facts = note.facts.iter().map(String::as_str);
+            let facts: Vec<&str> = facts.filter(|fact| !IMPLIED.contains(fact)).collect();
+            (!facts.is_empty()).then(|| format!("{}: {}", note.path, facts.join(", ")))
+        })
+        .collect();
+    (!facts.is_empty()).then(|| facts.join("; "))
+}
+
+fn write_summary(out: &mut String, tool: &Tool, arguments: &Notes) {
     let lines = tool
         .description
         .as_deref()
@@ -165,36 +185,17 @@ fn write_summary(out: &mut String, tool: &Tool) {
         .map(str::trim)
         .take_while(|line| !line.is_empty())
         .collect();
-    if let Some(sentence) = plain(&paragraph.join(" ")).split_inclusive(". ").next() {
-        let _ = writeln!(
-            out,
-            "  /** {} */",
-            sentence.trim_end().replace("*/", "*\\/")
-        );
-    }
-}
-
-// Facts that say nothing to a caller: pydantic's default for an optional
-// argument, and the safe-integer bounds zod gives every integer.
-const IMPLIED: [&str; 3] = [
-    "default null",
-    "maximum 9007199254740991",
-    "minimum -9007199254740991",
-];
-
-fn facts_comment(arguments: &Notes) -> String {
-    let facts: Vec<String> = arguments
-        .iter()
-        .filter_map(|note| {
-            let facts = note.facts.iter().map(String::as_str);
-            let facts: Vec<&str> = facts.filter(|fact| !IMPLIED.contains(fact)).collect();
-            (!facts.is_empty()).then(|| format!("{}: {}", note.path, facts.join(", ")))
-        })
+    let paragraph = plain(&paragraph.join(" "));
+    let sentence = paragraph.split_inclusive(". ").next().map(str::trim_end);
+    let lines: Vec<String> = sentence
+        .map(String::from)
+        .into_iter()
+        .chain(argument_facts(arguments))
         .collect();
-    if facts.is_empty() {
-        return String::new();
+    if !lines.is_empty() {
+        let comment = lines.join("\n   * ").replace("*/", "*\\/");
+        let _ = writeln!(out, "  /** {comment} */");
     }
-    format!(" // {}", facts.join("; "))
 }
 
 fn write_doc(out: &mut String, name: &str, doc: Doc) {
@@ -234,8 +235,7 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
     let mut docs = String::from("export interface Docs {\n");
     for (name, tool) in &catalog.tools {
         let doc = doc(&tools[name]);
-        let comments = [facts_comment(&doc.arguments), String::new()];
-        write_summary(&mut exports[0], &tools[name]);
+        write_summary(&mut exports[0], &tools[name], &doc.arguments);
         write_doc(&mut docs, name, doc);
         for (index, shape) in tool.shapes().enumerate() {
             for &id in &shape.declared {
@@ -247,7 +247,7 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
             let name = key(name);
             let _ = write!(exports[index], "  {name}: ");
             write_type(&mut exports[index], &shape.value, scope);
-            let _ = writeln!(exports[index], ";{}", comments[index]);
+            exports[index].push_str(";\n");
             if shape.named.is_empty() {
                 continue;
             }
