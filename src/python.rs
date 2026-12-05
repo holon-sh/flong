@@ -91,9 +91,6 @@ from mcp.types import TextContent as _TextContent";
 
 const STUB_IMPORTS: &str = "# mypy: disable-error-code=overload-cannot-match";
 
-const CLIENT_DOC: &str =
-    "    \"\"\"Each method calls its tool and raises ToolError if the tool fails.\"\"\"\n";
-
 const CALLER: &str = "class Caller(_typing.Protocol):
     async def call_tool(self, name: _builtins.str, arguments: _builtins.dict[_builtins.str, _typing.Any] | None = None) -> _CallToolResult: ...
 
@@ -249,16 +246,29 @@ impl Emitter<'_> {
 
     // Each field's doc follows it, unless a key cannot be written as a class
     // attribute. Then the docs follow the functional form, under Attributes.
+    // Fields with docs are set apart by blank lines.
     fn typed_dict(&mut self, name: &str, members: &[(&Field, String)]) {
         let typed_dict = self.typing("TypedDict");
         if members.iter().all(|(field, _)| identifier(&field.name)) {
-            let lines = members.iter().map(|(field, member)| {
-                let doc = docstring(field.doc.note().as_slice(), 4, 0);
+            let notes: Vec<Option<String>> =
+                members.iter().map(|(field, _)| field.doc.note()).collect();
+            let separator = if notes.iter().any(Option::is_some) {
+                "\n\n"
+            } else {
+                "\n"
+            };
+            let lines = members.iter().zip(&notes).map(|((field, member), note)| {
+                let doc = docstring(note.as_slice(), 4, 0);
                 format!("    {}: {member}{doc}", field.name)
             });
-            let header = format!("class {name}({typed_dict}):");
+            let body = lines.collect::<Vec<_>>().join(separator);
+            let body = if body.is_empty() {
+                "    pass".into()
+            } else {
+                body
+            };
             self.shapes
-                .push(block(&header, &lines.collect::<Vec<_>>(), "    "));
+                .push(format!("class {name}({typed_dict}):\n{body}"));
             return;
         }
         let entries = members
@@ -581,10 +591,10 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         catalog.no_such_tool(methods.iter().map(String::as_str), "**")
     ));
     let mut body = vec![format!(
-        "class {class}:\n{CLIENT_DOC}\n    def __init__(self, caller: Caller) -> None:\n        self._caller = caller\n\n    def __getattr__(self, name: _builtins.str) -> _typing.Any:\n        tool = name if name in _METHODS else _named(name, _METHODS)\n        if tool is None:\n            raise _builtins.AttributeError(name + {no_such_tool})\n        return _builtins.getattr(self, _METHODS[tool])"
+        "class {class}:\n    def __init__(self, caller: Caller) -> None:\n        self._caller = caller\n\n    def __getattr__(self, name: _builtins.str) -> _typing.Any:\n        tool = name if name in _METHODS else _named(name, _METHODS)\n        if tool is None:\n            raise _builtins.AttributeError(name + {no_such_tool})\n        return _builtins.getattr(self, _METHODS[tool])"
     )];
     let mut declared = vec![format!(
-        "class {class}:\n{CLIENT_DOC}\n    def __init__(self, caller: Caller) -> None: ..."
+        "class {class}:\n    def __init__(self, caller: Caller) -> None: ..."
     )];
     for ((name, tool), method) in catalog.tools.iter().zip(&methods) {
         let prefix = type_identifier(name);

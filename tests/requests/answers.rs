@@ -688,24 +688,32 @@ fn clients_document_descriptions_and_limits_their_types_cannot_show() {
         r#"class TInput(TypedDict):
     after: NotRequired[Union[int, None]]
     """Cursor. (minimum 0)"""
+
     contact: NotRequired[Union[str, str]]
     """(minLength 1, format email)"""
+
     limit: NotRequired[int]
     """Page size. (maximum 50)"""
+
     page: NotRequired[int]
     """(minimum 0)"""
 "#,
         r#"class UInput(TypedDict):
     codes: NotRequired[list[str]]
     """(maxItems 3, items.minLength 1)"""
+
     currency: NotRequired[str]
     """(default EUR)"""
+
     first: NotRequired[InputCount]
     """(exclusiveMinimum 0)"""
+
     glob: NotRequired[str]
     """(pattern ^a*/b$)"""
+
     second: NotRequired[InputCount]
     """(exclusiveMinimum 0)"""
+
     size: NotRequired[str]
     """(default "10")"""
 "#,
@@ -722,9 +730,6 @@ Attributes:
         r#"class WOutput(TypedDict):
     total: NotRequired[float]
     """Sum. (minimum 0)"""
-"#,
-        r#"class X:
-    """Each method calls its tool and raises ToolError if the tool fails."""
 "#,
         r#"    async def t(self, /, **arguments: Unpack[TInput]) -> _CallToolResult:
         """
