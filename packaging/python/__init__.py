@@ -1,8 +1,9 @@
 import ctypes
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Union
 
 Target = Literal["typescript", "python", "go"]
 Tool = Mapping[str, object]
@@ -12,8 +13,47 @@ class Refused(ValueError):
     pass
 
 
-def check(tools: Sequence[Tool]) -> None:
-    _run({"check": tools})
+@dataclass(frozen=True)
+class ParameterDescription:
+    """A parameter is a member of the [input schema](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema)'s `properties`, and its [description](https://json-schema.org/draft/2020-12/json-schema-validation#section-9.1) is the schema's own."""
+
+    tool: str
+    parameter: str
+
+
+@dataclass(frozen=True)
+class BehaviorHints:
+    """The hints are those of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations)."""
+
+    tool: str
+
+
+@dataclass(frozen=True)
+class OutputSchema:
+    """See [outputSchema](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-outputschema)."""
+
+    tool: str
+
+
+@dataclass(frozen=True)
+class DistinctDescription:
+    tool: str
+    earlier: str
+
+
+Finding = Union[ParameterDescription, BehaviorHints, OutputSchema, DistinctDescription]
+
+_RULES: Mapping[str, type[Finding]] = {
+    "parameter-description": ParameterDescription,
+    "behavior-hints": BehaviorHints,
+    "output-schema": OutputSchema,
+    "distinct-description": DistinctDescription,
+}
+
+
+def check(tools: Sequence[Tool]) -> list[Finding]:
+    found: list[dict[str, str]] = json.loads(_run({"check": tools}))
+    return [_RULES[finding.pop("rule")](**finding) for finding in found]
 
 
 def generate(target: Target, name: str, tools: Sequence[Tool]) -> dict[str, str]:
