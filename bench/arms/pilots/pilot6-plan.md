@@ -2,15 +2,17 @@
 
 ## What changed in flong
 
-- PR #45 (branch claude/flong-ts-tool-index, commit 618a127): `index.d.mts` is a compact index:
+- PR #45 (branch claude/flong-ts-tool-index, merged at a971d93): `index.d.mts` is a compact index:
   - one line per tool with its argument and result types and a one-sentence summary;
   - full docs and the client plumbing moved to `client.d.mts`.
   Across the 19 keyless MCP-Atlas servers the file read first falls from 116,930 to 33,486
   characters (-71%; raw tools/list JSON is 124,114).
-- PR #44 (branch claude/flong-ts-unknown-tool-error, commit 822c5c7): reading a tool name the server
+- PR #44 (branch claude/flong-ts-unknown-tool-error, merged at 1ac3372): reading a tool name the server
   does not have, including under `?.()`, throws a ToolError listing the real tools and their arguments.
-- flong-next = both branches merged locally (commit d5e9454 in a worktree, not pushed); flong = main
-  at f72efb6 (generator source 0df5bea). Both were designed on the pilot tasks only.
+- flong-next = main after both PRs merged (5e1a08d; generator source 1ac3372). PR #44 also gained a
+  Python `__getattr__` with the same message before merging; the benchmark uses only TypeScript.
+  flong = main before them (f72efb6; generator source 0df5bea). Both changes were designed on the
+  pilot tasks only.
 
 ## Design
 
