@@ -5,9 +5,7 @@ use crate::json::quoted;
 use crate::names::Allocator;
 use crate::schema::{Literal, LiteralKind};
 use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Scope, Type};
-use crate::tools::{
-    Doc, Notes, Refusal, Tool, Tools, doc, encode_tools, paragraphs, plain, section,
-};
+use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, plain, section};
 
 const INDEX: &str = "// client(caller).<tool>(Inputs[tool]) resolves to Outputs[tool] (or callTool's result if absent) and throws ToolError if the tool fails. Full docs: client.d.mts.
 export * from \"./client.mjs\";
@@ -48,7 +46,19 @@ export type Client<R extends Result = Result> = { readonly [T in keyof Inputs]: 
 export declare function client<R extends Result>(caller: Caller<R>): Client<R>;
 ";
 
-fn write_type(out: &mut String, value: &Type, scope: &Scope) {
+// Facts that say nothing to a caller: pydantic's default for an optional
+// argument, and the safe-integer bounds zod gives every integer.
+const IMPLIED: [&str; 3] = [
+    "default null",
+    "maximum 9007199254740991",
+    "minimum -9007199254740991",
+];
+
+pub fn documents(fact: &str) -> bool {
+    !IMPLIED.contains(&fact)
+}
+
+fn write_type(out: &mut String, value: &Type, scope: &Scope, depth: usize) {
     match value {
         Type::Declared(id) => out.push_str(scope.name(*id)),
         Type::Unknown => out.push_str("unknown"),
@@ -64,20 +74,20 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
         Type::Literal(literal) => out.push_str(&literal.json),
         Type::Array(item) => {
             out.push_str("Array<");
-            write_type(out, item, scope);
+            write_type(out, item, scope, depth);
             out.push('>');
         }
         Type::Union(items) if items.is_empty() => out.push_str("never"),
-        Type::Union(items) => write_list(out, items, " | ", scope),
+        Type::Union(items) => write_list(out, items, " | ", scope, depth),
         Type::Intersection(items) if items.is_empty() => out.push_str("unknown"),
-        Type::Intersection(items) => write_list(out, items, " & ", scope),
+        Type::Intersection(items) => write_list(out, items, " & ", scope, depth),
         Type::Tuple { prefix, min, rest } => {
             out.push('[');
             for (i, item) in prefix.iter().enumerate() {
                 if i > 0 {
                     out.push_str(", ");
                 }
-                write_type(out, item, scope);
+                write_type(out, item, scope, depth);
                 if i as i64 >= *min {
                     out.push('?');
                 }
@@ -97,7 +107,7 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
                     };
                     out.push_str(separator);
                     out.push_str(open);
-                    write_type(out, value, scope);
+                    write_type(out, value, scope, depth);
                     out.push_str(close);
                 }
             }
@@ -110,7 +120,7 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
                     Some(value.map_value().unwrap_or(&Type::Unknown))
                 }
             };
-            write_object(out, fields, item, scope);
+            write_object(out, fields, item, scope, depth);
         }
     }
 }
@@ -124,57 +134,57 @@ fn key(name: &str) -> String {
     quoted(name)
 }
 
-fn write_object(out: &mut String, fields: &[Field], item: Option<&Type>, scope: &Scope) {
-    out.push_str("{ ");
+fn write_object(
+    out: &mut String,
+    fields: &[Field],
+    item: Option<&Type>,
+    scope: &Scope,
+    depth: usize,
+) {
+    let split = fields.iter().any(|field| !field.facts.is_empty());
+    let (inner, start, end) = if split {
+        let indent = |depth: usize| format!("\n{}", "  ".repeat(depth));
+        (depth + 1, indent(depth + 1), indent(depth))
+    } else {
+        (depth, " ".into(), " ".into())
+    };
+    out.push('{');
     for field in fields {
+        out.push_str(&start);
+        if !field.facts.is_empty() {
+            let facts = field.facts.join(", ").replace("*/", "*\\/");
+            let _ = write!(out, "/** {facts} */{start}");
+        }
         out.push_str(&key(&field.name));
         if !field.required {
             out.push('?');
         }
         out.push_str(": ");
-        write_type(out, &field.value, scope);
-        out.push_str("; ");
+        write_type(out, &field.value, scope, inner);
+        out.push(';');
     }
     if let Some(item) = item {
+        out.push_str(&start);
         out.push_str("[key: string]: ");
-        write_type(out, item, scope);
-        out.push_str("; ");
+        write_type(out, item, scope, inner);
+        out.push(';');
     }
+    out.push_str(&end);
     out.push('}');
 }
 
-fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) {
+fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope, depth: usize) {
     out.push('(');
     for (i, item) in items.iter().enumerate() {
         if i > 0 {
             out.push_str(separator);
         }
-        write_type(out, item, scope);
+        write_type(out, item, scope, depth);
     }
     out.push(')');
 }
 
-// Facts that say nothing to a caller: pydantic's default for an optional
-// argument, and the safe-integer bounds zod gives every integer.
-const IMPLIED: [&str; 3] = [
-    "default null",
-    "maximum 9007199254740991",
-    "minimum -9007199254740991",
-];
-
-fn argument_facts(arguments: &Notes) -> Option<String> {
-    let facts: Vec<String> = arguments
-        .iter()
-        .filter_map(|note| {
-            let facts = note.facts.iter().map(String::as_str);
-            let facts: Vec<&str> = facts.filter(|fact| !IMPLIED.contains(fact)).collect();
-            (!facts.is_empty()).then(|| format!("{}: {}", note.path, facts.join(", ")))
-        })
-        .collect();
-    (!facts.is_empty()).then(|| facts.join("; "))
-}
-
-fn write_summary(out: &mut String, tool: &Tool, arguments: &Notes) {
+fn write_summary(out: &mut String, tool: &Tool) {
     let lines = tool
         .description
         .as_deref()
@@ -185,25 +195,21 @@ fn write_summary(out: &mut String, tool: &Tool, arguments: &Notes) {
         .map(str::trim)
         .take_while(|line| !line.is_empty())
         .collect();
-    let paragraph = plain(&paragraph.join(" "));
-    let sentence = paragraph.split_inclusive(". ").next().map(str::trim_end);
-    let lines: Vec<String> = sentence
-        .map(String::from)
-        .into_iter()
-        .chain(argument_facts(arguments))
-        .collect();
-    if !lines.is_empty() {
-        let comment = lines.join("\n   * ").replace("*/", "*\\/");
-        let _ = writeln!(out, "  /** {comment} */");
+    if let Some(sentence) = plain(&paragraph.join(" ")).split_inclusive(". ").next() {
+        let _ = writeln!(
+            out,
+            "  /** {} */",
+            sentence.trim_end().replace("*/", "*\\/")
+        );
     }
 }
 
-fn write_doc(out: &mut String, name: &str, doc: Doc) {
+fn write_doc(out: &mut String, name: &str, tool: &Tool) {
     let Doc {
         description,
         arguments,
         returns,
-    } = doc;
+    } = doc(tool);
     let parameter = |path: &str, note: &str| format!("@param input.{path} - {note}");
     let arguments = section(
         &["@param input - The tool's arguments."],
@@ -234,25 +240,24 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
     let mut exports = EXPORT_NAMES.map(|name| format!("export interface {name} {{\n"));
     let mut docs = String::from("export interface Docs {\n");
     for (name, tool) in &catalog.tools {
-        let doc = doc(&tools[name]);
-        write_summary(&mut exports[0], &tools[name], &doc.arguments);
-        write_doc(&mut docs, name, doc);
+        write_summary(&mut exports[0], &tools[name]);
+        write_doc(&mut docs, name, &tools[name]);
         for (index, shape) in tool.shapes().enumerate() {
             for &id in &shape.declared {
                 imported.push(scope.name(id));
                 let _ = write!(types, "export type {} = ", scope.name(id));
-                write_type(&mut types, &catalog.declarations[id].value, scope);
+                write_type(&mut types, &catalog.declarations[id].value, scope, 0);
                 types.push_str(";\n");
             }
             let name = key(name);
             let _ = write!(exports[index], "  {name}: ");
-            write_type(&mut exports[index], &shape.value, scope);
+            write_type(&mut exports[index], &shape.value, scope, 1);
             exports[index].push_str(";\n");
             if shape.named.is_empty() {
                 continue;
             }
             let _ = write!(exports[index + 2], "  {name}: ");
-            write_object(&mut exports[index + 2], &shape.named, None, scope);
+            write_object(&mut exports[index + 2], &shape.named, None, scope, 1);
             exports[index + 2].push_str(";\n");
         }
     }

@@ -235,7 +235,7 @@ fn description(schema: &Object) -> String {
     }
 }
 
-fn facts(schema: &Object) -> Vec<String> {
+pub fn facts(schema: &Object) -> Vec<String> {
     let scalar = |value: &Value| !matches!(value, Value::Array(_) | Value::Object(_));
     schema
         .iter()

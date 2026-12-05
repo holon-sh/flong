@@ -7,7 +7,7 @@ use std::rc::Rc;
 use crate::json::{Object, Value, encode};
 use crate::names::Map;
 use crate::sha256;
-use crate::tools::{Refusal, refuse};
+use crate::tools::{Refusal, facts, refuse};
 
 pub const DEPTH_LIMIT: usize = 128;
 
@@ -96,7 +96,10 @@ pub struct Field {
     pub name: String,
     pub value: Parsed,
     pub required: bool,
+    pub facts: Vec<String>,
 }
+
+pub type Documents = fn(&str) -> bool;
 
 #[derive(Clone, Copy)]
 pub struct CyclicId(pub usize);
@@ -182,6 +185,10 @@ fn key_of(kind: &Kind) -> Key {
     for field in fields {
         append_string(&mut encoding, field.name.as_bytes());
         encoding.extend_from_slice(if field.required { b"true" } else { b"false" });
+        append_uvarint(&mut encoding, field.facts.len() as u64);
+        for fact in &field.facts {
+            append_string(&mut encoding, fact.as_bytes());
+        }
         member(&mut encoding, &field.value);
     }
     encoding.push(rest.map_or(0, Rest::code));
@@ -265,9 +272,14 @@ impl Rest {
     }
 }
 
-pub fn parse_shape(root: &Value, cyclic: &mut Vec<Cyclic>) -> Result<ParsedShape, Refusal> {
+pub fn parse_shape(
+    root: &Value,
+    cyclic: &mut Vec<Cyclic>,
+    documents: Documents,
+) -> Result<ParsedShape, Refusal> {
     let mut parser = Parser {
         root,
+        documents,
         located: Map::default(),
         references: Vec::new(),
         open: Vec::new(),
@@ -488,6 +500,7 @@ struct Frame<'a> {
 
 struct Parser<'a, 'c> {
     root: &'a Value,
+    documents: Documents,
     located: Map<*const Value, usize>,
     references: Vec<Reference<'a>>,
     open: Vec<usize>,
@@ -911,10 +924,13 @@ impl<'a> Parser<'a, '_> {
         };
         let mut fields = Vec::with_capacity(properties.len());
         for (name, schema) in properties {
+            let mut facts = Vec::new();
+            self.facts(schema, "", depth + 1, &mut Vec::new(), &mut facts);
             fields.push(Field {
                 name: name.clone(),
                 value: self.parse(schema, depth + 1)?,
                 required: false,
+                facts,
             });
         }
         if !fields.is_empty()
@@ -941,6 +957,47 @@ impl<'a> Parser<'a, '_> {
             value.definition = title.clone();
         }
         Ok(value)
+    }
+
+    fn facts(
+        &self,
+        schema: &'a Value,
+        each: &str,
+        depth: usize,
+        followed: &mut Vec<&'a str>,
+        found: &mut Vec<String>,
+    ) {
+        let Value::Object(object) = schema else {
+            return;
+        };
+        if depth > DEPTH_LIMIT {
+            return;
+        }
+        for fact in facts(object) {
+            let fact = format!("{each}{fact}");
+            if (self.documents)(&fact) && !found.contains(&fact) {
+                found.push(fact);
+            }
+        }
+        if let Some(Value::String(pointer)) = object.get("$ref")
+            && !followed.contains(&pointer.as_str())
+            && let Some((target, _)) = pointer
+                .strip_prefix('#')
+                .and_then(|at| locate(self.root, at))
+        {
+            followed.push(pointer);
+            self.facts(target, each, depth + 1, followed, found);
+        }
+        for key in ["allOf", "anyOf", "oneOf"] {
+            if let Some(Value::Array(branches)) = object.get(key) {
+                for branch in branches {
+                    self.facts(branch, each, depth + 1, followed, found);
+                }
+            }
+        }
+        if let Some(items) = object.get("items") {
+            self.facts(items, &format!("{each}each "), depth + 1, followed, found);
+        }
     }
 
     fn rest(&mut self, value: Option<&Value>, depth: usize) -> Result<Rest, Refusal> {

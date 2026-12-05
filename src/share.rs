@@ -4,7 +4,7 @@ use std::iter;
 use std::ops::Index;
 
 use crate::names::{Allocator, Map, type_identifier};
-use crate::schema::{self, Cyclic, Kind, Literal, Parsed, ParsedShape, parse_shape};
+use crate::schema::{self, Cyclic, Documents, Kind, Literal, Parsed, ParsedShape, parse_shape};
 use crate::tools::{Refusal, Tools};
 
 pub const EXPORT_NAMES: [&str; 4] = ["Inputs", "Outputs", "InputTypes", "OutputTypes"];
@@ -46,6 +46,7 @@ pub struct Field {
     pub name: String,
     pub value: Type,
     pub required: bool,
+    pub facts: Vec<String>,
 }
 
 impl Type {
@@ -200,13 +201,17 @@ fn candidate(value: &Parsed) -> bool {
         || matches!(value.kind(), Kind::Object { fields, .. } if !fields.is_empty())
 }
 
-pub fn parse_catalog(tools: &Tools, declares: Declares) -> Result<Catalog, Refusal> {
+pub fn parse_catalog(
+    tools: &Tools,
+    declares: Declares,
+    documents: Documents,
+) -> Result<Catalog, Refusal> {
     let mut cyclic = Vec::new();
     let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
     for tool in tools.values() {
-        inputs.push(parse_shape(&tool.input, &mut cyclic)?);
+        inputs.push(parse_shape(&tool.input, &mut cyclic, documents)?);
         if let Some(output) = &tool.output {
-            outputs.push(parse_shape(output, &mut cyclic)?);
+            outputs.push(parse_shape(output, &mut cyclic, |_| false)?);
         }
     }
     let mut declarations = Declarations::default();
@@ -292,6 +297,7 @@ fn share(
                 name: name.clone(),
                 value: sharing.rewrite(value),
                 required: true,
+                facts: Vec::new(),
             })
             .collect();
         sharing.build();
@@ -419,6 +425,7 @@ impl<'s> Sharing<'s> {
                         name: field.name.clone(),
                         value: self.rewrite(&field.value),
                         required: field.required,
+                        facts: field.facts.clone(),
                     })
                     .collect(),
                 rest: self.rewrite_rest(rest),
