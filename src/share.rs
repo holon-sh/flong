@@ -4,7 +4,7 @@ use std::iter;
 use std::ops::Index;
 
 use crate::names::{Allocator, Map, type_identifier};
-use crate::schema::{self, Cyclic, Documents, Kind, Literal, Parsed, ParsedShape, parse_shape};
+use crate::schema::{self, Cyclic, Kind, Literal, Parsed, ParsedShape, parse_shape};
 use crate::tools::{Refusal, Tools};
 
 pub const EXPORT_NAMES: [&str; 4] = ["Inputs", "Outputs", "InputTypes", "OutputTypes"];
@@ -46,7 +46,7 @@ pub struct Field {
     pub name: String,
     pub value: Type,
     pub required: bool,
-    pub facts: Vec<String>,
+    pub tags: Vec<String>,
 }
 
 impl Type {
@@ -118,7 +118,10 @@ impl Declarations {
             open |= matches!(rest, Rest::Open { .. });
             for field in own {
                 let previous: Option<&Field> = fields.insert(field.name.as_str(), field);
-                if previous.is_some_and(|previous| previous != field) {
+                let differs = |previous: &Field| {
+                    (previous.required, &previous.value) != (field.required, &field.value)
+                };
+                if previous.is_some_and(differs) {
                     return None;
                 }
             }
@@ -204,14 +207,14 @@ fn candidate(value: &Parsed) -> bool {
 pub fn parse_catalog(
     tools: &Tools,
     declares: Declares,
-    documents: Documents,
+    tagged_inputs: bool,
 ) -> Result<Catalog, Refusal> {
     let mut cyclic = Vec::new();
     let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
     for tool in tools.values() {
-        inputs.push(parse_shape(&tool.input, &mut cyclic, documents)?);
+        inputs.push(parse_shape(&tool.input, &mut cyclic, tagged_inputs)?);
         if let Some(output) = &tool.output {
-            outputs.push(parse_shape(output, &mut cyclic, |_| false)?);
+            outputs.push(parse_shape(output, &mut cyclic, false)?);
         }
     }
     let mut declarations = Declarations::default();
@@ -297,7 +300,7 @@ fn share(
                 name: name.clone(),
                 value: sharing.rewrite(value),
                 required: true,
-                facts: Vec::new(),
+                tags: Vec::new(),
             })
             .collect();
         sharing.build();
@@ -425,7 +428,7 @@ impl<'s> Sharing<'s> {
                         name: field.name.clone(),
                         value: self.rewrite(&field.value),
                         required: field.required,
-                        facts: field.facts.clone(),
+                        tags: field.tags.clone(),
                     })
                     .collect(),
                 rest: self.rewrite_rest(rest),

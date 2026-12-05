@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::json::{Object, Value, encode, quoted};
+use crate::json::{Object, Reader, Value, encode, quoted};
 use crate::schema::{DEPTH_LIMIT, locate};
 use crate::wire;
 
@@ -100,9 +100,9 @@ const TYPED: [&str; 16] = [
 ];
 
 pub struct Note {
-    pub path: String,
-    pub description: String,
-    pub facts: Vec<String>,
+    path: String,
+    description: String,
+    facts: Vec<String>,
 }
 
 impl Note {
@@ -198,11 +198,7 @@ fn walk<'v>(
             }),
         }
     }
-    if let Some(Value::String(pointer)) = schema.get("$ref")
-        && !followed.contains(&pointer.as_str())
-        && let Some((target, _)) = pointer.strip_prefix('#').and_then(|at| locate(root, at))
-    {
-        followed.push(pointer);
+    if let Some(target) = referenced(root, schema, followed) {
         walk(root, target, path, depth + 1, followed, notes);
     }
     if let Some(Value::Object(properties)) = schema.get("properties") {
@@ -219,13 +215,95 @@ fn walk<'v>(
         let path = format!("{path}[]");
         walk(root, items, &path, depth + 1, followed, notes);
     }
-    for key in ["allOf", "anyOf", "oneOf"] {
-        if let Some(Value::Array(branches)) = schema.get(key) {
-            for branch in branches {
-                walk(root, branch, path, depth + 1, followed, notes);
-            }
+    for branch in branches(schema) {
+        walk(root, branch, path, depth + 1, followed, notes);
+    }
+}
+
+// Facts that say nothing to a caller: pydantic's default for an optional
+// argument, and the safe-integer bounds zod gives every integer.
+const IMPLIED: [&str; 3] = [
+    "default null",
+    "maximum 9007199254740991",
+    "minimum -9007199254740991",
+];
+
+pub fn tags(root: &Value, schema: &Value) -> Vec<String> {
+    let mut tags = Vec::new();
+    collect_tags(root, schema, "", 0, &mut Vec::new(), &mut tags);
+    tags
+}
+
+fn collect_tags<'v>(
+    root: &'v Value,
+    schema: &'v Value,
+    items: &str,
+    depth: usize,
+    followed: &mut Vec<&'v str>,
+    tags: &mut Vec<String>,
+) {
+    let Value::Object(schema) = schema else {
+        return;
+    };
+    if depth > DEPTH_LIMIT {
+        return;
+    }
+    for (key, value) in keywords(schema) {
+        let tag = plain(&format!("{items}{key} {}", tag_value(value)));
+        if !IMPLIED.contains(&tag.as_str()) && !tags.contains(&tag) {
+            tags.push(tag);
         }
     }
+    if let Some(target) = referenced(root, schema, followed) {
+        collect_tags(root, target, items, depth + 1, followed, tags);
+    }
+    for branch in branches(schema) {
+        collect_tags(root, branch, items, depth + 1, followed, tags);
+    }
+    if let Some(value) = schema.get("items") {
+        let items = format!("{items}items.");
+        collect_tags(root, value, &items, depth + 1, followed, tags);
+    }
+}
+
+// Tools that read these tags parse a value as JSON and fall back to its text,
+// so a string is written bare when that reads back as the same string.
+fn tag_value(value: &Value) -> String {
+    match value {
+        Value::String(text) if !text.is_empty() && text.trim() == text && !json(text) => {
+            text.clone()
+        }
+        value => encode(value),
+    }
+}
+
+fn json(text: &str) -> bool {
+    let mut reader = Reader::new(text.as_bytes());
+    reader.skip().and_then(|()| reader.end()).is_ok()
+}
+
+fn referenced<'v>(
+    root: &'v Value,
+    schema: &'v Object,
+    followed: &mut Vec<&'v str>,
+) -> Option<&'v Value> {
+    let Some(Value::String(pointer)) = schema.get("$ref") else {
+        return None;
+    };
+    if followed.contains(&pointer.as_str()) {
+        return None;
+    }
+    let (target, _) = pointer.strip_prefix('#').and_then(|at| locate(root, at))?;
+    followed.push(pointer);
+    Some(target)
+}
+
+fn branches(schema: &Object) -> impl Iterator<Item = &Value> {
+    let branches = ["allOf", "anyOf", "oneOf"].map(|key| match schema.get(key) {
+        Some(Value::Array(branches)) => branches.as_slice(),
+        _ => &[],
+    });
+    branches.into_iter().flatten()
 }
 
 fn description(schema: &Object) -> String {
@@ -235,18 +313,19 @@ fn description(schema: &Object) -> String {
     }
 }
 
-pub fn facts(schema: &Object) -> Vec<String> {
+fn keywords(schema: &Object) -> impl Iterator<Item = (&String, &Value)> {
     let scalar = |value: &Value| !matches!(value, Value::Array(_) | Value::Object(_));
-    schema
-        .iter()
-        .filter(|(key, value)| {
-            !key.starts_with('$')
-                && !TYPED.contains(&key.as_str())
-                && match value {
-                    Value::Array(items) => items.iter().all(scalar),
-                    value => scalar(value),
-                }
-        })
-        .map(|(key, value)| plain(&format!("{key} {}", encode(value))))
-        .collect()
+    schema.iter().filter(move |(key, value)| {
+        !key.starts_with('$')
+            && !TYPED.contains(&key.as_str())
+            && match value {
+                Value::Array(items) => items.iter().all(scalar),
+                value => scalar(value),
+            }
+    })
+}
+
+fn facts(schema: &Object) -> Vec<String> {
+    let facts = keywords(schema).map(|(key, value)| format!("{key} {}", encode(value)));
+    facts.map(|fact| plain(&fact)).collect()
 }

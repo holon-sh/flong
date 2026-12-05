@@ -334,7 +334,7 @@ fn properties_share_a_declaration_only_when_their_types_are_the_same() {
     let schema = format!(r#"{{"type": "object", "properties": {{"p": {p}, "q": {q}}}}}"#);
     let index = types("typescript", &schema);
     assert!(
-        index.contains("/** maximum 1 */") && index.contains("/** maximum 2 */"),
+        index.contains("/** @maximum 1 */") && index.contains("/** @maximum 2 */"),
         "{index}"
     );
 }
@@ -601,7 +601,7 @@ fn min_items_counts_the_json_integer_however_it_is_written() {
 
 #[test]
 fn clients_document_descriptions_and_limits_their_types_cannot_show() {
-    let tools = r##"[{"name": "t", "description": "Lists orders.\nNewest first.", "inputSchema": {"type": "object", "properties": {"after": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}], "default": null, "description": "Cursor."}, "contact": {"anyOf": [{"type": "string", "minLength": 1}, {"type": "string", "minLength": 1, "format": "email"}]}, "limit": {"type": "integer", "maximum": 50, "description": "Page size."}, "page": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}}}}, {"name": "u", "inputSchema": {"type": "object", "properties": {"first": {"$ref": "#/$defs/Count"}, "glob": {"type": "string", "pattern": "^a*/b$"}, "second": {"$ref": "#/$defs/Count"}}, "$defs": {"Count": {"type": "integer", "exclusiveMinimum": 0}}}}]"##;
+    let tools = r##"[{"name": "t", "description": "Lists orders.\nNewest first.", "inputSchema": {"type": "object", "properties": {"after": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}], "default": null, "description": "Cursor."}, "contact": {"anyOf": [{"type": "string", "minLength": 1}, {"type": "string", "minLength": 1, "format": "email"}]}, "limit": {"type": "integer", "maximum": 50, "description": "Page size."}, "page": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}}}}, {"name": "u", "inputSchema": {"type": "object", "properties": {"codes": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": 3}, "currency": {"type": "string", "default": "EUR"}, "first": {"$ref": "#/$defs/Count"}, "glob": {"type": "string", "pattern": "^a*/b$"}, "second": {"$ref": "#/$defs/Count"}, "size": {"type": "string", "default": "10"}}, "$defs": {"Count": {"type": "integer", "exclusiveMinimum": 0}}}}, {"name": "v", "inputSchema": {"type": "object", "properties": {"outer": {"type": "object", "properties": {"n": {"type": "integer", "minimum": 1}}}}}}]"##;
     for (target, notes) in [
         (
             "typescript",
@@ -639,8 +639,46 @@ fn clients_document_descriptions_and_limits_their_types_cannot_show() {
         "{index}"
     );
     for entry in [
-        "  /** Lists orders. */\n  t: {\n    /** minimum 0 */\n    after?: (number | null);\n    /** minLength 1, format \"email\" */\n    contact?: (string | string);\n    /** maximum 50 */\n    limit?: number;\n    /** minimum 0 */\n    page?: number;\n  };\n",
-        "  u: {\n    /** exclusiveMinimum 0 */\n    first?: InputCount;\n    /** pattern \"^a*\\/b$\" */\n    glob?: string;\n    /** exclusiveMinimum 0 */\n    second?: InputCount;\n  };\n",
+        "  /** Lists orders. */
+  t: {
+    /** @minimum 0 */
+    after?: (number | null);
+    /**
+     * @minLength 1
+     * @format email
+     */
+    contact?: (string | string);
+    /** @maximum 50 */
+    limit?: number;
+    /** @minimum 0 */
+    page?: number;
+  };
+",
+        r#"  u: {
+    /**
+     * @maxItems 3
+     * @items.minLength 1
+     */
+    codes?: Array<string>;
+    /** @default EUR */
+    currency?: string;
+    /** @exclusiveMinimum 0 */
+    first?: InputCount;
+    /** @pattern ^a*\/b$ */
+    glob?: string;
+    /** @exclusiveMinimum 0 */
+    second?: InputCount;
+    /** @default "10" */
+    size?: string;
+  };
+"#,
+        "  v: {
+    outer?: {
+      /** @minimum 1 */
+      n?: number;
+    };
+  };
+",
     ] {
         assert!(index.contains(entry), "{index}");
     }
