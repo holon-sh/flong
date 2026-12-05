@@ -420,6 +420,7 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
   ["wikipedia", "search", "search_wikipedia"],
   ["met_museum", "SearchItems", null],
   ["met_museum", "获取_department", null],
+  ["met_museum", "department", null],
   ["met_museum", "_metMuseum", null],
   ["wikipedia", "getWikipediaArticle", null]
 ]"#;
@@ -770,6 +771,7 @@ fn each_tool_gets_one_method() {
     let tools = [
         "9",
         "Caller",
+        "X9",
         "_hidden",
         "a-b",
         "a_b",
@@ -784,25 +786,27 @@ fn each_tool_gets_one_method() {
             [
                 "x9",
                 "Caller2",
+                "X9",
                 "hidden",
-                "a_b",
                 "a_b2",
+                "a_b",
                 "class_",
                 "runtime_run",
-                "Input",
+                "u00c5Input",
             ],
         ),
         (
             "go",
             [
-                "X9",
+                "X92",
                 "Caller2",
+                "X9",
                 "Hidden",
                 "AB",
                 "AB2",
                 "Class",
                 "RuntimeRun",
-                "Input",
+                "U00c5Input",
             ],
         ),
     ] {

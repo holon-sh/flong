@@ -161,8 +161,15 @@ pub struct Catalog {
 impl Catalog {
     pub fn methods(&self, name: fn(&str) -> String) -> Vec<String> {
         let mut names = Allocator::reserving(&["Caller", "Outputs"]);
-        let tools = self.tools.keys();
-        tools.map(|tool| names.unique(&name(tool))).collect()
+        let mut methods: Vec<String> = self.tools.keys().map(|tool| name(tool)).collect();
+        let (own, derived): (Vec<_>, Vec<_>) = methods
+            .iter_mut()
+            .zip(self.tools.keys())
+            .partition(|(method, tool)| method == tool);
+        for (method, _) in own.into_iter().chain(derived) {
+            *method = names.unique(method);
+        }
+        methods
     }
 
     pub fn no_such_tool<'n>(
