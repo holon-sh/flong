@@ -15,7 +15,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/typecheck-dark.gif">
-  <img src=".github/typecheck-light.gif" alt="An editor writing calls on the Hugging Face client in Python, then TypeScript, then Go. In each, completion lists the server's tools, and a string limit and a misspelled tool are underlined with what mypy, tsc and go vet say of them: in TypeScript, Type 'string' is not assignable to type 'number', and Property 'hub_search' does not exist.">
+  <img src=".github/typecheck-light.gif" alt="An editor connecting to Hugging Face's MCP server with the official SDK, in Python, then TypeScript. In each, completion lists the server's tools, then passing one repository ID to hub_repo_details as a string, and calling a misspelled hub_search, are underlined with what mypy and tsc say of them: in TypeScript, Type 'string' is not assignable to type 'string[]', and Property 'hub_search' does not exist.">
 </picture>
 
 <p align="center">
@@ -64,27 +64,26 @@ from clients.huggingface import Huggingface
 
 async with Client("https://huggingface.co/mcp") as client:
     huggingface = Huggingface(client)
-    await huggingface.hub_repo_search(query="llama")
+    await huggingface.hub_repo_details(repo_ids=["openai/gpt-oss-120b"])
 
-    await huggingface.hub_repo_details()
-    # error: Missing named argument "repo_ids" for "hub_repo_details" of "Huggingface"  [call-arg]
+    await huggingface.hub_repo_details(repo_ids="openai/gpt-oss-120b")
+    # error: Argument "repo_ids" to "hub_repo_details" of "Huggingface" has incompatible type "str"; expected "list[str]"  [arg-type]
 ```
 
 ### TypeScript
 
 ```ts
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { client } from "./clients/huggingface/index.mjs";
 
 const mcp = new Client({ name: "app", version: "1.0.0" });
 await mcp.connect(new StreamableHTTPClientTransport(new URL("https://huggingface.co/mcp")));
 
 const huggingface = client(mcp);
-await huggingface.hub_repo_search({ query: "llama" });
+await huggingface.hub_repo_details({ repo_ids: ["openai/gpt-oss-120b"] });
 
-await huggingface.hub_repo_search({ limit: "3" });
-// error TS2322: Type 'string' is not assignable to type 'number'.
+await huggingface.hub_search({ query: "llama" });
+// error TS2339: Property 'hub_search' does not exist on type 'Client<…>'.
 ```
 
 ## Usage
