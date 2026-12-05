@@ -87,28 +87,6 @@ await huggingface.hub_repo_search({ limit: "3" });
 // error TS2322: Type 'string' is not assignable to type 'number'.
 ```
 
-### Go
-
-```go
-import (
-	"context"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
-	"example.com/app/clients/huggingface"
-)
-
-ctx := context.Background()
-transport := &mcp.StreamableClientTransport{Endpoint: "https://huggingface.co/mcp"}
-session, _ := mcp.NewClient(&mcp.Implementation{Name: "app"}, nil).Connect(ctx, transport, nil)
-client := huggingface.Client{Caller: session}
-query := "llama"
-client.HubRepoSearch(ctx, huggingface.HubRepoSearchInput{Query: &query})
-
-client.HubSearch(ctx, huggingface.HubRepoSearchInput{Query: &query})
-// client.HubSearch undefined (type huggingface.Client has no field or method HubSearch)
-```
-
 ## Usage
 
 ```
