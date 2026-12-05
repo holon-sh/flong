@@ -714,7 +714,8 @@ fn clients_document_descriptions_and_limits_their_types_cannot_show() {
     """(minimum 1)"""
 "#,
         r#"WInput = TypedDict("WInput", {"from": NotRequired[str], "to": NotRequired[str]})
-"""Attributes:
+"""
+Attributes:
     from: Departure airport. (minLength 3)
 """
 "#,
@@ -724,6 +725,12 @@ fn clients_document_descriptions_and_limits_their_types_cannot_show() {
 "#,
         r#"class X:
     """Each method calls its tool and raises ToolError if the tool fails."""
+"#,
+        r#"    async def t(self, /, **arguments: Unpack[TInput]) -> _CallToolResult:
+        """
+        Lists orders.
+        Newest first.
+        """
 "#,
     ] {
         assert!(stub.contains(entry), "{stub}");

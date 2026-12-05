@@ -456,21 +456,27 @@ fn escaped(line: &str) -> String {
     escaped
 }
 
-// The docstring of lines, written at a column. A line that wraps continues
+// The docstring of lines, written at a column. One that does not fit on one
+// line puts its quotes on lines of their own. A line that wraps continues
 // `hang` columns further in.
 fn docstring(lines: &[String], column: usize, hang: usize) -> String {
     let pad = " ".repeat(column);
-    let mut source = Vec::new();
-    for (i, line) in lines.iter().enumerate() {
-        let quotes = if i == 0 { "\"\"\"" } else { "" };
-        let line = format!("{pad}{quotes}{}", escaped(line));
+    if let [line] = lines {
+        let line = format!("{pad}\"\"\"{}\"\"\"", escaped(line));
+        if line.chars().count() <= WIDTH {
+            return format!("\n{line}");
+        }
+    }
+    if lines.is_empty() {
+        return String::new();
+    }
+    let mut source = vec![format!("{pad}\"\"\"")];
+    for line in lines {
+        let line = format!("{pad}{}", escaped(line));
         source.extend(wrap(line.trim_end(), indent(&line) + hang));
     }
-    match source.as_slice() {
-        [] => String::new(),
-        [line] if line.chars().count() + 3 <= WIDTH => format!("\n{line}\"\"\""),
-        lines => format!("\n{}\n{pad}\"\"\"", lines.join("\n")),
-    }
+    source.push(format!("{pad}\"\"\""));
+    format!("\n{}", source.join("\n"))
 }
 
 fn write_method(
