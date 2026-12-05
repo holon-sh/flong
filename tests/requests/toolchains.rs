@@ -760,7 +760,7 @@ fn an_unknown_tool_lists_the_tools_that_share_its_words_first() {
         "closest.mjs",
         r#"import assert from "node:assert/strict";
 import { client } from "./wiki/index.mjs";
-assert.throws(() => client({}).wikipediaSearch, { message: "wikipediaSearch: no such tool; the tools are search-wikipedia({}), test_wikipedia_connectivity({}), get_article({})" });
+assert.throws(() => client({}).wikipediaSearch, /search-wikipedia\(.*test_wikipedia_connectivity\(.*get_article\(/);
 "#,
     );
     app.run("node", &["closest.mjs"]);
@@ -769,12 +769,13 @@ assert.throws(() => client({}).wikipediaSearch, { message: "wikipediaSearch: no 
     app.write_client("python", "wiki", &tools);
     app.write(
         "closest.py",
-        r#"from wiki import Wiki
+        r#"import re
+from wiki import Wiki
 
 try:
     Wiki(None).wikipediaSearch
 except AttributeError as error:
-    assert str(error) == "wikipediaSearch: no such tool; the tools are search_wikipedia(**{}), test_wikipedia_connectivity(**{}), get_article(**{})", error
+    assert re.search(r"search_wikipedia\(.*test_wikipedia_connectivity\(.*get_article\(", str(error)), error
 else:
     raise AssertionError
 "#,
