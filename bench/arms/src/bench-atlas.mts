@@ -1,0 +1,174 @@
+// MCP-Atlas (scaleapi/mcp-atlas at f8c0e6e; tasks from Hugging Face ScaleAI/MCP-Atlas at 8c563b55).
+//
+// What is MCP-Atlas's own: the task text (sent as the only message: MCP-Atlas uses no system
+// prompt), each task's list of enabled tools (distractors included), the servers, their versions
+// and data (the published sandbox image), the limits (256 turns, 100 tool calls), the tool-result
+// conventions (an empty result reads "success"; met-museum objects are fetched without images), and
+// the grader: the final answer is checked claim by claim with MCP-Atlas's judge prompt and schema,
+// fulfilled 1, partly 0.5, not 0, and the task passes at a mean of 0.75 or more.
+//
+// What differs, and why:
+//  - The servers are reached over MCP itself (stdio, inside the sandbox container, with the
+//    environment the sandbox gives them), not through the sandbox's REST layer. That layer passes on
+//    only a result's content blocks and drops its structured content, which a typed client needs;
+//    every arm gets the same servers the same way. The layer's 48-hour result cache goes with it.
+//  - The judge is Claude (JUDGE below), not Gemini 3.1 Pro: this study has no Gemini access. The
+//    judge sees only the claim and the answer, never the arm. It samples at the model's default
+//    temperature: the current Claude models take no temperature (MCP-Atlas asks for 0).
+//  - Each episode gets a fresh container. MCP-Atlas runs every task against one long-lived sandbox,
+//    so a memory, file or code-executor workspace one run writes is there for the next; here no arm
+//    or task can see another's writes.
+//  - Tasks are limited to those whose enabled tools need no API keys (see atlas/prepare.py).
+
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import Anthropic from "@anthropic-ai/sdk";
+import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { Adapter, BenchTask } from "./run.mts";
+import { connect, type Connected } from "./servers.mts";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const WORK = path.resolve(here, "../.work/atlas");
+// The published sandbox image after one start-up (its server packages resolved and cached, and
+// desktop-commander limited to /data, as the sandbox does when it starts); /data is untouched.
+const IMAGE = process.env.ATLAS_IMAGE ?? "flong-atlas-env:1.2.8";
+const CA = "/root/.ccr/ca-bundle.crt";
+export const JUDGE = process.env.ATLAS_JUDGE ?? "claude-sonnet-5-5";
+const run = promisify(execFile);
+
+interface AtlasTask extends BenchTask { enabled: string[]; claims: string[]; reference_answer: string }
+
+// The environment MCP-Atlas's client gives a stdio server: these variables and the server's own.
+const BASE_ENV = { HOME: "/root", LOGNAME: "root", USER: "root", SHELL: "/bin/sh", TERM: "xterm", PATH: "/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin" };
+const config = (): Record<string, { command: string; args: string[]; env?: Record<string, string> }> =>
+  JSON.parse(fs.readFileSync(path.join(WORK, "mcp_server_config.json"), "utf8")).mcpServers;
+
+// One MCP-Atlas server, restricted to the task's enabled tools. Code mode names it with a valid
+// identifier (desktop-commander -> desktop_commander); the tools arm keeps MCP-Atlas's tool names.
+async function atlasServer(container: string, server: string, enabled: Set<string>): Promise<Connected> {
+  const c = config()[server];
+  const env = Object.entries({ ...BASE_ENV, ...(c.env ?? {}) }).map(([k, v]) => `${k}=${v}`);
+  const conn = await connect({ name: server, command: "docker", args: ["exec", "-i", "-w", "/agent-environment", container, "env", "-i", ...env, c.command, ...c.args] });
+  const tools: Tool[] = conn.tools.filter((t) => enabled.has(`${server}_${t.name}`));
+  return {
+    name: server.replace(/[^A-Za-z0-9_$]/g, "_"), toolPrefix: server, tools, close: conn.close,
+    client: {
+      callTool: (async (params: { name: string; arguments?: Record<string, unknown> }) => {
+        if (!tools.some((t) => t.name === params.name)) throw new Error(`Tool ${server}_${params.name} is not enabled for this task`);
+        const args = { ...(params.arguments ?? {}) };
+        if (server === "met-museum" && params.name === "get-museum-object") args.returnImage = false;
+        const r = (await conn.client.callTool({ name: params.name, arguments: args }, undefined, { timeout: 60_000 })) as CallToolResult;
+        const hasText = (r.content ?? []).some((p: any) => p.type === "text" && p.text.trim() !== "");
+        return r.isError || hasText ? r : { ...r, content: [{ type: "text", text: "success" }] };
+      }) as any,
+    },
+  };
+}
+
+// MCP-Atlas's judge prompt and schema (services/scoring/score_claims.py), word for word.
+const judgePrompt = (claim: string, response: string) => `You are evaluating how well a model's response addresses a specific expert-defined claim.
+SCORING CRITERIA:
+- fulfilled: Claim is completely and accurately addressed. The response covers all key details.
+- partially_fulfilled: Claim is partially addressed. The response covers some but not all key details.
+- not_fulfilled: Claim is not addressed. The response does not include any key details.
+NUMERICAL COMPARISON GUIDELINES:
+- For numerical values, use reasonable approximation thresholds:
+  * Exact match NOT required for decimals
+  * Values within 5% of the claimed number are considered matching
+  * For percentages, ±1 percentage points is acceptable
+  * Round to appropriate significant figures based on context
+- Consider the precision appropriate to the domain:
+  * Scientific measurements may need higher precision
+  * General statistics/estimates can have looser matching
+  * Financial figures should match to reasonable business precision (e.g., millions/billions don't need exact cents)
+- If a number is expressed differently but mathematically equivalent (e.g., "0.5" vs "50%" vs "half"), consider it a match
+CLAIM TO EVALUATE:
+${claim}
+MODEL RESPONSE TO ANALYZE:
+${response}
+INSTRUCTIONS:
+1. Determine if the core requirement of the claim is met in the response
+2. Check if all key components from the claim appear substantively in the response
+   - For numerical values, apply the flexible matching guidelines above
+   - Focus on whether the same magnitude and meaning are conveyed
+3. Assign the appropriate coverage_outcome
+4. Provide specific justification referencing what was/wasn't covered
+   - When numbers differ slightly, note if they're within acceptable range
+5. Provide a confidence level (0.0-1.0) for your assessment
+Be rigorous but fair in your assessment. Focus on whether the response conveys the same information as the claim, not on exact numerical precision unless precision is critical to the claim's meaning.`;
+const SCHEMA = {
+  type: "object", additionalProperties: false,
+  properties: { claim_text: { type: "string" }, coverage_outcome: { type: "string", enum: ["fulfilled", "partially_fulfilled", "not_fulfilled"] }, justification: { type: "string" }, confidence_level: { type: "number" } },
+  required: ["claim_text", "coverage_outcome", "justification", "confidence_level"],
+};
+const SCORE: Record<string, number> = { fulfilled: 1, partially_fulfilled: 0.5, not_fulfilled: 0 };
+
+let anthropic: Anthropic | undefined;
+export const judgeCost = { usd: 0 };
+export async function judge(claims: string[], response: string, model = JUDGE) {
+  anthropic ??= new Anthropic({ maxRetries: 8, timeout: 600_000 });
+  // MCP-Atlas scores an empty or failed response 0 without asking the judge, and truncates at 500k characters.
+  if (!response.trim() || response.startsWith("ERROR:")) return { coverage: 0, perClaim: claims.map((claim) => ({ claim, outcome: "not_fulfilled", reason: "empty response" })) };
+  const text = response.slice(0, 500_000);
+  const perClaim = await Promise.all(claims.map(async (claim) => {
+    try {
+      const res = await anthropic!.messages.create({
+        model, max_tokens: 2000, messages: [{ role: "user", content: judgePrompt(claim, text) }],
+        output_config: { format: { type: "json_schema", schema: SCHEMA } },
+      } as Anthropic.MessageCreateParamsNonStreaming);
+      const price = model.includes("haiku") ? [0.1, 0.5] : model.includes("opus") ? [4, 20] : [2, 10];
+      judgeCost.usd += (res.usage.input_tokens * price[0] + res.usage.output_tokens * price[1]) / 1e6;
+      const out = JSON.parse(res.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join(""));
+      return { claim, outcome: out.coverage_outcome as string, reason: String(out.justification).slice(0, 400) };
+    } catch (e) {
+      return { claim, outcome: "not_fulfilled", reason: `Evaluation failed: ${(e as Error).message.slice(0, 200)}` };  // as MCP-Atlas does
+    }
+  }));
+  const coverage = Math.round((perClaim.reduce((n, c) => n + (SCORE[c.outcome] ?? 0), 0) / claims.length) * 1000) / 1000;
+  return { coverage, perClaim };
+}
+
+const adapter: Adapter = {
+  name: "atlas",
+  system: "",  // MCP-Atlas sends the task as the only message
+  maxTurns: 256,
+  maxToolCalls: 100,
+  async tasks(ids) {
+    const all: AtlasTask[] = JSON.parse(fs.readFileSync(path.join(WORK, "tasks.json"), "utf8"));
+    const byId = new Map(all.map((t) => [t.id, t]));
+    return ids.map((id) => {
+      const t = byId.get(id);
+      if (!t) throw new Error(`no MCP-Atlas task ${id}`);
+      return t;
+    });
+  },
+  async prepare(task, slot) {
+    const t = task as AtlasTask;
+    const available = config();
+    // Servers in the order MCP-Atlas's sandbox lists them; tools of servers it does not run are dropped, as MCP-Atlas does.
+    const servers = Object.keys(available).filter((s) => t.enabled.some((n) => n.startsWith(s + "_")));
+    const enabled = new Set(t.enabled);
+    const container = `atlas-${slot}-${Date.now()}`;
+    await run("docker", ["run", "-d", "--name", container, "--network", "host", "-v", `${CA}:/ca.crt:ro`, "--entrypoint", "sleep", IMAGE, "infinity"]);
+    return {
+      servers: servers.map((s) => ({ name: s, open: () => atlasServer(container, s, enabled) })),
+      cleanup: async () => { await run("docker", ["rm", "-f", container]).catch(() => {}); },
+    };
+  },
+  async grade(task, episode) {
+    const t = task as AtlasTask;
+    // MCP-Atlas grades the last assistant message with text, whether or not the episode ended with an answer.
+    const g = await judge(t.claims, episode.lastText ?? episode.finalText);
+    return { pass: g.coverage >= 0.75, score: g.coverage, details: { judge: JUDGE, perClaim: g.perClaim } };
+  },
+};
+export default adapter;
+
+// Ten runnable keyless tasks spanning 3 to 7 reference tool calls and nine servers.
+export const PILOT = [
+  "686d2c79e1db37ea23ddda26", "688706e2ca6b330849710721", "688ba1b3e95696e72dd93eaf", "6897a6002b64a8c831efa30c", "68993ef3cf3e953b8ab83fa9",
+  "689f4d693e212e8ef3390740", "689cd6f8522029b7ad7b2017", "689f4d693e212e8ef339071f", "686bdf0ca7f3bf48518a1738", "689e0b1d9c8e2ac413c1f25c",
+];

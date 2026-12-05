@@ -27,6 +27,7 @@ const PRICE: Record<string, { in: number; out: number; read: number }> = {
 
 export interface Episode {
   model: string; arm: Arm; turns: number; stop: string; error?: string; finalText: string;
+  lastText: string;  // the last assistant text, whether or not the episode ended with an answer
   toolCalls: number; toolErrors: number; programs: number; programErrors: number; reads: number;
   inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number;
   costUsd: number; seconds: number; messages: Anthropic.MessageParam[];
@@ -43,7 +44,7 @@ export function environment(arm: Arm, servers: Connected[]): string {
     `You can use the MCP servers ${names} by running TypeScript programs with the execute tool. A program's body runs inside an async function where \`servers\` holds one client per server.`,
     call,
     "A call returns the tool's structured result, or the raw MCP result if the tool has none, and throws if the tool reports an error. Only what a program returns or prints comes back to you.",
-    "read_file and list_files read the workspace.",
+    "The workspace holds only these files and is separate from anything the servers manage; read_file and list_files read it, and programs can too.",
   ].join(" ");
 }
 
@@ -59,7 +60,7 @@ function nativeTools(servers: Connected[]) {
   const prefix = servers.length > 1;
   const defs: Anthropic.Tool[] = [];
   for (const server of servers) for (const tool of server.tools) {
-    let name = (prefix ? `${server.name}_${tool.name}` : tool.name).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+    let name = (server.toolPrefix !== undefined ? `${server.toolPrefix}_${tool.name}` : prefix ? `${server.name}_${tool.name}` : tool.name).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
     while (byName.has(name)) name = name.slice(0, 60) + "_" + byName.size;
     byName.set(name, { server, tool });
     defs.push({ name, description: tool.description ?? "", input_schema: tool.inputSchema as Anthropic.Tool.InputSchema });
@@ -82,10 +83,14 @@ function insideWorkspace(workspace: string, rel: unknown): string | undefined {
 export async function runEpisode(opts: {
   client: Anthropic; model: string; arm: Arm; system: string; prompt: string;
   servers: Connected[]; workspace: string; maxTurns: number; effort?: string; maxTokens?: number;
+  // The benchmark's cap on the model's tool calls, counted as MCP-Atlas counts them: every tool call
+  // the model makes (in code mode: execute, read_file and list_files). The cap is checked before each
+  // call; reaching it ends the episode without another model turn.
+  maxToolCalls?: number;
 }): Promise<Episode> {
   const started = Date.now();
   const ep: Episode = {
-    model: opts.model, arm: opts.arm, turns: 0, stop: "max_turns", finalText: "", toolCalls: 0, toolErrors: 0, programs: 0, programErrors: 0, reads: 0,
+    model: opts.model, arm: opts.arm, turns: 0, stop: "max_turns", finalText: "", lastText: "", toolCalls: 0, toolErrors: 0, programs: 0, programErrors: 0, reads: 0,
     inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0, costUsd: 0, seconds: 0, messages: [],
   };
   const native = nativeTools(opts.servers);
@@ -101,8 +106,9 @@ export async function runEpisode(opts: {
     return r;
   };
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: opts.prompt }];
+  let modelCalls = 0;
   try {
-    while (ep.turns < opts.maxTurns) {
+    turns: while (ep.turns < opts.maxTurns) {
       ep.turns++;
       const res = await opts.client.messages.create({
         model: opts.model, max_tokens: opts.maxTokens ?? 16000, ...(system ? { system } : {}), tools, messages,
@@ -112,15 +118,19 @@ export async function runEpisode(opts: {
       ep.inputTokens += u.input_tokens; ep.outputTokens += u.output_tokens;
       ep.cacheReadTokens += u.cache_read_input_tokens ?? 0; ep.cacheWriteTokens += u.cache_creation_input_tokens ?? 0;
       messages.push({ role: "assistant", content: res.content });
+      const text = res.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("\n");
+      if (text.trim()) ep.lastText = text;
       if (res.stop_reason === "refusal") { ep.stop = "refusal"; break; }
       const uses = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
       if (!uses.length) {
-        ep.finalText = res.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("\n");
+        ep.finalText = text;
         ep.stop = res.stop_reason === "max_tokens" ? "max_tokens" : "answered";
         break;
       }
       const results: Anthropic.ToolResultBlockParam[] = [];
       for (const use of uses) {
+        if (opts.maxToolCalls && modelCalls >= opts.maxToolCalls) { ep.stop = "max_tool_calls"; break turns; }
+        modelCalls++;
         const input = use.input as Record<string, unknown>;
         let content: string, isError = false;
         try {

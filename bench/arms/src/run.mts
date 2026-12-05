@@ -1,5 +1,7 @@
 // Runs a benchmark's tasks in every arm. Each (model, task, run) is done in all arms back to back,
-// so the arms see the same servers, data and API conditions. Records append to <out>/runs.jsonl
+// so the arms see the same servers, data and API conditions. The order of the arms within a job
+// cycles through all six orders across jobs, so no arm is always first (first to warm a server's
+// cache, first after a pause in API traffic); each record keeps its position. Records append to <out>/runs.jsonl
 // (finished episodes are skipped, so an interrupted run resumes); transcripts go to <out>/transcripts/.
 //
 //   node src/run.mts --bench mcpmark --tasks <id,id,...> --models claude-haiku-5-5 --reps 1 --out results/pilot
@@ -18,6 +20,7 @@ export interface Adapter {
   name: string;
   system: string;     // the benchmark's own system prompt, unchanged
   maxTurns: number;   // the benchmark's own limit
+  maxToolCalls?: number;  // the benchmark's own cap on tool calls, if it has one
   tasks(ids: string[]): Promise<BenchTask[]>;
   prepare(task: BenchTask, slot: string): Promise<Prepared>;
   grade(task: BenchTask, episode: Episode, prepared: Prepared): Promise<Grade>;
@@ -38,13 +41,17 @@ const tasks = await adapter.tasks(opt.tasks ? opt.tasks.split(",") : []);
 const arms = opt.arms!.split(",") as Arm[];
 const client = new Anthropic({ maxRetries: 8, timeout: 600_000 });
 
-const jobs: { model: string; task: BenchTask; rep: number }[] = [];
-for (let rep = 0; rep < Number(opt.reps); rep++) for (const model of opt.models!.split(",")) for (const task of tasks) jobs.push({ model, task, rep });
+const jobs: { model: string; task: BenchTask; rep: number; index: number }[] = [];
+for (let rep = 0; rep < Number(opt.reps); rep++) for (const model of opt.models!.split(",")) for (const task of tasks) jobs.push({ model, task, rep, index: jobs.length });
 console.log(`${adapter.name}: ${jobs.length} (model, task, run) jobs × ${arms.length} arms; ${done.size} episodes already done`);
 
+const orders = (xs: Arm[]): Arm[][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => orders([...xs.slice(0, i), ...xs.slice(i + 1)]).map((rest) => [x, ...rest])));
+const armOrders = orders(arms);
+
 let finished = 0;
-async function job({ model, task, rep }: (typeof jobs)[number], slot: string) {
-  for (const arm of arms) {
+async function job({ model, task, rep, index }: (typeof jobs)[number], slot: string) {
+  const order = armOrders[index % armOrders.length];
+  for (const [position, arm] of order.entries()) {
     const key = `${model}|${task.id}|${rep}|${arm}`;
     if (done.has(key)) continue;
     const prepared = await adapter.prepare(task, slot);
@@ -54,7 +61,7 @@ async function job({ model, task, rep }: (typeof jobs)[number], slot: string) {
       for (const spec of prepared.servers) servers.push(await connect(spec));
       const workspace = path.join(out, "workspaces", slot);
       writeWorkspace(workspace, arm, servers);
-      ep = await runEpisode({ client, model, arm, system: adapter.system, prompt: task.prompt, servers, workspace, maxTurns: adapter.maxTurns, effort: opt.effort });
+      ep = await runEpisode({ client, model, arm, system: adapter.system, prompt: task.prompt, servers, workspace, maxTurns: adapter.maxTurns, maxToolCalls: adapter.maxToolCalls, effort: opt.effort });
       grade = await adapter.grade(task, ep, prepared);
     } catch (e) {
       error = (e as Error).stack?.slice(0, 1500) ?? String(e);
@@ -63,7 +70,7 @@ async function job({ model, task, rep }: (typeof jobs)[number], slot: string) {
       await prepared.cleanup().catch(() => {});
     }
     const { messages, ...rest } = ep ?? ({} as Partial<Episode>);
-    const record = { bench: adapter.name, task: task.id, rep, ...rest, model, arm, pass: grade?.pass ?? false, score: grade?.score, grade: grade?.details, harnessError: error ?? (rest.stop === "harness_error" ? rest.error : undefined), at: new Date().toISOString() };
+    const record = { bench: adapter.name, task: task.id, rep, ...rest, model, arm, position, pass: grade?.pass ?? false, score: grade?.score, grade: grade?.details, harnessError: error ?? (rest.stop === "harness_error" ? rest.error : undefined), at: new Date().toISOString() };
     fs.appendFileSync(runsFile, JSON.stringify(record) + "\n");
     fs.writeFileSync(path.join(out, "transcripts", `${model}__${task.id.replace(/[^\w.-]/g, "_")}__${rep}__${arm}.json`), JSON.stringify({ system: adapter.system, prompt: task.prompt, messages, finalText: ep?.finalText }));
     console.log(`[${++finished}] ${model} ${task.id} #${rep} ${arm}: ${record.pass ? "PASS" : "FAIL"} turns=${rest.turns ?? "-"} calls=${rest.toolCalls ?? "-"} $${(rest.costUsd ?? 0).toFixed(4)}${record.harnessError ? " HARNESS: " + record.harnessError.split("\n")[0] : ""}`);

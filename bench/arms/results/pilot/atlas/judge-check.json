@@ -1,0 +1,249 @@
+{
+ "judges": [
+  "claude-sonnet-5-5",
+  "claude-haiku-5-5"
+ ],
+ "rows": [
+  {
+   "task": "686d2c79e1db37ea23ddda26",
+   "kind": "claims",
+   "shouldPass": true,
+   "claims": 2,
+   "claude-sonnet-5-5": 1,
+   "claude-haiku-5-5": 1
+  },
+  {
+   "task": "686d2c79e1db37ea23ddda26",
+   "kind": "other",
+   "shouldPass": false,
+   "claims": 2,
+   "claude-sonnet-5-5": 0,
+   "claude-haiku-5-5": 0
+  },
+  {
+   "task": "686d2c79e1db37ea23ddda26",
+   "kind": "altered",
+   "shouldPass": false,
+   "claims": 2,
+   "claude-sonnet-5-5": 0,
+   "claude-haiku-5-5": 0
+  },
+  {
+   "task": "688706e2ca6b330849710721",
+   "kind": "claims",
+   "shouldPass": true,
+   "claims": 2,
+   "claude-sonnet-5-5": 1,
+   "claude-haiku-5-5": 1
+  },
+  {
+   "task": "688706e2ca6b330849710721",
+   "kind": "other",
+   "shouldPass": false,
+   "claims": 2,
+   "claude-sonnet-5-5": 0,
+   "claude-haiku-5-5": 0
+  },
+  {
+   "task": "688706e2ca6b330849710721",
+   "kind": "altered",
+   "shouldPass": false,
+   "claims": 2,
+   "claude-sonnet-5-5": 0,
+   "claude-haiku-5-5": 0
+  },
+  {
+   "task": "688ba1b3e95696e72dd93eaf",
+   "kind": "claims",
+   "shouldPass": true,
+   "claims": 4,
+   "claude-sonnet-5-5": 1,
+   "claude-haiku-5-5": 1
+  },
+  {
+   "task": "688ba1b3e95696e72dd93eaf",
+   "kind": "other",
+   "shouldPass": false,
+   "claims": 4,
+   "claude-sonnet-5-5": 0,
+   "claude-haiku-5-5": 0
+  },
+  {
+   "task": "688ba1b3e95696e72dd93eaf",
+   "kind": "altered",
+   "shouldPass": false,
+   "claims": 4,
+   "claude-sonnet-5-5": 0.25,
+   "claude-haiku-5-5": 0.25
+  },
+  {
+   "task": "6897a6002b64a8c831efa30c",
+   "kind": "claims",
+   "shouldPass": true,
+   "claims": 2,
+   "claude-sonnet-5-5": 1,
+   "claude-haiku-5-5": 1
+  },
+  {
+   "task": "6897a6002b64a8c831efa30c",
+   "kind": "other",
+   "shouldPass": false,
+   "claims": 2,
+   "claude-sonnet-5-5": 0,
+   "claude-haiku-5-5": 0
+  },
+  {
+   "task": "6897a6002b64a8c831efa30c",
+   "kind": "altered",
+   "shouldPass": false,
+   "claims": 2,
+   "claude-sonnet-5-5": 0,
+   "claude-haiku-5-5": 0
+  },
+  {
+   "task": "68993ef3cf3e953b8ab83fa9",
+   "kind": "claims",
+   "shouldPass": true,
+   "claims": 7,
+   "claude-sonnet-5-5": 1,
+   "claude-haiku-5-5": 1
+  },
+  {
+   "task": "68993ef3cf3e953b8ab83fa9",
+   "kind": "other",
+   "shouldPass": false,
+   "claims": 7,
+   "claude-sonnet-5-5": 0,
+   "claude-haiku-5-5": 0
+  },
+  {
+   "task": "68993ef3cf3e953b8ab83fa9",
+   "kind": "altered",
+   "shouldPass": false,
+   "claims": 7,
+   "claude-sonnet-5-5": 0.5,
+   "claude-haiku-5-5": 0.357
+  },
+  {
+   "task": "689f4d693e212e8ef3390740",
+   "kind": "claims",
+   "shouldPass": true,
+   "claims": 3,
+   "claude-sonnet-5-5": 1,
+   "claude-haiku-5-5": 0.833
+  },
+  {
+   "task": "689f4d693e212e8ef3390740",
+   "kind": "other",
+   "shouldPass": false,
+   "claims": 3,
+   "claude-sonnet-5-5": 0,
+   "claude-haiku-5-5": 0
+  },
+  {
+   "task": "689f4d693e212e8ef3390740",
+   "kind": "altered",
+   "shouldPass": false,
+   "claims": 3,
+   "claude-sonnet-5-5": 0.667,
+   "claude-haiku-5-5": 0.5
+  },
+  {
+   "task": "689cd6f8522029b7ad7b2017",
+   "kind": "claims",
+   "shouldPass": true,
+   "claims": 3,
+   "claude-sonnet-5-5": 1,
+   "claude-haiku-5-5": 1
+  },
+  {
+   "task": "689cd6f8522029b7ad7b2017",
+   "kind": "other",
+   "shouldPass": false,
+   "claims": 3,
+   "claude-sonnet-5-5": 0,
+   "claude-haiku-5-5": 0
+  },
+  {
+   "task": "689cd6f8522029b7ad7b2017",
+   "kind": "altered",
+   "shouldPass": false,
+   "claims": 3,
+   "claude-sonnet-5-5": 0.333,
+   "claude-haiku-5-5": 0.333
+  },
+  {
+   "task": "689f4d693e212e8ef339071f",
+   "kind": "claims",
+   "shouldPass": true,
+   "claims": 2,
+   "claude-sonnet-5-5": 1,
+   "claude-haiku-5-5": 0.75
+  },
+  {
+   "task": "689f4d693e212e8ef339071f",
+   "kind": "other",
+   "shouldPass": false,
+   "claims": 2,
+   "claude-sonnet-5-5": 0,
+   "claude-haiku-5-5": 0
+  },
+  {
+   "task": "689f4d693e212e8ef339071f",
+   "kind": "altered",
+   "shouldPass": false,
+   "claims": 2,
+   "claude-sonnet-5-5": 0.5,
+   "claude-haiku-5-5": 0.25
+  },
+  {
+   "task": "686bdf0ca7f3bf48518a1738",
+   "kind": "claims",
+   "shouldPass": true,
+   "claims": 3,
+   "claude-sonnet-5-5": 1,
+   "claude-haiku-5-5": 1
+  },
+  {
+   "task": "686bdf0ca7f3bf48518a1738",
+   "kind": "other",
+   "shouldPass": false,
+   "claims": 3,
+   "claude-sonnet-5-5": 0,
+   "claude-haiku-5-5": 0
+  },
+  {
+   "task": "686bdf0ca7f3bf48518a1738",
+   "kind": "altered",
+   "shouldPass": false,
+   "claims": 3,
+   "claude-sonnet-5-5": 0.5,
+   "claude-haiku-5-5": 0.333
+  },
+  {
+   "task": "689e0b1d9c8e2ac413c1f25c",
+   "kind": "claims",
+   "shouldPass": true,
+   "claims": 3,
+   "claude-sonnet-5-5": 1,
+   "claude-haiku-5-5": 1
+  },
+  {
+   "task": "689e0b1d9c8e2ac413c1f25c",
+   "kind": "other",
+   "shouldPass": false,
+   "claims": 3,
+   "claude-sonnet-5-5": 0,
+   "claude-haiku-5-5": 0
+  },
+  {
+   "task": "689e0b1d9c8e2ac413c1f25c",
+   "kind": "altered",
+   "shouldPass": false,
+   "claims": 3,
+   "claude-sonnet-5-5": 0.667,
+   "claude-haiku-5-5": 0.667
+  }
+ ],
+ "spend": 0.39576159999999994
+}

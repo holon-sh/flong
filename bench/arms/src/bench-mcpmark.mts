@@ -40,10 +40,19 @@ const adapter: Adapter = {
   },
   async prepare(task, slot): Promise<Prepared & { state: any }> {
     const state = await ops("setup", task.id, slot);
+    // Closing the client kills the docker CLI, not the container, so each container is named and
+    // removed at cleanup.
+    const container = `arms-pgmcp-${slot}-${Date.now()}`;
     const servers = state.service === "filesystem"
       ? [{ name: "filesystem", command: "npx", args: ["-y", FILESYSTEM_SERVER, state.workdir] }]
-      : [{ name: "postgres", command: "docker", args: ["run", "-i", "--rm", "--network", "host", "-e", `DATABASE_URI=${state.uri}`, POSTGRES_IMAGE, "--access-mode=unrestricted"] }];
-    return { servers, state, cleanup: async () => { await ops("cleanup", JSON.stringify(state)); } };
+      : [{ name: "postgres", command: "docker", args: ["run", "-i", "--rm", "--name", container, "--network", "host", "-e", `DATABASE_URI=${state.uri}`, POSTGRES_IMAGE, "--access-mode=unrestricted"] }];
+    return {
+      servers, state,
+      cleanup: async () => {
+        if (state.service === "postgres") await run("docker", ["rm", "-f", container]).catch(() => {});
+        await ops("cleanup", JSON.stringify(state));
+      },
+    };
   },
   async grade(task, _episode, prepared) {
     const r = await ops("verify", task.id, JSON.stringify((prepared as any).state));

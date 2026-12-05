@@ -22,9 +22,9 @@ export function runProgram(opts: {
       // No credentials, no proxy: the program reaches servers only through the relay.
       env: { PATH: "/usr/bin:/bin", NODE_ENV: "production" },
       cwd: opts.workspace,
+      // Programs may read the workspace (in both code-mode arms) and this package's modules; nothing else.
       execArgv: ["--permission", `--allow-fs-read=${modules}/*`, `--allow-fs-read=${path.resolve(here, "../node_modules")}/*`, `--allow-fs-read=${here}/*`,
-        // Only the client modules: the workspace's files are read with read_file, the same way in both code-mode arms.
-        ...opts.servers.filter((s) => opts.arm === "flong" && s.client).map((s) => `--allow-fs-read=${s.client}`)],
+        `--allow-fs-read=${fs.realpathSync(opts.workspace)}/*`, `--allow-fs-read=${path.resolve(opts.workspace)}/*`],
       stdio: ["ignore", "ignore", "pipe", "ipc"],
     });
     let calls = 0, settled = false, stderr = "";

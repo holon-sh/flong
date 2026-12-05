@@ -18,10 +18,18 @@ export const FLONG = process.env.FLONG ?? path.resolve(here, "../../../cli/targe
 
 export type ServerSpec =
   | { name: string; command: string; args?: string[]; env?: Record<string, string>; cwd?: string }
-  | { name: string; url: string; headers?: Record<string, string> };
-export interface Connected { name: string; client: Client; tools: Tool[]; close: () => Promise<void> }
+  | { name: string; url: string; headers?: Record<string, string> }
+  | { name: string; open: () => Promise<Connected> };  // a server reached some other way (MCP-Atlas's REST sandbox)
+// toolPrefix: when set, the tools arm always names this server's tools `<toolPrefix>_<tool>`, as
+// the benchmark does; otherwise tools get the server's name in front only when a task has several
+// servers. callTool is the only client method the harness uses.
+export interface Connected {
+  name: string; toolPrefix?: string; tools: Tool[]; close: () => Promise<void>;
+  client: Pick<Client, "callTool">;
+}
 
 export async function connect(spec: ServerSpec): Promise<Connected> {
+  if ("open" in spec) return spec.open();
   const client = new Client({ name: "flong-arms-bench", version: "1" });
   const transport = "url" in spec
     ? new StreamableHTTPClientTransport(new URL(spec.url), { requestInit: { headers: spec.headers ?? {} } })
