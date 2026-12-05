@@ -175,7 +175,7 @@ fn write_summary(out: &mut String, tool: &Tool) {
     }
 }
 
-fn write_facts(out: &mut String, tool: &Tool) {
+fn facts_comment(tool: &Tool) -> String {
     let mut merged: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (path, facts) in argument_facts(tool) {
         merged.entry(path).or_default().push(facts);
@@ -184,9 +184,10 @@ fn write_facts(out: &mut String, tool: &Tool) {
         .iter()
         .map(|(path, facts)| format!("{path}: {}", facts.join(", ")))
         .collect();
-    if !facts.is_empty() {
-        let _ = write!(out, " // {}", facts.join("; "));
+    if facts.is_empty() {
+        return String::new();
     }
+    format!(" // {}", facts.join("; "))
 }
 
 fn write_doc(out: &mut String, name: &str, tool: &Tool) {
@@ -225,9 +226,9 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
     let mut exports = EXPORT_NAMES.map(|name| format!("export interface {name} {{\n"));
     let mut docs = String::from("export interface Docs {\n");
     for (name, tool) in &catalog.tools {
-        let listed = &tools[name];
-        write_summary(&mut exports[0], listed);
-        write_doc(&mut docs, name, listed);
+        write_summary(&mut exports[0], &tools[name]);
+        write_doc(&mut docs, name, &tools[name]);
+        let comments = [facts_comment(&tools[name]), String::new()];
         for (index, shape) in tool.shapes().enumerate() {
             for &id in &shape.declared {
                 imported.push(scope.name(id));
@@ -238,11 +239,7 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
             let name = key(name);
             let _ = write!(exports[index], "  {name}: ");
             write_type(&mut exports[index], &shape.value, scope);
-            exports[index].push(';');
-            if index == 0 {
-                write_facts(&mut exports[0], listed);
-            }
-            exports[index].push('\n');
+            let _ = writeln!(exports[index], ";{}", comments[index]);
             if shape.named.is_empty() {
                 continue;
             }

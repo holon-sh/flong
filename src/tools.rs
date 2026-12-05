@@ -149,9 +149,9 @@ pub fn plain(line: &str) -> String {
     line.replace(unsafe_in_source, " ").trim_end().into()
 }
 
-fn notes(schema: &Value, note: fn(&Object) -> String) -> Notes {
+fn notes(schema: &Value, render: fn(&Object) -> String) -> Notes {
     let mut notes = Notes::new();
-    walk(schema, schema, "", 0, &mut Vec::new(), note, &mut notes);
+    walk(schema, schema, "", 0, &mut Vec::new(), render, &mut notes);
     notes
 }
 
@@ -161,7 +161,7 @@ fn walk<'v>(
     path: &str,
     depth: usize,
     followed: &mut Vec<&'v str>,
-    note: fn(&Object) -> String,
+    render: fn(&Object) -> String,
     notes: &mut Notes,
 ) {
     let Value::Object(schema) = schema else {
@@ -170,16 +170,16 @@ fn walk<'v>(
     if depth > DEPTH_LIMIT {
         return;
     }
-    let text = note(schema);
-    if !path.is_empty() && !text.is_empty() {
-        notes.push((plain(path), plain(&text)));
+    let note = render(schema);
+    if !path.is_empty() && !note.is_empty() {
+        notes.push((plain(path), plain(&note)));
     }
     if let Some(Value::String(pointer)) = schema.get("$ref")
         && !followed.contains(&pointer.as_str())
         && let Some((target, _)) = pointer.strip_prefix('#').and_then(|at| locate(root, at))
     {
         followed.push(pointer);
-        walk(root, target, path, depth + 1, followed, note, notes);
+        walk(root, target, path, depth + 1, followed, render, notes);
     }
     if let Some(Value::Object(properties)) = schema.get("properties") {
         for (name, value) in properties {
@@ -188,17 +188,17 @@ fn walk<'v>(
             } else {
                 format!("{path}.{name}")
             };
-            walk(root, value, &path, depth + 1, followed, note, notes);
+            walk(root, value, &path, depth + 1, followed, render, notes);
         }
     }
     if let Some(items) = schema.get("items") {
         let path = format!("{path}[]");
-        walk(root, items, &path, depth + 1, followed, note, notes);
+        walk(root, items, &path, depth + 1, followed, render, notes);
     }
     for key in ["allOf", "anyOf", "oneOf"] {
         if let Some(Value::Array(branches)) = schema.get(key) {
             for branch in branches {
-                walk(root, branch, path, depth + 1, followed, note, notes);
+                walk(root, branch, path, depth + 1, followed, render, notes);
             }
         }
     }
