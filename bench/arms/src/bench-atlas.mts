@@ -54,7 +54,7 @@ async function atlasServer(container: string, server: string, enabled: Set<strin
   const conn = await connect({ name: server, command: "docker", args: ["exec", "-i", "-w", "/agent-environment", container, "env", "-i", ...env, c.command, ...c.args] });
   const tools: Tool[] = conn.tools.filter((t) => enabled.has(`${server}_${t.name}`));
   return {
-    name: server.replace(/[^A-Za-z0-9_$]/g, "_"), toolPrefix: server, tools, close: conn.close,
+    name: server.replace(/[^A-Za-z0-9_$]/g, "_"), toolPrefix: server, tools, close: conn.close, stderrTail: conn.stderrTail,
     client: {
       callTool: (async (params: { name: string; arguments?: Record<string, unknown> }) => {
         if (!tools.some((t) => t.name === params.name)) throw new Error(`Tool ${server}_${params.name} is not enabled for this task`);
@@ -136,6 +136,7 @@ const adapter: Adapter = {
   system: "",  // MCP-Atlas sends the task as the only message
   maxTurns: 256,
   maxToolCalls: 100,
+  maxTokens: 32768,  // MCP-Atlas sets none; this never binds in the pilots
   async tasks(ids) {
     const all: AtlasTask[] = JSON.parse(fs.readFileSync(path.join(WORK, "tasks.json"), "utf8"));
     const byId = new Map(all.map((t) => [t.id, t]));

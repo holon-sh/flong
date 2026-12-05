@@ -100,9 +100,16 @@ export async function runEpisode(opts: {
   const systemText = [opts.system, env].filter(Boolean).join("\n\n");
   const system: Anthropic.TextBlockParam[] | undefined = systemText ? [{ type: "text", text: systemText }] : undefined;
   const byServer = new Map(opts.servers.map((s) => [s.name, s]));
+  // A server whose connection closes mid-episode is a harness fault, not the model's: the episode
+  // stops and is recorded as one, with the server's last stderr, and a resume runs it again.
+  let dropped: string | undefined;
   const call = async (server: Connected, name: string, args: Record<string, unknown>) => {
     ep.toolCalls++;
-    const r = (await server.client.callTool({ name, arguments: args })) as CallToolResult;
+    if (dropped) throw new Error(dropped);
+    const r = (await server.client.callTool({ name, arguments: args }).catch((e: Error) => {
+      if (/Connection closed|Not connected/.test(e.message)) dropped ??= `MCP server ${server.name} disconnected: ${e.message}; stderr: ${(server.stderrTail?.() ?? "").slice(-1500)}`;
+      throw e;
+    })) as CallToolResult;
     if (r.isError) ep.toolErrors++;
     return r;
   };
@@ -172,6 +179,7 @@ export async function runEpisode(opts: {
         results.push({ type: "tool_result", tool_use_id: use.id, content, is_error: isError });
       }
       messages.push({ role: "user", content: results });
+      if (dropped) { ep.stop = "harness_error"; ep.error = dropped.slice(0, 2000); break; }
     }
   } catch (e) {
     ep.stop = "harness_error"; ep.error = (e as Error).message.slice(0, 500);

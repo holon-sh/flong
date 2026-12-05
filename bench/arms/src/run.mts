@@ -22,6 +22,7 @@ export interface Adapter {
   system: string;     // the benchmark's own system prompt, unchanged
   maxTurns: number;   // the benchmark's own limit
   maxToolCalls?: number;  // the benchmark's own cap on tool calls, if it has one
+  maxTokens: number;      // output tokens per model turn: the benchmark's own, or one that never binds
   tasks(ids: string[]): Promise<BenchTask[]>;
   prepare(task: BenchTask, slot: string): Promise<Prepared>;
   grade(task: BenchTask, episode: Episode, prepared: Prepared): Promise<Grade>;
@@ -37,7 +38,9 @@ const adapter: Adapter = (await import(`./bench-${opt.bench}.mts`)).default;
 const out = path.resolve(opt.out!, adapter.name);
 fs.mkdirSync(path.join(out, "transcripts"), { recursive: true });
 const runsFile = path.join(out, "runs.jsonl");
-const done = new Set(fs.existsSync(runsFile) ? fs.readFileSync(runsFile, "utf8").split("\n").filter(Boolean).map((l) => { const r = JSON.parse(l); return `${r.model}|${r.task}|${r.rep}|${r.arm}`; }) : []);
+// An episode that ended in a harness error is not done: a resume runs it again (the failed record
+// stays in the file, and the summary leaves it out).
+const done = new Set(fs.existsSync(runsFile) ? fs.readFileSync(runsFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((r) => !r.harnessError).map((r) => `${r.model}|${r.task}|${r.rep}|${r.arm}`) : []);
 const tasks = await adapter.tasks(opt.tasks ? opt.tasks.split(",") : []);
 const arms = opt.arms!.split(",") as Arm[];
 const client = new Anthropic({ maxRetries: 8, timeout: 600_000 });
@@ -65,7 +68,7 @@ async function job({ model, task, rep, taskIndex }: (typeof jobs)[number], slot:
       for (const spec of prepared.servers) servers.push(await connect(spec));
       const workspace = path.join(out, "workspaces", slot);
       writeWorkspace(workspace, arm, servers);
-      ep = await runEpisode({ client, model, arm, system: adapter.system, prompt: task.prompt, servers, workspace, maxTurns: adapter.maxTurns, maxToolCalls: adapter.maxToolCalls, effort: opt.effort });
+      ep = await runEpisode({ client, model, arm, system: adapter.system, prompt: task.prompt, servers, workspace, maxTurns: adapter.maxTurns, maxToolCalls: adapter.maxToolCalls, maxTokens: adapter.maxTokens, effort: opt.effort });
       grade = await adapter.grade(task, ep, prepared);
     } catch (e) {
       error = (e as Error).stack?.slice(0, 1500) ?? String(e);

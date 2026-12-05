@@ -26,14 +26,17 @@ export type ServerSpec =
 export interface Connected {
   name: string; toolPrefix?: string; tools: Tool[]; close: () => Promise<void>;
   client: Pick<Client, "callTool">;
+  stderrTail?: () => string;  // the server's last words on stderr, for diagnosing a dropped connection
 }
 
 export async function connect(spec: ServerSpec): Promise<Connected> {
   if ("open" in spec) return spec.open();
   const client = new Client({ name: "flong-arms-bench", version: "1" });
+  let tail = "";
   const transport = "url" in spec
     ? new StreamableHTTPClientTransport(new URL(spec.url), { requestInit: { headers: spec.headers ?? {} } })
-    : new StdioClientTransport({ command: spec.command, args: spec.args ?? [], env: { ...process.env, ...(spec.env ?? {}) } as Record<string, string>, cwd: spec.cwd, stderr: "ignore" });
+    : new StdioClientTransport({ command: spec.command, args: spec.args ?? [], env: { ...process.env, ...(spec.env ?? {}) } as Record<string, string>, cwd: spec.cwd, stderr: "pipe" });
+  if (transport instanceof StdioClientTransport) transport.stderr?.on("data", (d) => { tail = (tail + d).slice(-4000); });
   await client.connect(transport);
   const tools: Tool[] = [];
   let cursor: string | undefined;
@@ -42,7 +45,7 @@ export async function connect(spec: ServerSpec): Promise<Connected> {
     tools.push(...page.tools);
     cursor = page.nextCursor;
   } while (cursor);
-  return { name: spec.name, client, tools, close: () => client.close() };
+  return { name: spec.name, client, tools, close: () => client.close(), stderrTail: () => tail };
 }
 
 // flong's generated TypeScript client for one server, from its tool list.

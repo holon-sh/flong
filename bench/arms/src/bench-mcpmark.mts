@@ -31,6 +31,7 @@ const adapter: Adapter = {
   name: "mcpmark",
   system: "You are a helpful agent that uses tools iteratively to complete the user's task, and when finished, provides the final answer or simply states \"Task completed\" without further tool calls.",
   maxTurns: 100,
+  maxTokens: 32768,  // MCPMark's own (src/agents/mcpmark_agent.py)
   async tasks(ids) {
     return ids.map((id) => {
       const [service, ...rest] = id.split("/");
