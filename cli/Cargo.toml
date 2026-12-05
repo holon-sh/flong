@@ -2,6 +2,11 @@
 name = "flong-cli"
 edition = "2024"
 license = "MIT"
+description = "Typed clients for MCP servers"
+repository = "https://github.com/holon-sh/flong"
+rust-version = "1.99"
+readme = "../README.md"
+include = ["src/**/*.rs"]
 
 [[bin]]
 name = "flong"
@@ -20,3 +25,9 @@ toml = { version = "1.2.3", default-features = false, features = ["parse", "serd
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

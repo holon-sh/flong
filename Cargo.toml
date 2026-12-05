@@ -2,6 +2,10 @@
 name = "flong"
 edition = "2024"
 license = "MIT"
+description = "Typed clients for MCP servers"
+repository = "https://github.com/holon-sh/flong"
+rust-version = "1.99"
+include = ["src/**/*.rs", "LICENSE", "README.md"]
 
 [lints.rust]
 unsafe_code = "forbid"

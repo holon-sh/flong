@@ -66,3 +66,30 @@ jobs:
           name: packages
       - name: Publish each wheel unless its version is published
         run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/ *.whl
+  crates:
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - name: Version the core and the command at the tag, the command pinned to the core
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          sed -i "/^edition = /i version = \"$version\"" Cargo.toml cli/Cargo.toml
+          sed -i "s|^flong = { path = \"..\" }$|flong = { path = \"..\", version = \"=$version\" }|" cli/Cargo.toml
+          grep -qx "flong = { path = \"..\", version = \"=$version\" }" cli/Cargo.toml
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - name: Publish each crate unless its version is published, the core first
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          publish() {
+            curl -sf -A 'holon-sh/flong release' "https://crates.io/api/v1/crates/$1/$version" > /dev/null || cargo publish --allow-dirty --manifest-path "$2"
+          }
+          publish flong Cargo.toml
+          publish flong-cli cli/Cargo.toml

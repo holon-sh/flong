@@ -39,6 +39,12 @@ npx @holon-sh/flong
 uvx flong
 ```
 
+With Cargo:
+
+```sh
+cargo install --locked flong-cli --version 0.0.1-dev.10
+```
+
 ## Quickstart
 
 In a project whose `pyproject.toml`, `package.json` or `go.mod` depends on the official MCP SDK, generate a client for the public [Hugging Face](https://huggingface.co/docs/hub/en/hf-mcp-server) MCP server, then type-check the project:
