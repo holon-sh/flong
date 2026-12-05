@@ -20,7 +20,7 @@ pub fn generate(request: wire::Generate) -> Result<String, Refusal> {
         ),
     };
     let tools = decode_tools(request.tools)?;
-    let catalog = parse_catalog(&tools, declares)?;
+    let catalog = parse_catalog(&tools, declares, request.target == "typescript")?;
     let files = package(&request.name, &catalog, &tools)?
         .into_iter()
         .map(|(path, text)| {

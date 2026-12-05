@@ -123,22 +123,51 @@ fn key(name: &str) -> String {
 }
 
 fn write_object(out: &mut String, fields: &[Field], item: Option<&Type>, scope: &Scope) {
-    out.push_str("{ ");
+    let mut entries = Vec::new();
     for field in fields {
-        out.push_str(&key(&field.name));
+        let mut entry = String::new();
+        write_tags(&mut entry, &field.tags);
+        entry.push_str(&key(&field.name));
         if !field.required {
-            out.push('?');
+            entry.push('?');
         }
-        out.push_str(": ");
-        write_type(out, &field.value, scope);
-        out.push_str("; ");
+        entry.push_str(": ");
+        write_type(&mut entry, &field.value, scope);
+        entries.push(entry + ";");
     }
     if let Some(item) = item {
-        out.push_str("[key: string]: ");
-        write_type(out, item, scope);
-        out.push_str("; ");
+        let mut entry = String::from("[key: string]: ");
+        write_type(&mut entry, item, scope);
+        entries.push(entry + ";");
     }
-    out.push('}');
+    let split = entries.iter().any(|entry| entry.contains('\n'));
+    let start = if split { "\n" } else { " " };
+    let body: String = entries
+        .iter()
+        .map(|entry| format!("{start}{entry}"))
+        .collect();
+    let body = if split { indented(&body) } else { body };
+    let _ = write!(out, "{{{body}{start}}}");
+}
+
+fn write_tags(out: &mut String, tags: &[String]) {
+    let tags: Vec<String> = tags
+        .iter()
+        .map(|tag| format!("@{}", tag.replace("*/", "*\\/")))
+        .collect();
+    match tags.as_slice() {
+        [] => {}
+        [tag] => {
+            let _ = writeln!(out, "/** {tag} */");
+        }
+        tags => {
+            let _ = writeln!(out, "/**\n * {}\n */", tags.join("\n * "));
+        }
+    }
+}
+
+fn indented(text: &str) -> String {
+    text.replace('\n', "\n  ")
 }
 
 fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) {
@@ -218,9 +247,9 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
                 types.push_str(";\n");
             }
             let name = key(name);
-            let _ = write!(exports[index], "  {name}: ");
-            write_type(&mut exports[index], &shape.value, scope);
-            exports[index].push_str(";\n");
+            let mut value = String::new();
+            write_type(&mut value, &shape.value, scope);
+            let _ = writeln!(exports[index], "  {name}: {};", indented(&value));
             if shape.named.is_empty() {
                 continue;
             }
