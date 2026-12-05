@@ -74,10 +74,12 @@ misses the old client hid are counted too.
   excludes zero; with all servers it is -2.3%, within noise. With all servers the old flong already
   read little (36 of 75 episodes opened an index, against 60 of 75 with per-task tools), so a
   smaller index had less to save.
-- P5 holds for pass rate (36 to 37, 42 to 41). Argument errors rose from 2 to 3 and from 1 to 7
-  episodes; four of them trace to notes the index drops: desktop-commander's advice to use absolute
-  paths, not ~ or ., and fetch's max_length bound (exclusiveMaximum 1000000). The rest are
-  unrelated (a pubmed argument typed string sent as a list, a syntax error, a program bug).
+- P5 holds. Pass rate: 36 to 37 and 42 to 41. Schema validation errors did not rise: they
+  appeared in 7 flong-next episodes, against 7 for flong and 4 for raw. Path refusals ("Path not
+  allowed", "path outside allowed directories") appeared in 13 flong-next, 8 flong and 16 raw
+  episodes, spread over tasks; raw has the full descriptions and the most refusals, so they do not
+  follow the notes the index drops. One error does trace to a dropped note: fetch's max_length
+  bound (exclusiveMaximum 1000000), which old flong's @param stated.
 - Not predicted: with all servers, both flong arms cost about 20% less than raw, and the interval
   excludes zero. Pilot 5 leaned the same way on its 10 tasks (-9.2% [-22.6%, +1.5%]). Raw read
   2.5 times as many description characters, mostly the full JSON schemas of osm, wikipedia and
