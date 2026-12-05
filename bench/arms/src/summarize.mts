@@ -58,7 +58,16 @@ for (const [k, rs] of groups(usable, (r) => `${r.bench}|${r.model}`)) {
     const sd = Math.sqrt(logs.reduce((n, l) => n + (l - mean(logs)) ** 2, 0) / Math.max(1, logs.length - 1));
     const mde = Number(opt.mde), need = Math.ceil(((1.96 + 0.8416) * sd / Math.log(1 + mde)) ** 2);
     const onlyA = pairs.filter(([x, y]) => x.pass && !y.pass).length, onlyB = pairs.filter(([x, y]) => !x.pass && y.pass).length;
-    comparisons.push({ key: k, a, b, pairs: pairs.length, tasks: tasks.length, costChange: stat(pairs), low: boots[250], high: boots[9749],
+    // Variance of the per-run log cost ratio within a task (across its runs) and between tasks,
+    // for planning: the smallest detectable change with T tasks and R runs each is
+    // exp(2.80 * sqrt((between + within / R) / T)) - 1 (two-sided 5%, 80% power, normal approximation).
+    const perRun = tasks.map((t) => byTask.get(t)!.map(([x, y]) => Math.log(y.costUsd / x.costUsd)));
+    const multi = perRun.filter((xs) => xs.length >= 2);
+    const within = multi.length ? multi.reduce((n, xs) => n + xs.reduce((m, v) => m + (v - mean(xs)) ** 2, 0), 0) / multi.reduce((n, xs) => n + xs.length - 1, 0) : null;
+    const taskMeans = perRun.map(mean), rBar = mean(perRun.map((xs) => xs.length));
+    const totalVar = taskMeans.reduce((n, v) => n + (v - mean(taskMeans)) ** 2, 0) / Math.max(1, taskMeans.length - 1);
+    const between = within == null ? null : Math.max(0, totalVar - within / rBar);
+    comparisons.push({ key: k, a, b, pairs: pairs.length, tasks: tasks.length, costChange: stat(pairs), low: boots[250], high: boots[9749], within, between,
       perSuccessChange: perSuccess(pairs), perSuccessLow: q(bootsS, 0.025), perSuccessHigh: q(bootsS, 0.975), logRatioSd: sd, tasksFor10pct: need, onlyA, onlyB });
   }
 }
@@ -78,5 +87,13 @@ for (const rs of cellsTA.values()) {
 }
 if (dev.size) console.log("\nposition in job, log cost against the same task and arm: " + [...dev].sort(([a], [b]) => a - b).map(([p, xs]) => `#${p} ${mean(xs).toFixed(3)} (n ${xs.length})`).join(", "));
 const spend = runs.reduce((n, r) => n + (r.costUsd ?? 0), 0);
+const planned = comparisons.filter((c) => c.within != null);
+if (planned.length) {
+  console.log("\nvariance of the per-run log cost ratio, and the smallest change detectable (80% power) with T tasks x R runs");
+  for (const c of planned) {
+    const mde = (T: number, R: number) => `${(100 * (Math.exp(2.8 * Math.sqrt((c.between + c.within / R) / T)) - 1)).toFixed(0)}%`;
+    console.log(`${c.key.padEnd(28)} ${c.b} vs ${c.a}`.padEnd(48) + ` within ${c.within.toFixed(3)} between ${c.between.toFixed(3)}  ` + [35, 51, 86, 113].map((T) => `T=${T}: R1 ${mde(T, 1)} R3 ${mde(T, 3)} R5 ${mde(T, 5)}`).join(" | "));
+  }
+}
 console.log(`\nspend in these files: $${spend.toFixed(2)}`);
 if (opt.json) fs.writeFileSync(opt.json, JSON.stringify({ cells, comparisons, spend }, null, 1) + "\n");

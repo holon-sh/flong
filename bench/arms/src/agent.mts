@@ -3,9 +3,9 @@
 // those tools are; the benchmark's own system prompt and task text are passed through unchanged.
 //
 //   tools  the servers' MCP tools as native tools (what an agent gets without flong)
-//   raw    execute + read_file + list_files; programs call servers.<name>.callTool(tool, args),
+//   raw    execute + read_workspace_file + list_workspace; programs call servers.<name>.callTool(tool, args),
 //          and the workspace holds each server's tools/list result as JSON
-//   flong  execute + read_file + list_files; programs call servers.<name>.<tool>(args), and the
+//   flong  execute + read_workspace_file + list_workspace; programs call servers.<name>.<tool>(args), and the
 //          workspace holds flong's generated client
 
 import fs from "node:fs";
@@ -44,14 +44,15 @@ export function environment(arm: Arm, servers: Connected[]): string {
     `You can use the MCP servers ${names} by running TypeScript programs with the execute tool. A program's body runs inside an async function where \`servers\` holds one client per server.`,
     call,
     "A call returns the tool's structured result, or the raw MCP result if the tool has none, and throws if the tool reports an error. Only what a program returns or prints comes back to you.",
-    "The workspace holds only these files and is separate from anything the servers manage; read_file and list_files read it, and programs can too.",
+    "The workspace holds only these files and is separate from anything the servers manage; read_workspace_file and list_workspace read it, and programs can too.",
   ].join(" ");
 }
 
 const CODE_TOOLS: Anthropic.Tool[] = [
   { name: "execute", description: "Runs a TypeScript program and returns what it printed and returned, or its error.", input_schema: { type: "object", properties: { code: { type: "string", description: "The body of an async function; `servers` is in scope." } }, required: ["code"] } },
-  { name: "read_file", description: "Reads a text file in the workspace.", input_schema: { type: "object", properties: { path: { type: "string", description: "A path relative to the workspace." } }, required: ["path"] } },
-  { name: "list_files", description: "Lists the files and directories in a workspace directory.", input_schema: { type: "object", properties: { path: { type: "string", description: "A directory relative to the workspace; the workspace itself if omitted." } } } },
+  // Named so they cannot be mistaken for a server's own tools (MCP-Atlas's filesystem server has a read_file).
+  { name: "read_workspace_file", description: "Reads a text file in the workspace.", input_schema: { type: "object", properties: { path: { type: "string", description: "A path relative to the workspace." } }, required: ["path"] } },
+  { name: "list_workspace", description: "Lists the files and directories in a workspace directory.", input_schema: { type: "object", properties: { path: { type: "string", description: "A directory relative to the workspace; the workspace itself if omitted." } } } },
 ];
 
 // Native tool names must match ^[a-zA-Z0-9_-]{1,64}$ and be unique across servers.
@@ -84,7 +85,7 @@ export async function runEpisode(opts: {
   client: Anthropic; model: string; arm: Arm; system: string; prompt: string;
   servers: Connected[]; workspace: string; maxTurns: number; effort?: string; maxTokens?: number;
   // The benchmark's cap on the model's tool calls, counted as MCP-Atlas counts them: every tool call
-  // the model makes (in code mode: execute, read_file and list_files). The cap is checked before each
+  // the model makes (in code mode: execute, read_workspace_file and list_workspace). The cap is checked before each
   // call; reaching it ends the episode without another model turn.
   maxToolCalls?: number;
 }): Promise<Episode> {
@@ -152,13 +153,18 @@ export async function runEpisode(opts: {
             });
             if (!r.ok) ep.programErrors++;
             content = r.output; isError = !r.ok;
-          } else if (use.name === "read_file" || use.name === "list_files") {
+          } else if (use.name === "read_workspace_file" || use.name === "list_workspace") {
             ep.reads++;
             const p = insideWorkspace(opts.workspace, input.path);
-            if (!p) throw new Error("that path is outside the workspace");
-            content = use.name === "read_file"
-              ? fs.readFileSync(p, "utf8")
-              : fs.readdirSync(p, { withFileTypes: true }).map((e) => (e.isDirectory() ? e.name + "/" : e.name)).join("\n");
+            if (!p) throw new Error("that path is not in the workspace, which holds only servers/");
+            // Errors name the path as the model gave it, not where the workspace sits on this machine.
+            const rel = String(input.path ?? ".");
+            if (!fs.existsSync(p)) throw new Error(`${rel}: no such file or directory in the workspace`);
+            const dir = fs.statSync(p).isDirectory();
+            if (dir !== (use.name === "list_workspace")) throw new Error(`${rel}: is ${dir ? "a directory" : "a file"}`);
+            content = dir
+              ? fs.readdirSync(p, { withFileTypes: true }).map((e) => (e.isDirectory() ? e.name + "/" : e.name)).join("\n")
+              : fs.readFileSync(p, "utf8");
           } else throw new Error(`unknown tool ${use.name}`);
         } catch (e) {
           content = `Error: ${(e as Error).message}`; isError = true;
