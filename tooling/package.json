@@ -2,6 +2,7 @@
   "private": true,
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@types/node": "22.20.7",
     "typescript": "5.9.3"
   }
 }
