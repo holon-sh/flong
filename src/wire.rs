@@ -97,6 +97,7 @@ fn hinted(reader: &mut Reader) -> Read<bool> {
     Ok(hinted)
 }
 
+/// Keeps a schema's [type](https://json-schema.org/draft/2020-12/json-schema-validation#section-6.1.1), and the [description](https://json-schema.org/draft/2020-12/json-schema-validation#section-9.1) of each of its [properties](https://json-schema.org/draft/2020-12/json-schema-core#section-10.3.2.1).
 fn outline(reader: &mut Reader) -> Read<Value> {
     members(reader, |reader, key| match key {
         "type" => Ok(Some(string(reader)?)),

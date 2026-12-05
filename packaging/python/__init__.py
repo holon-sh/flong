@@ -15,7 +15,7 @@ class Refused(ValueError):
 
 @dataclass(frozen=True)
 class ParameterDescription:
-    """A parameter is a member of the [input schema](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema)'s `properties`, and its [description](https://json-schema.org/draft/2020-12/json-schema-validation#section-9.1) is the schema's own."""
+    """A parameter is a member of the [input schema](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema)'s [properties](https://json-schema.org/draft/2020-12/json-schema-core#section-10.3.2.1), and its [description](https://json-schema.org/draft/2020-12/json-schema-validation#section-9.1) is the schema's own."""
 
     tool: str
     parameter: str
