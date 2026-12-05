@@ -76,20 +76,22 @@ async function job({ model, task, rep, taskIndex }: (typeof jobs)[number], slot:
   for (const [position, arm] of order.entries()) {
     const key = `${model}|${task.id}|${rep}|${arm}`;
     if (done.has(key)) continue;
-    const prepared = await adapter.prepare(task, slot);
+    let prepared: Prepared | undefined;
     const servers: Connected[] = [];
     let ep: Episode | undefined, grade: Grade | undefined, error: string | undefined;
     try {
+      // A setup failure is a harness error like any other: recorded, and run again on resume.
+      prepared = await adapter.prepare(task, slot);
       for (const spec of prepared.servers) servers.push(await connect(spec));
       const workspace = path.join(out, "workspaces", slot);
       writeWorkspace(workspace, arm, servers);
       ep = await runEpisode({ client, model, arm, system: adapter.system, prompt: task.prompt, servers, workspace, maxTurns: adapter.maxTurns, maxToolCalls: adapter.maxToolCalls, maxTokens: adapter.maxTokens, toolTimeoutMs: adapter.toolTimeoutMs, effort: opt.effort, thinkingDisplay: (opt["thinking-display"] || undefined) as any });
-      grade = await adapter.grade(task, ep, prepared);
+      grade = await adapter.grade(task, ep, prepared!);
     } catch (e) {
       error = (e as Error).stack?.slice(0, 1500) ?? String(e);
     } finally {
       for (const s of servers) await s.close().catch(() => {});
-      await prepared.cleanup().catch(() => {});
+      await prepared?.cleanup().catch(() => {});
     }
     const { messages, ...rest } = ep ?? ({} as Partial<Episode>);
     const record = { bench: adapter.name, task: task.id, rep, ...rest, model, arm, position, flong: flongBuild.commit, pass: grade?.pass ?? false, score: grade?.score, grade: grade?.details, harnessError: error ?? (rest.stop === "harness_error" ? rest.error : undefined), at: new Date().toISOString() };

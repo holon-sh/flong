@@ -169,7 +169,7 @@ export default adapter;
 
 // A fresh sandbox container with the given servers.
 async function start(slot: string, servers: string[], enabled: Set<string> | "all") {
-    const container = `atlas-${slot}-${Date.now()}`;
+    const container = `atlas-${process.pid}-${slot}-${Date.now()}`;  // unique across concurrent runs
     await run("docker", ["run", "-d", "--name", container, "--network", "host", "-v", `${CA}:/ca.crt:ro`, "--entrypoint", "sleep", IMAGE, "infinity"]);
     return {
       servers: servers.map((s) => ({ name: s, open: () => atlasServer(container, s, enabled) })),

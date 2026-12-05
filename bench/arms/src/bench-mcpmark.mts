@@ -44,7 +44,7 @@ const adapter: Adapter = {
     const state = await ops("setup", task.id, slot);
     // Closing the client kills the docker CLI, not the container, so each container is named and
     // removed at cleanup.
-    const container = `arms-pgmcp-${slot}-${Date.now()}`;
+    const container = `arms-pgmcp-${process.pid}-${slot}-${Date.now()}`;
     const servers = state.service === "filesystem"
       ? [{ name: "filesystem", command: "npx", args: ["-y", FILESYSTEM_SERVER, state.workdir] }]
       : [{ name: "postgres", command: "docker", args: ["run", "-i", "--rm", "--name", container, "--network", "host", "-e", `DATABASE_URI=${state.uri}`, POSTGRES_IMAGE, "--access-mode=unrestricted"] }];
