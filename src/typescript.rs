@@ -26,7 +26,7 @@ const serverWords = words(server);
 const folded = name => words(name).filter(word => !serverWords.includes(word)).join("");
 const shapes = new Map(tools.map(({ name, ...shape }) => [name, JSON.stringify(shape)]));
 const named = (key, names) => {
-  if (!spelled(key)) return undefined;
+  if (!/^[A-Za-z\u0080-\uFFFF]/.test(key)) return undefined;
   for (const fold of [spelled, folded]) {
     const matches = names.filter(name => fold(name) === fold(key));
     const distinct = matches.filter(name => !matches.some(other => other !== name && shapes.get(name) === shapes.get(other) && spelled(name) === spelled(server) + spelled(other)));

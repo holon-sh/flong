@@ -398,25 +398,19 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
         "search",
         r##"[{"name": "search", "inputSchema": {"type": "object", "$ref": "#/$defs/Query", "$defs": {"Query": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}}}]"##,
     );
-    app.write_client(
-        "typescript",
-        "met_museum",
-        &named([
-            "search-museum-objects",
-            "search-items",
-            "searchItems",
-            "get_department",
-            "met_museum_get_department",
-            "删除_department",
-            "met-museum",
-            "Then",
-        ]),
-    );
-    app.write_client(
-        "typescript",
-        "wikipedia",
-        r#"[{"name": "search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "wikipedia_search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "get_article", "inputSchema": {"type": "object"}}, {"name": "wikipedia_get_article", "inputSchema": {"type": "object", "properties": {"lang": {"type": "string"}}}}]"#,
-    );
+    let museum = named([
+        "search-museum-objects",
+        "search-items",
+        "searchItems",
+        "get_department",
+        "met_museum_get_department",
+        "删除_department",
+        "met-museum",
+        "Then",
+    ]);
+    let wikipedia = r#"[{"name": "search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "wikipedia_search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "get_article", "inputSchema": {"type": "object"}}, {"name": "wikipedia_get_article", "inputSchema": {"type": "object", "properties": {"lang": {"type": "string"}}}}]"#;
+    app.write_client("typescript", "met_museum", &museum);
+    app.write_client("typescript", "wikipedia", wikipedia);
     app.write(
         "calls.mjs",
         r#"import assert from "node:assert/strict";
@@ -455,7 +449,7 @@ await museum.metMuseumGetDepartment();
 await museum.metMuseum();
 await wiki.search();
 assert.deepEqual(called, ["search-museum-objects", "search-museum-objects", "searchItems", "met_museum_get_department", "met-museum", "search_wikipedia"]);
-for (const [tools, key] of [[museum, "search_items"], [museum, "获取_department"], [museum, "_"], [wiki, "getWikipediaArticle"]])
+for (const [tools, key] of [[museum, "search_items"], [museum, "获取_department"], [museum, "_metMuseum"], [wiki, "getWikipediaArticle"]])
   assert.throws(() => tools[key], { message: new RegExp(`^${key}: no such tool;`) });
 assert.equal(await museum, museum);
 assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["get_order", ["inputSchema", "name", "outputSchema"]], ["then", ["inputSchema", "name"]]]);
@@ -465,11 +459,15 @@ assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["ge
 
     let app = Scratch::new("python-calls");
     app.write_client("python", "orders", ORDERS);
+    app.write_client("python", "met_museum", &museum);
+    app.write_client("python", "wikipedia", wikipedia);
     app.write(
         "calls.py",
         r#"import asyncio
 from mcp.types import CallToolResult, TextContent
+from met_museum import MetMuseum
 from orders import TOOLS, Orders, ToolError
+from wikipedia import Wikipedia
 
 sent = []
 results = {
@@ -503,6 +501,24 @@ async def main():
     else:
         raise AssertionError
     assert [(tool["name"], sorted(tool)) for tool in TOOLS] == [("get_order", ["inputSchema", "name", "outputSchema"]), ("then", ["inputSchema", "name"])]
+    called = []
+
+    class Recorder:
+        async def call_tool(self, name, arguments=None):
+            called.append(name)
+            return CallToolResult(content=[])
+
+    museum, wiki = MetMuseum(Recorder()), Wikipedia(Recorder())
+    for method in [museum.searchMuseumObjects, museum.search_objects, museum.metMuseumGetDepartment, museum.metMuseum, getattr(museum, "search-items"), wiki.search]:
+        await method()
+    assert called == ["search-museum-objects", "search-museum-objects", "met_museum_get_department", "met-museum", "search-items", "search_wikipedia"]
+    for client, key in [(museum, "SearchItems"), (museum, "获取_department"), (museum, "_metMuseum"), (wiki, "getWikipediaArticle")]:
+        try:
+            getattr(client, key)
+        except AttributeError as error:
+            assert str(error).startswith(key + ": no such tool;"), error
+        else:
+            raise AssertionError(key)
 
 asyncio.run(main())
 "#,
