@@ -13,6 +13,11 @@
 
 <p align="center"><a href="https://flong.holon.tools">Try it in your browser</a> · <a href="https://flong.holon.tools/docs/">Docs</a> · <a href="https://flong.holon.tools/docs/library/">Library</a></p>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/typecheck-dark.gif">
+  <img src=".github/typecheck-light.gif" alt="An editor writing calls on the Hugging Face client in Python, then TypeScript, then Go. In each, completion lists the server's tools, and a string limit and a misspelled tool are underlined with what mypy, tsc and go vet say of them: in TypeScript, Type 'string' is not assignable to type 'number', and Property 'hub_search' does not exist.">
+</picture>
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/benchmark-dark.svg">
@@ -49,13 +54,6 @@ flong check
 ```
 
 A generated client calls its server through the language's official MCP SDK, and a wrong tool name or argument is a type error.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/typecheck-dark.gif">
-    <img src=".github/typecheck-light.gif" width="720" alt="A TypeScript editor using the Hugging Face client. Completion lists the server's tools; calling hub_repo_search with limit &quot;3&quot; is underlined: Type 'string' is not assignable to type 'number'. Calling hub_search is underlined: Property 'hub_search' does not exist.">
-  </picture>
-</p>
 
 ### Python
 
