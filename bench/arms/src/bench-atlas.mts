@@ -153,8 +153,9 @@ const adapter: Adapter = {
   async prepare(task, slot) {
     const t = task as AtlasTask;
     const available = config();
-    // Servers in the order MCP-Atlas's sandbox lists them; tools of servers it does not run are dropped, as MCP-Atlas does.
-    const servers = Object.keys(available).filter((s) => t.enabled.some((n) => n.startsWith(s + "_")));
+    // Servers in the order MCP-Atlas's sandbox lists them; tools of servers it does not run are
+    // dropped, as MCP-Atlas does (here that includes weather, which does not start in this network).
+    const servers = Object.keys(available).filter((s) => KEYLESS_SERVERS.includes(s) && t.enabled.some((n) => n.startsWith(s + "_")));
     const enabled = new Set(t.enabled);
     return start(slot, servers, enabled);
   },
@@ -199,4 +200,14 @@ export const allServers: Adapter = {
 export const PILOT = [
   "686d2c79e1db37ea23ddda26", "688706e2ca6b330849710721", "688ba1b3e95696e72dd93eaf", "6897a6002b64a8c831efa30c", "68993ef3cf3e953b8ab83fa9",
   "689f4d693e212e8ef3390740", "689cd6f8522029b7ad7b2017", "689f4d693e212e8ef339071f", "686bdf0ca7f3bf48518a1738", "689e0b1d9c8e2ac413c1f25c",
+];
+
+// The 25 keyless tasks no pilot has run, fixed before any of them did: the test set for flong
+// changes designed on PILOT (9 of them avoid the tools this network breaks).
+export const HELDOUT = [
+  "688ba1b3e95696e72dd93e8a", "68993ef3cf3e953b8ab83fe3", "68993ef3cf3e953b8ab83fd3", "6896416f7b30e5d8ccd7c8b4", "688fb11183792b921381bd14",
+  "6897a6002b64a8c831efa2fb", "686d2c79e1db37ea23ddd9fa", "6897a6002b64a8c831efa32f", "689e0b1d9c8e2ac413c1f23b", "6896416f7b30e5d8ccd7c8bf",
+  "6897a6002b64a8c831efa317", "689e0b1d9c8e2ac413c1f202", "68a398aa2f58036e8d45ee0c", "68993ef3cf3e953b8ab83fdf", "68993ef3cf3e953b8ab83fbb",
+  "68a398aa2f58036e8d45ede3", "68993ef3cf3e953b8ab83fd8", "6896416f7b30e5d8ccd7c909", "6890e7fd2516f66b0a628e68", "689cd6f8522029b7ad7b2026",
+  "68a398aa2f58036e8d45ee09", "6896416f7b30e5d8ccd7c8c6", "68993ef3cf3e953b8ab83fc4", "6863f438a500a4b36aab0f24", "688ba1b3e95696e72dd93e8e",
 ];

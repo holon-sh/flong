@@ -41,7 +41,7 @@ for d in sys.argv[1:]:
     for l in open(f"{d}/runs.jsonl"):
         r = json.loads(l)
         if not r.get("harnessError"): recs[(r["model"], r["task"].replace("/", "_"), r["rep"], r["arm"])] = r
-    for arm in ("raw", "flong"):
+    for arm in ("raw", "flong", "flong-next"):
         rows = []
         for f in glob.glob(f"{d}/transcripts/claude-haiku-5-5__*__{arm}.json"):
             _, task, rep, _ = f.rsplit("/", 1)[1][:-5].split("__")

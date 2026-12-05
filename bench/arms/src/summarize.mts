@@ -38,7 +38,8 @@ const random = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return s
 const comparisons: any[] = [];
 for (const [k, rs] of groups(usable, (r) => `${r.bench}|${r.model}`)) {
   const byKey = groups(rs, (r) => `${r.task}|${r.rep}`);
-  for (const [a, b] of [["raw", "flong"], ["tools", "flong"], ["tools", "raw"]]) {
+  const order = ["tools", "raw", "flong", "flong-next"].filter((a) => rs.some((r: any) => r.arm === a));
+  for (const [a, b] of order.flatMap((a, i) => order.slice(i + 1).map((b) => [a, b]))) {
     const pairs = [...byKey.values()].map((g) => [g.find((r: any) => r.arm === a), g.find((r: any) => r.arm === b)]).filter(([x, y]) => x && y);
     if (pairs.length < 2) continue;
     const tasks = [...new Set(pairs.map(([x]) => x.task))];

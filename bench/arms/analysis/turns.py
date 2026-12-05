@@ -43,7 +43,7 @@ def analyse(f):
     return out
 
 for d in sys.argv[1:]:
-    for arm in ("raw", "flong"):
+    for arm in ("raw", "flong", "flong-next"):
         rs = [analyse(f) for f in glob.glob(f"{d}/transcripts/claude-haiku*__{arm}.json")]
         keys = ["turns", "doc", "recover", "other", "first_ok_program_turn", "programs", "code_chars", "prog_digs_content_text", "prog_json_parse"]
         print(f"{d.split('results/')[-1]:18} {arm:5} n={len(rs):2} " + " ".join(f"{k}={st.mean(r[k] for r in rs):.1f}" for k in keys))

@@ -49,7 +49,7 @@ def measures(t):
 rows = collections.defaultdict(list)
 for d in sys.argv[1:]:
     for f in glob.glob(f"{d}/transcripts/*.json"):
-        arm = f.rsplit("__", 1)[1][:-5]
+        arm = f.rsplit("__", 1)[1][:-5]  # tools, raw, flong or flong-next
         rows[("/".join(d.rstrip("/").split("/")[-2:]), arm)].append(measures(json.load(open(f))))
 keys = ["desc_chars", "desc_programs", "after_error", "arg_errors"]
 print(f"{"run":20}{"arm":7}{"n":>4}" + "".join(f"{k:>15}" for k in keys))

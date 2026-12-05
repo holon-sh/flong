@@ -48,19 +48,29 @@ export async function connect(spec: ServerSpec): Promise<Connected> {
   return { name: spec.name, client, tools, close: () => client.close(), stderrTail: () => tail };
 }
 
+// The flong build each flong arm uses.
+export const flongBinary = (arm: string) => {
+  if (arm !== "flong-next") return FLONG;
+  if (!process.env.FLONG_NEXT) throw new Error("the flong-next arm needs FLONG_NEXT, the path of the flong build to compare");
+  return process.env.FLONG_NEXT;
+};
+
 // flong's generated TypeScript client for one server, from its tool list.
-export function flongClient(name: string, tools: Tool[]): Record<string, string> {
+export function flongClient(name: string, tools: Tool[], binary = FLONG): Record<string, string> {
   const request = JSON.stringify({ generate: { target: "typescript", name, tools } });
-  return JSON.parse(execFileSync(FLONG, ["run"], { input: request, maxBuffer: 64 << 20 }).toString());
+  return JSON.parse(execFileSync(binary, ["run"], { input: request, maxBuffer: 64 << 20 }).toString());
 }
 
-export function writeWorkspace(dir: string, arm: "tools" | "raw" | "flong", servers: Connected[]) {
+export function writeWorkspace(dir: string, arm: string, servers: Connected[]) {
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   for (const s of servers) {
     const d = path.join(dir, "servers", s.name);
     fs.mkdirSync(d, { recursive: true });
     if (arm === "raw") fs.writeFileSync(path.join(d, "tools.json"), JSON.stringify(s.tools));
-    if (arm === "flong") for (const [file, text] of Object.entries(flongClient(s.name, s.tools))) fs.writeFileSync(path.join(d, file), text);
+    if (arm.startsWith("flong")) for (const [file, text] of Object.entries(flongClient(s.name, s.tools, flongBinary(arm)))) {
+      fs.mkdirSync(path.dirname(path.join(d, file)), { recursive: true });
+      fs.writeFileSync(path.join(d, file), text);
+    }
   }
 }

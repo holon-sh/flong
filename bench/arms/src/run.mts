@@ -12,7 +12,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
 import { ARMS, runEpisode, type Arm, type Episode } from "./agent.mts";
-import { connect, writeWorkspace, FLONG, type ServerSpec, type Connected } from "./servers.mts";
+import { connect, writeWorkspace, flongBinary, type ServerSpec, type Connected } from "./servers.mts";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 
@@ -41,15 +41,14 @@ const { values: opt } = parseArgs({ options: {
 const adapter: Adapter = (await import(`./bench-${opt.bench}.mts`)).default;
 // The generator under test, recorded in every record: the commit of the flong source it was built
 // from (the binary must be newer than that commit's last change to the generator) and its hash.
-const flongBuild = (() => {
-  const root = path.resolve(path.dirname(FLONG), "../../..");
+const buildOf = (binary: string) => {
+  const root = path.resolve(path.dirname(binary), "../../..");
   const commit = execFileSync("git", ["-C", root, "log", "-1", "--format=%H", "--", "src", "cli"]).toString().trim();
   const changed = Number(execFileSync("git", ["-C", root, "log", "-1", "--format=%ct", "--", "src", "cli"]).toString().trim()) * 1000;
   const dirty = execFileSync("git", ["-C", root, "status", "--porcelain", "--", "src", "cli"]).toString().trim();
-  if (fs.statSync(FLONG).mtimeMs < changed || dirty) throw new Error(`${FLONG} is older than flong's source at ${commit.slice(0, 7)} or the source has uncommitted changes: rebuild it`);
-  return { commit, sha256: createHash("sha256").update(fs.readFileSync(FLONG)).digest("hex") };
-})();
-console.log(`flong ${flongBuild.commit.slice(0, 7)} (binary sha256 ${flongBuild.sha256.slice(0, 12)})`);
+  if (fs.statSync(binary).mtimeMs < changed || dirty) throw new Error(`${binary} is older than flong's source at ${commit.slice(0, 7)} or the source has uncommitted changes: rebuild it`);
+  return { commit, sha256: createHash("sha256").update(fs.readFileSync(binary)).digest("hex") };
+};
 const out = path.resolve(opt.out!, adapter.name);
 fs.mkdirSync(path.join(out, "transcripts"), { recursive: true });
 const runsFile = path.join(out, "runs.jsonl");
@@ -58,6 +57,8 @@ const runsFile = path.join(out, "runs.jsonl");
 const done = new Set(fs.existsSync(runsFile) ? fs.readFileSync(runsFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((r) => !r.harnessError).map((r) => `${r.model}|${r.task}|${r.rep}|${r.arm}`) : []);
 const tasks = await adapter.tasks(opt.tasks ? opt.tasks.split(",") : []);
 const arms = opt.arms!.split(",") as Arm[];
+const builds = Object.fromEntries(arms.map((a) => [a, buildOf(flongBinary(a))]));
+for (const a of arms.filter((a) => a.startsWith("flong"))) console.log(`${a}: flong ${builds[a].commit.slice(0, 7)} (binary sha256 ${builds[a].sha256.slice(0, 12)})`);
 const client = new Anthropic({ maxRetries: 8, timeout: 600_000 });
 
 const jobs: { model: string; task: BenchTask; rep: number; taskIndex: number }[] = [];
@@ -94,7 +95,7 @@ async function job({ model, task, rep, taskIndex }: (typeof jobs)[number], slot:
       await prepared?.cleanup().catch(() => {});
     }
     const { messages, ...rest } = ep ?? ({} as Partial<Episode>);
-    const record = { bench: adapter.name, task: task.id, rep, ...rest, model, arm, position, flong: flongBuild.commit, pass: grade?.pass ?? false, score: grade?.score, grade: grade?.details, harnessError: error ?? (rest.stop === "harness_error" ? rest.error : undefined), at: new Date().toISOString() };
+    const record = { bench: adapter.name, task: task.id, rep, ...rest, model, arm, position, flong: builds[arm].commit, pass: grade?.pass ?? false, score: grade?.score, grade: grade?.details, harnessError: error ?? (rest.stop === "harness_error" ? rest.error : undefined), at: new Date().toISOString() };
     fs.appendFileSync(runsFile, JSON.stringify(record) + "\n");
     fs.writeFileSync(path.join(out, "transcripts", `${model}__${task.id.replace(/[^\w.-]/g, "_")}__${rep}__${arm}.json`), JSON.stringify({ system: adapter.system, prompt: task.prompt, messages, finalText: ep?.finalText }));
     console.log(`[${++finished}] ${model} ${task.id} #${rep} ${arm}: ${record.pass ? "PASS" : "FAIL"} turns=${rest.turns ?? "-"} calls=${rest.toolCalls ?? "-"} $${(rest.costUsd ?? 0).toFixed(4)}${record.harnessError ? " HARNESS: " + record.harnessError.split("\n")[0] : ""}`);
