@@ -16,6 +16,7 @@ const CLIENT: &str = r#"export class ToolError extends Error {
   }
 }
 const text = result => Array.isArray(result.content) ? result.content.filter(part => part.type === "text").map(part => part.text).join("\n") : "";
+const signature = ({ name, inputSchema: { properties = {}, required = [] } }) => `${name}({${Object.keys(properties).map(key => required.includes(key) ? key : `${key}?`).join(", ")}})`;
 export function client(caller) {
   const call = async (tool, structured, input) => {
     const result = await caller.callTool({ name: tool, arguments: input });
@@ -24,7 +25,12 @@ export function client(caller) {
     if (typeof result.structuredContent !== "object" || result.structuredContent === null) throw new ToolError(tool, result, "the tool declares an output schema and its result has no structured content");
     return result.structuredContent;
   };
-  return Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, input)]));
+  return new Proxy(Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, input)])), {
+    get(methods, key) {
+      if (typeof key === "symbol" || key in methods || key === "then" || key === "toJSON") return methods[key];
+      throw new ToolError(key, undefined, `no such tool; the tools are ${tools.map(signature).join(", ")}`);
+    },
+  });
 }
 "#;
 

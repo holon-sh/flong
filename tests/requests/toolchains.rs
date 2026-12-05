@@ -394,10 +394,12 @@ func shareCycles(cycle CycleInput, fromC CycleFromCInput, dropped DroppedCycleIn
 fn each_client_returns_what_the_tool_answered_or_fails() {
     let app = Scratch::typescript("typescript-calls");
     app.write_client("typescript", "orders", ORDERS);
+    app.write_client("typescript", "empty", "[]");
     app.write(
         "calls.mjs",
         r#"import assert from "node:assert/strict";
 import { client, tools, ToolError } from "./orders/index.mjs";
+import { client as empty } from "./empty/index.mjs";
 const sent = [];
 const results = {
   ok: { content: [], structuredContent: { total: 2 } },
@@ -412,6 +414,11 @@ for (const orderId of ["failed", "missing"])
 await assert.rejects(orders.get_order({ orderId: "failed" }), /no such order/);
 assert.equal(await orders.then(), results.missing);
 assert.deepEqual(sent.at(-1), { name: "then", arguments: {} });
+const unknown = error => error instanceof ToolError && error.message === "get_paper: no such tool; the tools are get_order({count?, orderId}), then({})";
+assert.throws(() => orders.get_paper(), unknown);
+assert.throws(() => orders.get_paper?.(), unknown);
+const none = empty({});
+assert.equal(await none, none);
 assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["get_order", ["inputSchema", "name", "outputSchema"]], ["then", ["inputSchema", "name"]]]);
 "#,
     );
