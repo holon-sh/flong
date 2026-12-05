@@ -12,7 +12,9 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
 import { ARMS, runEpisode, type Arm, type Episode } from "./agent.mts";
-import { connect, writeWorkspace, type ServerSpec, type Connected } from "./servers.mts";
+import { connect, writeWorkspace, FLONG, type ServerSpec, type Connected } from "./servers.mts";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 
 export interface BenchTask { id: string; prompt: string; [k: string]: unknown }
 export interface Prepared { servers: ServerSpec[]; cleanup: () => Promise<void> }
@@ -35,6 +37,17 @@ const { values: opt } = parseArgs({ options: {
 } });
 
 const adapter: Adapter = (await import(`./bench-${opt.bench}.mts`)).default;
+// The generator under test, recorded in every record: the commit of the flong source it was built
+// from (the binary must be newer than that commit's last change to the generator) and its hash.
+const flongBuild = (() => {
+  const root = path.resolve(path.dirname(FLONG), "../../..");
+  const commit = execFileSync("git", ["-C", root, "log", "-1", "--format=%H", "--", "src", "cli"]).toString().trim();
+  const changed = Number(execFileSync("git", ["-C", root, "log", "-1", "--format=%ct", "--", "src", "cli"]).toString().trim()) * 1000;
+  const dirty = execFileSync("git", ["-C", root, "status", "--porcelain", "--", "src", "cli"]).toString().trim();
+  if (fs.statSync(FLONG).mtimeMs < changed || dirty) throw new Error(`${FLONG} is older than flong's source at ${commit.slice(0, 7)} or the source has uncommitted changes: rebuild it`);
+  return { commit, sha256: createHash("sha256").update(fs.readFileSync(FLONG)).digest("hex") };
+})();
+console.log(`flong ${flongBuild.commit.slice(0, 7)} (binary sha256 ${flongBuild.sha256.slice(0, 12)})`);
 const out = path.resolve(opt.out!, adapter.name);
 fs.mkdirSync(path.join(out, "transcripts"), { recursive: true });
 const runsFile = path.join(out, "runs.jsonl");
@@ -77,7 +90,7 @@ async function job({ model, task, rep, taskIndex }: (typeof jobs)[number], slot:
       await prepared.cleanup().catch(() => {});
     }
     const { messages, ...rest } = ep ?? ({} as Partial<Episode>);
-    const record = { bench: adapter.name, task: task.id, rep, ...rest, model, arm, position, pass: grade?.pass ?? false, score: grade?.score, grade: grade?.details, harnessError: error ?? (rest.stop === "harness_error" ? rest.error : undefined), at: new Date().toISOString() };
+    const record = { bench: adapter.name, task: task.id, rep, ...rest, model, arm, position, flong: flongBuild.commit, pass: grade?.pass ?? false, score: grade?.score, grade: grade?.details, harnessError: error ?? (rest.stop === "harness_error" ? rest.error : undefined), at: new Date().toISOString() };
     fs.appendFileSync(runsFile, JSON.stringify(record) + "\n");
     fs.writeFileSync(path.join(out, "transcripts", `${model}__${task.id.replace(/[^\w.-]/g, "_")}__${rep}__${arm}.json`), JSON.stringify({ system: adapter.system, prompt: task.prompt, messages, finalText: ep?.finalText }));
     console.log(`[${++finished}] ${model} ${task.id} #${rep} ${arm}: ${record.pass ? "PASS" : "FAIL"} turns=${rest.turns ?? "-"} calls=${rest.toolCalls ?? "-"} $${(rest.costUsd ?? 0).toFixed(4)}${record.harnessError ? " HARNESS: " + record.harnessError.split("\n")[0] : ""}`);
@@ -88,5 +101,5 @@ const queue = [...jobs];
 await Promise.all(Array.from({ length: Number(opt.concurrency) }, async (_, i) => {
   for (let j = queue.shift(); j; j = queue.shift()) await job(j, `slot${i}`);
 }));
-const spent = fs.readFileSync(runsFile, "utf8").split("\n").filter(Boolean).reduce((n, l) => n + (JSON.parse(l).costUsd ?? 0), 0);
+const spent = (fs.existsSync(runsFile) ? fs.readFileSync(runsFile, "utf8") : "").split("\n").filter(Boolean).reduce((n, l) => n + (JSON.parse(l).costUsd ?? 0), 0);
 console.log(`done; spend recorded in ${runsFile}: $${spent.toFixed(2)}`);
