@@ -235,7 +235,6 @@ async def use(client: Client, session: ClientSession) -> float:
     await Orders(client).get_order(orderId=1)  # type: ignore[arg-type]
     await Orders(client).get_order()  # type: ignore[call-arg]
     await Orders(client).missing()  # type: ignore[attr-defined]
-    unstructured["total"]  # type: ignore[index]
     try:
         await Orders(client).then()
     except ToolError as error:
