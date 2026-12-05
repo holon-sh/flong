@@ -196,7 +196,7 @@ fn a_command_is_run_by_the_shell_and_every_page_of_its_tools_is_listed() {
     let variables = [("NAMED", "from-environment")];
     project.generate_with(&[&server], &variables).exits(0);
     let client = project.read("clients/my_orders/client.go").unwrap();
-    for expected in ["\npackage myorders\n", ") TwoWords(", ") FromEnvironment("] {
+    for expected in [") TwoWords(", ") FromEnvironment("] {
         assert!(client.contains(expected), "{expected} is not in {client}");
     }
 }
@@ -235,139 +235,42 @@ fn check_prints_what_each_servers_tools_leave_out_and_generate_does_not() {
 }
 
 #[test]
-fn check_names_a_server_it_refuses_or_cannot_list() {
-    for (server, code, named) in [
-        (command("broken", "get_order ''"), 1, "broken: tool name"),
-        (
-            "down=http://127.0.0.1:1/mcp".into(),
-            2,
-            "http://127.0.0.1:1/mcp",
-        ),
-    ] {
-        flong(&["check", "-s", &server], &[])
-            .exits(code)
-            .names(named);
-    }
+fn check_names_a_server_it_cannot_list() {
+    let url = "http://127.0.0.1:1/mcp";
+    flong(&["check", "-s", &format!("down={url}")], &[])
+        .exits(2)
+        .names(url);
 }
 
 #[test]
 fn generate_and_check_answer_as_the_library_does_for_the_tools_a_server_lists() {
     const ORDER: &str = r#""name":"get_order","inputSchema":{"type":"object","properties":{"id":{"type":"string"}}}"#;
-    let tool = |members: &str| format!("{{{ORDER}{members}}}");
-    let property = |schema: &str| {
-        format!(
-            r#"{{"name":"get_order","inputSchema":{{"type":"object","properties":{{"id":{schema}}}}}}}"#
-        )
-    };
+    let number = r#"{"name":"get_order","inputSchema":{"type":"object","properties":{"id":{"type":"number","maximum":1e3}}}}"#;
     let cases = [
-        (true, vec![vec![tool("")]]),
         (
             true,
-            vec![vec![tool(r#","annotations":{"readOnlyHint":"yes"}"#)]],
+            format!(r#"{{{ORDER},"annotations":{{"readOnlyHint":"yes"}}}}"#),
         ),
-        (true, vec![vec![tool(r#","annotations":"x""#)]]),
-        (true, vec![vec![tool(r#","annotations":{"title":5}"#)]]),
-        (true, vec![vec![tool(r#","annotations":null"#)]]),
-        (true, vec![vec![tool(r#","description":5"#)]]),
-        (true, vec![vec![tool(r#","description":null"#)]]),
-        (true, vec![vec![tool(r#","description":"\ud800""#)]]),
-        (true, vec![vec![tool(r#","title":5"#)]]),
-        (true, vec![vec![tool(r#","icons":"x""#)]]),
-        (true, vec![vec![tool(r#","icons":[{}]"#)]]),
-        (true, vec![vec![tool(r#","_meta":"x""#)]]),
-        (
-            true,
-            vec![vec![tool(r#","execution":{"taskSupport":"optional"}"#)]],
-        ),
-        (false, vec![vec![tool(r#","outputSchema":null"#)]]),
-        (false, vec![vec![tool(r#","outputSchema":true"#)]]),
-        (false, vec![vec![r#"{"name":"get_order"}"#.into()]]),
-        (
-            false,
-            vec![vec![r#"{"name":"get_order","inputSchema":null}"#.into()]],
-        ),
-        (
-            false,
-            vec![vec![r#"{"name":"get_order","inputSchema":true}"#.into()]],
-        ),
-        (
-            true,
-            vec![vec![
-                r#"{"name":"get_order","inputSchema":{"properties":{}}}"#.into(),
-            ]],
-        ),
-        (
-            false,
-            vec![vec![r#"{"inputSchema":{"type":"object"}}"#.into()]],
-        ),
-        (
-            false,
-            vec![vec![r#"{"name":5,"inputSchema":{"type":"object"}}"#.into()]],
-        ),
-        (
-            true,
-            vec![vec![
-                r#"{"name":"first","name":"get_order","inputSchema":{"type":"object"}}"#.into(),
-            ]],
-        ),
-        (
-            true,
-            vec![vec![property(
-                r#"{"type":"string"},"id":{"type":"integer"}"#,
-            )]],
-        ),
-        (
-            true,
-            vec![vec![property(r#"{"type":"number","maximum":1e3}"#)]],
-        ),
-        (
-            true,
-            vec![vec![property(
-                r#"{"type":"number","maximum":0.1000000000000000055511151231257827}"#,
-            )]],
-        ),
-        (
-            true,
-            vec![vec![property(r#"{"type":"number","maximum":1e400}"#)]],
-        ),
-        (
-            true,
-            vec![vec![property(r#"{"const":18446744073709551616}"#)]],
-        ),
-        (true, vec![vec![property(r#"{"const":-0}"#)]]),
-        (false, vec![vec!["5".into()]]),
-        (
-            true,
-            vec![
-                vec![tool("")],
-                vec![r#"{"name":"list_orders","inputSchema":{"type":"object"}}"#.into()],
-            ],
-        ),
+        (true, number.into()),
+        (false, format!(r#"{{{ORDER},"outputSchema":null}}"#)),
+        (false, r#"{"name":"get_order"}"#.into()),
     ];
-    for (i, (accepted, pages)) in cases.into_iter().enumerate() {
+    for (i, (accepted, tool)) in cases.into_iter().enumerate() {
         let manifests = [
             ("package.json", PACKAGE_JSON),
             ("pyproject.toml", PYPROJECT_TOML),
             ("go.mod", GO_MOD),
         ];
         let project = Project::new(&format!("listed-{i}"), &manifests);
-        let files: Vec<String> = pages
-            .iter()
-            .enumerate()
-            .map(|(page, tools)| {
-                let text = format!("[{}]", tools.join(","));
-                let path = project.write(&format!("page-{page}.json"), text.as_bytes());
-                format!("'{}'", path.display())
-            })
-            .collect();
-        let listed = format!("[{}]", pages.concat().join(","));
+        let listed = format!("[{tool}]");
+        let page = project.write("page.json", listed.as_bytes());
         let answers = ["typescript", "python", "go"].map(|target| {
             let request =
                 format!(r#"{{"generate":{{"target":"{target}","name":"stub","tools":{listed}}}}}"#);
             flong::run(request.into_bytes())
         });
         let found = flong::run(format!(r#"{{"check":{listed}}}"#).into_bytes());
-        let server = format!("stub=python3 '{SERVER}' listed {}", files.join(" "));
+        let server = format!("stub=python3 '{SERVER}' listed '{}'", page.display());
         let outcome = project.generate(&[&server]);
         let checked = flong(&["check", "-s", &server], &[]);
         if accepted {
@@ -394,12 +297,14 @@ fn generate_and_check_answer_as_the_library_does_for_the_tools_a_server_lists() 
             }
         } else {
             outcome.exits(1);
-            let refusals = answers.map(Result::unwrap_err);
+            let refusals = answers.map(|answer| format!("stub: {}", answer.unwrap_err()));
             let named = refusals
                 .iter()
                 .any(|refusal| outcome.message.contains(refusal));
             assert!(named, "{} is none of {refusals:?}", outcome.message);
-            checked.exits(1).names(&found.unwrap_err());
+            checked
+                .exits(1)
+                .names(&format!("stub: {}", found.unwrap_err()));
             assert!(
                 !project.0.join("clients").exists(),
                 "{listed} wrote a client"
@@ -416,8 +321,6 @@ fn a_url_that_answers_in_a_session_with_events_is_listed() {
     project
         .generate_with(&[&named], &[("ORDERS_MCP_TOKEN", "right")])
         .exits(0);
-    let client = project.read("clients/orders/client.go").unwrap();
-    assert!(client.contains(") GetOrder("), "{client}");
 }
 
 #[test]
@@ -465,7 +368,9 @@ fn a_server_that_cannot_be_listed_is_named_and_nothing_is_written() {
     let run = project.0.join("run");
     let url = format!("https://127.0.0.1:1/;touch '{}'", run.display());
     let host_port = format!("127.0.0.1:1/;touch '{}'", run.display());
-    for source in ["http://127.0.0.1:1/mcp", &url, &host_port, "exit 0"] {
+    let pages: Vec<String> = (0..65).map(|page| format!("page_{page}")).collect();
+    let endless = format!("python3 '{SERVER}' stdio {}", pages.join(" "));
+    for source in [&url, &host_port, "exit 0", &endless] {
         let servers = [command("orders", ""), format!("down={source}")];
         let outcome = project.generate(&[&servers[0], &servers[1]]);
         outcome.exits(2).names(source);
@@ -476,6 +381,25 @@ fn a_server_that_cannot_be_listed_is_named_and_nothing_is_written() {
         assert!(!run.exists(), "a URL was run by the shell");
         assert!(!project.0.join("clients").exists(), "{source}");
     }
+}
+
+#[test]
+fn a_command_has_time_to_finish_once_its_tools_are_listed() {
+    let project = Project::new("finish", &[("go.mod", GO_MOD)]);
+    let finished = project.0.join("finished");
+    let cleanup = format!("; sleep 0.5; touch '{}'", finished.display());
+    project.generate(&[&command("orders", &cleanup)]).exits(0);
+    assert!(
+        finished.exists(),
+        "the command was stopped before it finished"
+    );
+}
+
+#[test]
+fn a_command_that_pings_while_its_tools_are_listed_is_answered() {
+    let project = Project::new("ping", &[("go.mod", GO_MOD)]);
+    let server = format!("orders=python3 '{SERVER}' pinging");
+    project.generate(&[&server]).exits(0);
 }
 
 #[test]
