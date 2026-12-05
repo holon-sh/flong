@@ -92,7 +92,6 @@ await huggingface.hub_repo_search({ limit: "3" });
 ```go
 import (
 	"context"
-	"log"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -101,12 +100,7 @@ import (
 
 ctx := context.Background()
 transport := &mcp.StreamableClientTransport{Endpoint: "https://huggingface.co/mcp"}
-session, err := mcp.NewClient(&mcp.Implementation{Name: "app"}, nil).Connect(ctx, transport, nil)
-if err != nil {
-	log.Fatal(err)
-}
-defer session.Close()
-
+session, _ := mcp.NewClient(&mcp.Implementation{Name: "app"}, nil).Connect(ctx, transport, nil)
 client := huggingface.Client{Caller: session}
 query := "llama"
 client.HubRepoSearch(ctx, huggingface.HubRepoSearchInput{Query: &query})
