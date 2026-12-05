@@ -178,7 +178,7 @@ fn each_target_names_its_code_after_the_server_or_refuses_the_name() {
     for (target, names, comment, named) in [
         (
             "typescript",
-            ["index.d.mts", "index.mjs"].as_slice(),
+            ["client.d.mts", "index.d.mts", "index.mjs"].as_slice(),
             "//",
             None,
         ),
@@ -571,9 +571,7 @@ fn min_items_counts_the_json_integer_however_it_is_written() {
     let types = |min_items: &str| {
         let tuple = r#""type": "array", "prefixItems": [{}, {}, {}]"#;
         let schema = format!(r#"{{{tuple}, "minItems": {min_items}}}"#);
-        let types = types("typescript", &property(&schema));
-        let input = types.lines().find(|line| line.starts_with("  \"t\":"));
-        input.unwrap().to_string()
+        types("typescript", &property(&schema))
     };
     let integers = ["0", "2", "3"].map(types);
     assert!(integers[0] != integers[1] && integers[1] != integers[2]);
@@ -592,7 +590,7 @@ fn min_items_counts_the_json_integer_however_it_is_written() {
 
 #[test]
 fn clients_document_descriptions_and_limits_their_types_cannot_show() {
-    let tools = r#"[{"name": "t", "description": "Lists orders.", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "maximum": 50, "description": "Page size."}}}}]"#;
+    let tools = r#"[{"name": "t", "description": "Lists orders.\nNewest first.", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "maximum": 50, "description": "Page size."}}}}]"#;
     for (target, limit) in [
         (
             "typescript",
@@ -603,6 +601,13 @@ fn clients_document_descriptions_and_limits_their_types_cannot_show() {
     ] {
         let text: String = files(&generate(target, "x", tools)).into_values().collect();
         assert!(text.contains("Lists orders."), "{target}");
+        assert!(text.contains("Newest first."), "{target}");
         assert!(text.lines().any(|line| line == limit), "{target}");
     }
+    let index = &files(&generate("typescript", "x", tools))["index.d.mts"];
+    assert!(index.contains("Lists orders."), "{index}");
+    assert!(
+        !index.contains("Newest") && !index.contains("Page size"),
+        "{index}"
+    );
 }
