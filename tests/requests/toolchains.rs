@@ -400,15 +400,22 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
     );
     app.write_client(
         "typescript",
-        "museum",
-        &named(["search-museum-objects", "run-code", "a-b", "a_b", "Then"]),
+        "met_museum",
+        &named([
+            "search-museum-objects",
+            "search-items",
+            "searchItems",
+            "get_department",
+            "met_museum_get_department",
+            "Then",
+        ]),
     );
     app.write(
         "calls.mjs",
         r#"import assert from "node:assert/strict";
 import { client, tools, ToolError } from "./orders/index.mjs";
 import { client as search } from "./search/index.mjs";
-import { client as museum } from "./museum/index.mjs";
+import { client as metMuseum } from "./met_museum/index.mjs";
 const sent = [];
 const results = {
   ok: { content: [], structuredContent: { total: 2 } },
@@ -430,13 +437,14 @@ const papers = search({});
 assert.equal(await papers, papers);
 assert.throws(() => papers.get_paper(), { message: "get_paper: no such tool; the tools are search({query})" });
 const called = [];
-const objects = museum({ callTool: async ({ name }) => (called.push(name), {}) });
-await objects.searchMuseumObjects();
-await objects.run_code();
-await objects.a_b();
-assert.deepEqual(called, ["search-museum-objects", "run-code", "a_b"]);
-assert.throws(() => objects.aB(), { message: /^aB: no such tool;/ });
-assert.equal(await objects, objects);
+const museum = metMuseum({ callTool: async ({ name }) => (called.push(name), {}) });
+await museum.searchMuseumObjects();
+await museum.search_objects();
+await museum.searchItems();
+await museum.getDepartment();
+assert.deepEqual(called, ["search-museum-objects", "search-museum-objects", "searchItems", "get_department"]);
+assert.throws(() => museum.search_items(), { message: /^search_items: no such tool;/ });
+assert.equal(await museum, museum);
 assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["get_order", ["inputSchema", "name", "outputSchema"]], ["then", ["inputSchema", "name"]]]);
 "#,
     );

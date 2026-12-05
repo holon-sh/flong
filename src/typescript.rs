@@ -20,7 +20,10 @@ const CLIENT: &str = r#"export class ToolError extends Error {
   }
 }
 const text = result => Array.isArray(result.content) ? result.content.filter(part => part.type === "text").map(part => part.text).join("\n") : "";
-const folded = name => name.replace(/[^A-Za-z0-9]/g, "").toLowerCase();
+const words = name => name.split(/[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])/).map(word => word.toLowerCase());
+const spelled = name => words(name).join("");
+const serverWords = words(server);
+const folded = name => words(name).filter(word => !serverWords.includes(word)).join("");
 export function client(caller) {
   const call = async (tool, structured, input) => {
     const result = await caller.callTool({ name: tool, arguments: input });
@@ -33,7 +36,8 @@ export function client(caller) {
     get(methods, key) {
       if (typeof key === "symbol" || key in methods || key === "then" || key === "toJSON") return methods[key];
       const matches = Object.keys(methods).filter(name => folded(name) === folded(key));
-      if (matches.length === 1) return methods[matches[0]];
+      const distinct = matches.filter(name => !matches.some(other => other !== name && spelled(name) === spelled(server + other)));
+      if (distinct.length === 1) return methods[distinct[0]];
       throw new ToolError(key, undefined, noSuchTool);
     },
   });
@@ -242,7 +246,7 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
     ]
 }
 
-pub fn package(_: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
+pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
     let scope = Scope::new(catalog, Allocator::reserving(&EXPORT_NAMES));
     let [client, index] = write_types(catalog, tools, &scope);
     let no_such_tool = quoted(&catalog.no_such_tool(catalog.tools.keys().map(String::as_str), ""));
@@ -252,7 +256,8 @@ pub fn package(_: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refus
         (
             "index.mjs",
             format!(
-                "export const tools = JSON.parse({tools});\nconst noSuchTool = {no_such_tool};\n{CLIENT}"
+                "export const tools = JSON.parse({tools});\nconst noSuchTool = {no_such_tool};\nconst server = {};\n{CLIENT}",
+                quoted(name)
             ),
         ),
         ("index.d.mts", index),
