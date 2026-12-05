@@ -4,7 +4,7 @@ use std::slice;
 use crate::generate::Files;
 use crate::json::{Value, encode, quoted};
 use crate::names::{
-    Allocator, Map, ascii_escaped, method_identifier, server_identifier, type_identifier, unusable,
+    Allocator, Map, method_identifier, server_identifier, type_identifier, unusable,
 };
 use crate::schema::{self, Kind as Schema, LiteralKind, Parsed};
 use crate::share::{
@@ -443,7 +443,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     }
     let mut scope = Scope::new(catalog, Allocator::default());
     let symbols: Vec<[String; 3]> = catalog
-        .methods(|tool| method_identifier(&ascii_escaped(tool)))
+        .methods(method_identifier)
         .into_iter()
         .map(|method| {
             let input = scope.names.unique(&format!("{method}Input"));

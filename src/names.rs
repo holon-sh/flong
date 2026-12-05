@@ -79,7 +79,7 @@ pub fn type_identifier(value: &str) -> String {
 }
 
 pub fn method_identifier(tool: &str) -> String {
-    identifier(tool, usize::MAX)
+    identifier(&ascii_escaped(tool), usize::MAX)
 }
 
 pub fn server_identifier(name: &str) -> Result<String, Refusal> {
