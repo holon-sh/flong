@@ -5,7 +5,11 @@ use crate::json::quoted;
 use crate::names::Allocator;
 use crate::schema::{Literal, LiteralKind};
 use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Scope, Type};
-use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, section};
+use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, plain, section};
+
+const INDEX: &str = "// client(caller).<tool>(Inputs[tool]) resolves to Outputs[tool] (or callTool's result if absent) and throws ToolError if the tool fails. Full docs: client.d.mts.
+export * from \"./client.mjs\";
+";
 
 const CLIENT: &str = r#"export class ToolError extends Error {
   constructor(tool, result, reason) {
@@ -104,10 +108,19 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
     }
 }
 
+fn key(name: &str) -> String {
+    let mut runes = name.chars();
+    let start = |rune: char| rune.is_ascii_alphabetic() || matches!(rune, '_' | '$');
+    if runes.next().is_some_and(start) && runes.all(|rune| start(rune) || rune.is_ascii_digit()) {
+        return name.into();
+    }
+    quoted(name)
+}
+
 fn write_object(out: &mut String, fields: &[Field], item: Option<&Type>, scope: &Scope) {
     out.push_str("{ ");
     for field in fields {
-        out.push_str(&quoted(&field.name));
+        out.push_str(&key(&field.name));
         if !field.required {
             out.push('?');
         }
@@ -134,7 +147,27 @@ fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) 
     out.push(')');
 }
 
-fn write_doc(out: &mut String, tool: &Tool) {
+fn write_summary(out: &mut String, tool: &Tool) {
+    let lines = tool
+        .description
+        .as_deref()
+        .unwrap_or_default()
+        .trim()
+        .lines();
+    let paragraph: Vec<&str> = lines
+        .map(str::trim)
+        .take_while(|line| !line.is_empty())
+        .collect();
+    if let Some(sentence) = plain(&paragraph.join(" ")).split_inclusive(". ").next() {
+        let _ = writeln!(
+            out,
+            "  /** {} */",
+            sentence.trim_end().replace("*/", "*\\/")
+        );
+    }
+}
+
+fn write_doc(out: &mut String, name: &str, tool: &Tool) {
     let Doc {
         description,
         arguments,
@@ -161,21 +194,25 @@ fn write_doc(out: &mut String, tool: &Tool) {
         let line = format!("   * {}", line.replace("*/", "*\\/"));
         let _ = writeln!(out, "{}", line.trim_end());
     }
-    out.push_str("   */\n");
+    let _ = writeln!(out, "   */\n  {}: Client[{}];", key(name), quoted(name));
 }
 
-fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> String {
+fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
     let mut types = String::new();
+    let mut imported = vec!["Inputs", "Outputs"];
     let mut exports = EXPORT_NAMES.map(|name| format!("export interface {name} {{\n"));
+    let mut docs = String::from("export interface Docs {\n");
     for (name, tool) in &catalog.tools {
-        write_doc(&mut exports[0], &tools[name]);
+        write_summary(&mut exports[0], &tools[name]);
+        write_doc(&mut docs, name, &tools[name]);
         for (index, shape) in tool.shapes().enumerate() {
             for &id in &shape.declared {
+                imported.push(scope.name(id));
                 let _ = write!(types, "export type {} = ", scope.name(id));
                 write_type(&mut types, &catalog.declarations[id].value, scope);
                 types.push_str(";\n");
             }
-            let name = quoted(name);
+            let name = key(name);
             let _ = write!(exports[index], "  {name}: ");
             write_type(&mut exports[index], &shape.value, scope);
             exports[index].push_str(";\n");
@@ -187,18 +224,26 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> String {
             exports[index + 2].push_str(";\n");
         }
     }
-    types + &exports.join("}\n") + "}\n"
+    let [inputs, outputs, input_types, output_types] = exports.map(|export| export + "}\n");
+    let imported = imported.join(", ");
+    [
+        format!(
+            "import type {{ {imported} }} from \"./index.mjs\";\n{CLIENT_TYPES}{input_types}{output_types}{docs}}}\n"
+        ),
+        format!("{INDEX}{inputs}{outputs}{types}"),
+    ]
 }
 
 pub fn package(_: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
     let scope = Scope::new(catalog, Allocator::reserving(&EXPORT_NAMES));
-    let types = write_types(catalog, tools, &scope) + CLIENT_TYPES;
+    let [client, index] = write_types(catalog, tools, &scope);
     let tools = quoted(&encode_tools(tools));
     Ok(vec![
+        ("client.d.mts", client),
         (
             "index.mjs",
             format!("export const tools = JSON.parse({tools});\n{CLIENT}"),
         ),
-        ("index.d.mts", types),
+        ("index.d.mts", index),
     ])
 }
