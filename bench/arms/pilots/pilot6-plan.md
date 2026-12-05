@@ -19,7 +19,7 @@
 - Tasks: the 25 held-out keyless MCP-Atlas tasks (`HELDOUT` in src/bench-atlas.mts), fixed before
   any of them ran. 9 avoid the tools this network breaks; the rest stay in, the same for every arm.
 - Conditions: each task's tool list (`--bench atlas`) and all 19 keyless servers (`--bench atlas-all`).
-- Arms: native tools, raw JSON, flong (main), flong-next. The environment paragraph is the same
+- Arms: native tools, raw JSON, flong (before the PRs), flong-next (after). The environment paragraph is the same
   for both flong arms; only flong's output differs.
 - Claude Haiku 5.5, effort medium, summarized thinking, 3 runs per task, arm order rotated within
   each task (four arms: each arm holds a different position in each of the three runs).
