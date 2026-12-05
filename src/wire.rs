@@ -1,5 +1,5 @@
 use crate::json::{Malformed, Object, Reader, Value};
-use crate::tools::{Refusal, decode_tool};
+use crate::tools::Refusal;
 
 type Read<T> = Result<T, Malformed>;
 
@@ -9,6 +9,7 @@ pub struct Tool {
     pub description: Option<String>,
     pub input: Option<Value>,
     pub output: Option<Value>,
+    pub hinted: bool,
 }
 
 pub struct Generate {
@@ -18,7 +19,7 @@ pub struct Generate {
 }
 
 pub enum Request {
-    Check(Result<(), Refusal>),
+    Check(Vec<Tool>),
     Generate(Generate),
 }
 
@@ -36,7 +37,7 @@ pub fn request(bytes: &[u8]) -> Result<Request, Refusal> {
             return Err(reader.malformed());
         }
         request = Some(match function.as_str() {
-            "check" => Request::Check(check(reader)?),
+            "check" => Request::Check(tools(reader, outline)?),
             "generate" => Request::Generate(generate(reader)?),
             _ => return Err(reader.malformed()),
         });
@@ -46,27 +47,16 @@ pub fn request(bytes: &[u8]) -> Result<Request, Refusal> {
     Ok(request.ok_or(reader.malformed())?)
 }
 
-fn check(reader: &mut Reader) -> Read<Result<(), Refusal>> {
-    let mut checked = Ok(());
-    reader.array(|reader| {
-        let tool = tool(reader, outline)?;
-        if checked.is_ok() {
-            checked = decode_tool(tool).map(drop);
-        }
-        Ok(())
-    })?;
-    Ok(checked)
-}
-
-fn tools(reader: &mut Reader) -> Read<Vec<Tool>> {
+fn tools(reader: &mut Reader, schema: fn(&mut Reader) -> Read<Value>) -> Read<Vec<Tool>> {
     let mut tools = Vec::new();
     reader.array(|reader| {
-        tools.push(tool(reader, |reader| reader.value())?);
+        tools.push(tool(reader, schema)?);
         Ok(())
     })?;
     Ok(tools)
 }
 
+/// Reads a [Tool](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool) as `tools/list` returns it.
 fn tool(reader: &mut Reader, schema: fn(&mut Reader) -> Read<Value>) -> Read<Tool> {
     let mut tool = Tool::default();
     reader.object(|reader, key| {
@@ -75,6 +65,7 @@ fn tool(reader: &mut Reader, schema: fn(&mut Reader) -> Read<Value>) -> Read<Too
             "description" if reader.at(b'"') => tool.description = Some(reader.string()?),
             "inputSchema" => tool.input = Some(schema(reader)?),
             "outputSchema" => tool.output = Some(schema(reader)?),
+            "annotations" => tool.hinted = hinted(reader)?,
             _ => reader.skip()?,
         }
         Ok(())
@@ -82,26 +73,70 @@ fn tool(reader: &mut Reader, schema: fn(&mut Reader) -> Read<Value>) -> Read<Too
     Ok(tool)
 }
 
+/// The hints of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations).
+const HINTS: [&str; 4] = [
+    "readOnlyHint",
+    "destructiveHint",
+    "idempotentHint",
+    "openWorldHint",
+];
+
+fn hinted(reader: &mut Reader) -> Read<bool> {
+    if !reader.at(b'{') {
+        reader.skip()?;
+        return Ok(false);
+    }
+    let mut hinted = false;
+    reader.object(|reader, key| {
+        if !HINTS.contains(&key.as_str()) {
+            return reader.skip();
+        }
+        hinted |= matches!(reader.value()?, Value::Bool(_));
+        Ok(())
+    })?;
+    Ok(hinted)
+}
+
 fn outline(reader: &mut Reader) -> Read<Value> {
+    members(reader, |reader, key| match key {
+        "type" => Ok(Some(string(reader)?)),
+        "properties" => Ok(Some(members(reader, |reader, _| {
+            Ok(Some(members(reader, |reader, key| match key {
+                "description" => Ok(Some(string(reader)?)),
+                _ => Ok(None),
+            })?))
+        })?)),
+        _ => Ok(None),
+    })
+}
+
+fn members(
+    reader: &mut Reader,
+    mut member: impl FnMut(&mut Reader, &str) -> Read<Option<Value>>,
+) -> Read<Value> {
     if !reader.at(b'{') {
         reader.skip()?;
         return Ok(Value::Null);
     }
-    let mut outline = Object::new();
+    let mut members = Object::new();
     reader.object(|reader, key| {
-        if key != "type" {
-            return reader.skip();
+        match member(reader, &key)? {
+            Some(value) => {
+                members.insert(key, value);
+            }
+            None => reader.skip()?,
         }
-        let member = if reader.at(b'"') {
-            reader.value()?
-        } else {
-            reader.skip()?;
-            Value::Null
-        };
-        outline.insert(key, member);
         Ok(())
     })?;
-    Ok(Value::Object(outline))
+    Ok(Value::Object(members))
+}
+
+fn string(reader: &mut Reader) -> Read<Value> {
+    if reader.at(b'"') {
+        return reader.value();
+    }
+    reader.skip()?;
+    Ok(Value::Null)
 }
 
 fn generate(reader: &mut Reader) -> Read<Generate> {
@@ -110,7 +145,7 @@ fn generate(reader: &mut Reader) -> Read<Generate> {
         match key.as_str() {
             "target" => target = Some(reader.string()?),
             "name" => name = Some(reader.string()?),
-            "tools" => listed = Some(tools(reader)?),
+            "tools" => listed = Some(tools(reader, |reader| reader.value())?),
             _ => return Err(reader.malformed()),
         }
         Ok(())

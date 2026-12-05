@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Display;
+use std::fmt::{self, Display, Formatter};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::Failure;
@@ -134,6 +135,55 @@ fn client(
     Ok(serde_json::from_str(&answer).expect("generate answers with files"))
 }
 
+#[derive(Deserialize)]
+#[serde(tag = "rule", rename_all = "kebab-case")]
+enum Finding {
+    ParameterDescription {
+        tool: String,
+        parameter: String,
+    },
+    /// The hints of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations).
+    BehaviorHints {
+        tool: String,
+    },
+    /// See [outputSchema](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-outputschema).
+    OutputSchema {
+        tool: String,
+    },
+    DistinctDescription {
+        tool: String,
+        earlier: String,
+    },
+}
+
+impl Display for Finding {
+    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
+        match self {
+            Finding::ParameterDescription { tool, parameter } => {
+                write!(
+                    formatter,
+                    "{tool}: parameter {parameter} has no description"
+                )
+            }
+            Finding::BehaviorHints { tool } => write!(
+                formatter,
+                "{tool}: declares no readOnlyHint, destructiveHint, idempotentHint or openWorldHint"
+            ),
+            Finding::OutputSchema { tool } => write!(formatter, "{tool}: has no outputSchema"),
+            Finding::DistinctDescription { tool, earlier } => {
+                write!(formatter, "{tool}: has the same description as {earlier}")
+            }
+        }
+    }
+}
+
+fn findings(tools: &Value) -> Vec<Finding> {
+    let request = json!({"check": tools});
+    let answer = flong::run(request.to_string().into_bytes())
+        .expect("check accepts the tools generate accepted");
+    serde_json::from_str(&answer).expect("check answers with findings")
+}
+
 pub fn generate(dir: &Path, servers: &[Server]) -> Result<(), Failure> {
     let languages = languages(dir)?;
     let mut directories = BTreeSet::new();
@@ -153,7 +203,7 @@ pub fn generate(dir: &Path, servers: &[Server]) -> Result<(), Failure> {
         }
     }
     let clients = dir.join("clients");
-    let mut files = Vec::new();
+    let (mut files, mut found) = (Vec::new(), Vec::new());
     for server in servers {
         let tools = server.tools()?;
         let directory = clients.join(server.directory());
@@ -162,12 +212,20 @@ pub fn generate(dir: &Path, servers: &[Server]) -> Result<(), Failure> {
                 files.push((directory.join(file), text));
             }
         }
+        let named = findings(&tools)
+            .into_iter()
+            .map(|finding| (server.name, finding));
+        found.extend(named);
     }
     let package = clients.join("__init__.py");
     if languages.iter().any(|language| language.target == "python") && !package.exists() {
         files.push((package, String::new()));
     }
-    Ok(write(&files)?)
+    write(&files)?;
+    for (server, finding) in found {
+        eprintln!("flong: {server}: {finding}");
+    }
+    Ok(())
 }
 
 fn write(files: &[(PathBuf, String)]) -> Result<(), String> {
