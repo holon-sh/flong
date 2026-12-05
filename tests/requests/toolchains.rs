@@ -407,8 +407,15 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
             "searchItems",
             "get_department",
             "met_museum_get_department",
+            "删除_department",
+            "met-museum",
             "Then",
         ]),
+    );
+    app.write_client(
+        "typescript",
+        "wikipedia",
+        r#"[{"name": "search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "wikipedia_search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "get_article", "inputSchema": {"type": "object"}}, {"name": "wikipedia_get_article", "inputSchema": {"type": "object", "properties": {"lang": {"type": "string"}}}}]"#,
     );
     app.write(
         "calls.mjs",
@@ -416,6 +423,7 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
 import { client, tools, ToolError } from "./orders/index.mjs";
 import { client as search } from "./search/index.mjs";
 import { client as metMuseum } from "./met_museum/index.mjs";
+import { client as wikipedia } from "./wikipedia/index.mjs";
 const sent = [];
 const results = {
   ok: { content: [], structuredContent: { total: 2 } },
@@ -437,13 +445,18 @@ const papers = search({});
 assert.equal(await papers, papers);
 assert.throws(() => papers.get_paper(), { message: "get_paper: no such tool; the tools are search({query})" });
 const called = [];
-const museum = metMuseum({ callTool: async ({ name }) => (called.push(name), {}) });
+const record = { callTool: async ({ name }) => (called.push(name), {}) };
+const museum = metMuseum(record);
+const wiki = wikipedia(record);
 await museum.searchMuseumObjects();
 await museum.search_objects();
 await museum.searchItems();
-await museum.getDepartment();
-assert.deepEqual(called, ["search-museum-objects", "search-museum-objects", "searchItems", "get_department"]);
-assert.throws(() => museum.search_items(), { message: /^search_items: no such tool;/ });
+await museum.metMuseumGetDepartment();
+await museum.metMuseum();
+await wiki.search();
+assert.deepEqual(called, ["search-museum-objects", "search-museum-objects", "searchItems", "met_museum_get_department", "met-museum", "search_wikipedia"]);
+for (const [tools, key] of [[museum, "search_items"], [museum, "获取_department"], [museum, "_"], [wiki, "getWikipediaArticle"]])
+  assert.throws(() => tools[key], { message: new RegExp(`^${key}: no such tool;`) });
 assert.equal(await museum, museum);
 assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["get_order", ["inputSchema", "name", "outputSchema"]], ["then", ["inputSchema", "name"]]]);
 "#,
