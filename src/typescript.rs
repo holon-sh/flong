@@ -20,6 +20,20 @@ const CLIENT: &str = r#"export class ToolError extends Error {
   }
 }
 const text = result => Array.isArray(result.content) ? result.content.filter(part => part.type === "text").map(part => part.text).join("\n") : "";
+const words = name => name.split(/[^A-Za-z0-9\u0080-\uFFFF]+|(?<=[a-z0-9])(?=[A-Z])/).map(word => word.toLowerCase());
+const spelled = name => words(name).join("");
+const serverWords = words(server);
+const folded = name => words(name).filter(word => !serverWords.includes(word)).join("");
+const shapes = new Map(tools.map(({ name, ...shape }) => [name, JSON.stringify(shape)]));
+const named = (key, names) => {
+  if (!/^[A-Za-z0-9\u0080-\uFFFF]/.test(key)) return undefined;
+  for (const fold of [spelled, folded]) {
+    const target = fold(key);
+    const matches = names.filter(name => fold(name) === target);
+    const distinct = matches.filter(name => !matches.some(other => other !== name && shapes.get(name) === shapes.get(other) && spelled(name) === spelled(server) + spelled(other)));
+    if (matches.length > 0) return distinct.length === 1 ? distinct[0] : undefined;
+  }
+};
 export function client(caller) {
   const call = async (tool, structured, input) => {
     const result = await caller.callTool({ name: tool, arguments: input });
@@ -31,6 +45,8 @@ export function client(caller) {
   return new Proxy(Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, input)])), {
     get(methods, key) {
       if (typeof key === "symbol" || key in methods || key === "then" || key === "toJSON") return methods[key];
+      const tool = named(key, Object.keys(methods));
+      if (tool !== undefined) return methods[tool];
       throw new ToolError(key, undefined, noSuchTool);
     },
   });
@@ -239,17 +255,18 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
     ]
 }
 
-pub fn package(_: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
+pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
     let scope = Scope::new(catalog, Allocator::reserving(&EXPORT_NAMES));
     let [client, index] = write_types(catalog, tools, &scope);
     let no_such_tool = quoted(&catalog.no_such_tool(catalog.tools.keys().map(String::as_str), ""));
     let tools = quoted(&encode_tools(tools));
+    let server = quoted(name);
     Ok(vec![
         ("client.d.mts", client),
         (
             "index.mjs",
             format!(
-                "export const tools = JSON.parse({tools});\nconst noSuchTool = {no_such_tool};\n{CLIENT}"
+                "export const tools = JSON.parse({tools});\nconst noSuchTool = {no_such_tool};\nconst server = {server};\n{CLIENT}"
             ),
         ),
         ("index.d.mts", index),
