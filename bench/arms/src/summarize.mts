@@ -66,18 +66,17 @@ console.log("\npaired cost change (b vs a), 95% interval resampling tasks; tasks
 const pct = (x: number) => `${(100 * x).toFixed(1)}%`;
 for (const c of comparisons) console.log(`${c.key.padEnd(28)} ${c.b} vs ${c.a}`.padEnd(48) + ` per run ${pct(c.costChange)} [${pct(c.low)}, ${pct(c.high)}]  per success ${pct(c.perSuccessChange)} [${pct(c.perSuccessLow)}, ${pct(c.perSuccessHigh)}]  pairs ${c.pairs}  sd(log) ${c.logRatioSd.toFixed(2)}  tasks needed ${c.tasksFor10pct}  pass only ${c.a}: ${c.onlyA}, only ${c.b}: ${c.onlyB}`);
 
-// Order: mean log cost relative to the job's mean, by position within the job. Arms rotate through
-// all orders, so a position effect shows up here and cancels out of the arm comparisons.
-const withPos = usable.filter((r) => r.position != null);
-if (withPos.length) {
-  const jobs = groups(withPos, (r) => `${r.bench}|${r.model}|${r.task}|${r.rep}`);
-  const dev = new Map<number, number[]>();
-  for (const rs of jobs.values()) {
-    const m = mean(rs.map((r: any) => Math.log(r.costUsd)));
-    for (const r of rs) dev.set(r.position, [...(dev.get(r.position) ?? []), Math.log(r.costUsd) - m]);
-  }
-  console.log("\nposition in job: mean log-cost deviation " + [...dev].sort(([a], [b]) => a - b).map(([p, xs]) => `#${p} ${mean(xs).toFixed(3)} (n ${xs.length})`).join(", "));
+// Order: an episode's log cost against the mean of the same task and arm over its runs, by its
+// position within the job. Runs rotate each arm through every position within a task, so this
+// isolates position from task and arm; it needs at least two runs of a task in an arm.
+const cellsTA = groups(usable.filter((r) => r.position != null), (r) => `${r.bench}|${r.model}|${r.task}|${r.arm}`);
+const dev = new Map<number, number[]>();
+for (const rs of cellsTA.values()) {
+  if (rs.length < 2) continue;
+  const m = mean(rs.map((r: any) => Math.log(r.costUsd)));
+  for (const r of rs) dev.set(r.position, [...(dev.get(r.position) ?? []), Math.log(r.costUsd) - m]);
 }
+if (dev.size) console.log("\nposition in job, log cost against the same task and arm: " + [...dev].sort(([a], [b]) => a - b).map(([p, xs]) => `#${p} ${mean(xs).toFixed(3)} (n ${xs.length})`).join(", "));
 const spend = runs.reduce((n, r) => n + (r.costUsd ?? 0), 0);
 console.log(`\nspend in these files: $${spend.toFixed(2)}`);
 if (opt.json) fs.writeFileSync(opt.json, JSON.stringify({ cells, comparisons, spend }, null, 1) + "\n");

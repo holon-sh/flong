@@ -1,13 +1,25 @@
 // Runs one model-written TypeScript program in its own Node process. The harness starts it with
 // --permission (reads only of this package's node_modules and the workspace, no writes, no child
-// processes) and an environment holding no credentials. Every tool call leaves through the IPC
-// channel; the harness makes the MCP call and sends the result back.
+// processes) and an environment holding no credentials. Node 22's permission model has no network
+// switch, so this process removes the network itself: the fetch-style globals are deleted and the
+// network modules refuse to load. Every tool call leaves through the IPC channel; the harness makes
+// the MCP call and sends the result back.
 //
 // Message in:  {code, arm: "raw" | "flong", servers: [{name, client?}], timeoutMs}
 // Message out: {ok, output} | {ok: false, output, error}
 
+import module from "node:module";
 import ts from "typescript";
 import { inspect } from "node:util";
+
+const NETWORK = new Set(["net", "http", "https", "http2", "tls", "dgram", "dns", "undici", "inspector", "worker_threads", "cluster", "child_process"]);
+module.registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (NETWORK.has(specifier.replace(/^node:/, "").split("/")[0])) throw Object.assign(new Error(`${specifier} is not available to programs`), { code: "ERR_ACCESS_DENIED" });
+    return nextResolve(specifier, context);
+  },
+});
+for (const name of ["fetch", "WebSocket", "EventSource", "XMLHttpRequest", "Request", "Response", "Headers"]) delete globalThis[name];
 
 let next = 0;
 const pending = new Map();

@@ -1,7 +1,8 @@
 // Runs a benchmark's tasks in every arm. Each (model, task, run) is done in all arms back to back,
-// so the arms see the same servers, data and API conditions. The order of the arms within a job
-// cycles through all six orders across jobs, so no arm is always first (first to warm a server's
-// cache, first after a pause in API traffic); each record keeps its position. Records append to <out>/runs.jsonl
+// so the arms see the same servers, data and API conditions. The order of the arms within a job is
+// balanced: a task's runs take the cyclic rotations of the arm list (reversed for every other task),
+// so over three runs each arm holds each position once in every task, and position effects cancel
+// out of arm contrasts within the task. Each record keeps its position. Records append to <out>/runs.jsonl
 // (finished episodes are skipped, so an interrupted run resumes); transcripts go to <out>/transcripts/.
 //
 //   node src/run.mts --bench mcpmark --tasks <id,id,...> --models claude-haiku-5-5 --reps 1 --out results/pilot
@@ -41,16 +42,19 @@ const tasks = await adapter.tasks(opt.tasks ? opt.tasks.split(",") : []);
 const arms = opt.arms!.split(",") as Arm[];
 const client = new Anthropic({ maxRetries: 8, timeout: 600_000 });
 
-const jobs: { model: string; task: BenchTask; rep: number; index: number }[] = [];
-for (let rep = 0; rep < Number(opt.reps); rep++) for (const model of opt.models!.split(",")) for (const task of tasks) jobs.push({ model, task, rep, index: jobs.length });
+const jobs: { model: string; task: BenchTask; rep: number; taskIndex: number }[] = [];
+for (let rep = 0; rep < Number(opt.reps); rep++) for (const model of opt.models!.split(",")) for (const [taskIndex, task] of tasks.entries()) jobs.push({ model, task, rep, taskIndex });
 console.log(`${adapter.name}: ${jobs.length} (model, task, run) jobs × ${arms.length} arms; ${done.size} episodes already done`);
 
-const orders = (xs: Arm[]): Arm[][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => orders([...xs.slice(0, i), ...xs.slice(i + 1)]).map((rest) => [x, ...rest])));
-const armOrders = orders(arms);
+const armOrder = (taskIndex: number, rep: number): Arm[] => {
+  const base = taskIndex % 2 ? [...arms].reverse() : arms;
+  const k = rep % base.length;
+  return [...base.slice(k), ...base.slice(0, k)];
+};
 
 let finished = 0;
-async function job({ model, task, rep, index }: (typeof jobs)[number], slot: string) {
-  const order = armOrders[index % armOrders.length];
+async function job({ model, task, rep, taskIndex }: (typeof jobs)[number], slot: string) {
+  const order = armOrder(taskIndex, rep);
   for (const [position, arm] of order.entries()) {
     const key = `${model}|${task.id}|${rep}|${arm}`;
     if (done.has(key)) continue;
