@@ -111,9 +111,17 @@ pub fn doc(tool: &Tool) -> Doc {
     let description = tool.description.iter().flat_map(|text| text.trim().lines());
     Doc {
         description: description.map(plain).collect(),
-        arguments: notes(&tool.input),
-        returns: tool.output.as_ref().map(notes).unwrap_or_default(),
+        arguments: notes(&tool.input, note),
+        returns: tool
+            .output
+            .as_ref()
+            .map(|output| notes(output, note))
+            .unwrap_or_default(),
     }
+}
+
+pub fn argument_facts(tool: &Tool) -> Notes {
+    notes(&tool.input, facts)
 }
 
 pub fn section(lead: &[&str], notes: &Notes, item: impl Fn(&str, &str) -> String) -> Vec<String> {
@@ -141,9 +149,9 @@ pub fn plain(line: &str) -> String {
     line.replace(unsafe_in_source, " ").trim_end().into()
 }
 
-fn notes(schema: &Value) -> Notes {
+fn notes(schema: &Value, note: fn(&Object) -> String) -> Notes {
     let mut notes = Notes::new();
-    walk(schema, schema, "", 0, &mut Vec::new(), &mut notes);
+    walk(schema, schema, "", 0, &mut Vec::new(), note, &mut notes);
     notes
 }
 
@@ -153,6 +161,7 @@ fn walk<'v>(
     path: &str,
     depth: usize,
     followed: &mut Vec<&'v str>,
+    note: fn(&Object) -> String,
     notes: &mut Notes,
 ) {
     let Value::Object(schema) = schema else {
@@ -161,16 +170,16 @@ fn walk<'v>(
     if depth > DEPTH_LIMIT {
         return;
     }
-    let note = note(schema);
-    if !path.is_empty() && !note.is_empty() {
-        notes.push((plain(path), plain(&note)));
+    let text = note(schema);
+    if !path.is_empty() && !text.is_empty() {
+        notes.push((plain(path), plain(&text)));
     }
     if let Some(Value::String(pointer)) = schema.get("$ref")
         && !followed.contains(&pointer.as_str())
         && let Some((target, _)) = pointer.strip_prefix('#').and_then(|at| locate(root, at))
     {
         followed.push(pointer);
-        walk(root, target, path, depth + 1, followed, notes);
+        walk(root, target, path, depth + 1, followed, note, notes);
     }
     if let Some(Value::Object(properties)) = schema.get("properties") {
         for (name, value) in properties {
@@ -179,17 +188,17 @@ fn walk<'v>(
             } else {
                 format!("{path}.{name}")
             };
-            walk(root, value, &path, depth + 1, followed, notes);
+            walk(root, value, &path, depth + 1, followed, note, notes);
         }
     }
     if let Some(items) = schema.get("items") {
         let path = format!("{path}[]");
-        walk(root, items, &path, depth + 1, followed, notes);
+        walk(root, items, &path, depth + 1, followed, note, notes);
     }
     for key in ["allOf", "anyOf", "oneOf"] {
         if let Some(Value::Array(branches)) = schema.get(key) {
             for branch in branches {
-                walk(root, branch, path, depth + 1, followed, notes);
+                walk(root, branch, path, depth + 1, followed, note, notes);
             }
         }
     }
@@ -200,6 +209,15 @@ fn note(schema: &Object) -> String {
         Some(Value::String(text)) => text.split_whitespace().collect::<Vec<_>>().join(" "),
         _ => String::new(),
     };
+    let facts = facts(schema);
+    if facts.is_empty() {
+        return description;
+    }
+    let note = format!("{description} ({facts})");
+    note.trim_start().into()
+}
+
+fn facts(schema: &Object) -> String {
     let scalar = |value: &Value| !matches!(value, Value::Array(_) | Value::Object(_));
     let facts: Vec<String> = schema
         .iter()
@@ -213,9 +231,5 @@ fn note(schema: &Object) -> String {
         })
         .map(|(key, value)| format!("{key} {}", encode(value)))
         .collect();
-    if facts.is_empty() {
-        return description;
-    }
-    let note = format!("{description} ({})", facts.join(", "));
-    note.trim_start().into()
+    facts.join(", ")
 }

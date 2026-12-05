@@ -571,7 +571,9 @@ fn min_items_counts_the_json_integer_however_it_is_written() {
     let types = |min_items: &str| {
         let tuple = r#""type": "array", "prefixItems": [{}, {}, {}]"#;
         let schema = format!(r#"{{{tuple}, "minItems": {min_items}}}"#);
-        types("typescript", &property(&schema))
+        let index = types("typescript", &property(&schema));
+        let code = index.lines().map(|line| line.split(" // ").next().unwrap());
+        code.collect::<Vec<_>>().join("\n")
     };
     let integers = ["0", "2", "3"].map(types);
     assert!(integers[0] != integers[1] && integers[1] != integers[2]);
@@ -590,7 +592,7 @@ fn min_items_counts_the_json_integer_however_it_is_written() {
 
 #[test]
 fn clients_document_descriptions_and_limits_their_types_cannot_show() {
-    let tools = r#"[{"name": "t", "description": "Lists orders.\nNewest first.", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "maximum": 50, "description": "Page size."}}}}]"#;
+    let tools = r#"[{"name": "t", "description": "Lists orders.\nNewest first.", "inputSchema": {"type": "object", "properties": {"after": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}], "default": null}, "limit": {"type": "integer", "maximum": 50, "description": "Page size."}}}}]"#;
     for (target, limit) in [
         (
             "typescript",
@@ -610,4 +612,6 @@ fn clients_document_descriptions_and_limits_their_types_cannot_show() {
         !index.contains("Newest") && !index.contains("Page size"),
         "{index}"
     );
+    let line = "  t: { after?: (number | null); limit?: number; }; // after: default null, minimum 0; limit: maximum 50";
+    assert!(index.lines().any(|found| found == line), "{index}");
 }
