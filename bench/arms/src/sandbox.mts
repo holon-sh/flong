@@ -37,15 +37,19 @@ export function runProgram(opts: {
       resolve({ ...r, calls });
     };
     const timer = setTimeout(() => done({ ok: false, output: `TimeoutError: the program ran longer than ${timeoutMs / 1000} seconds and was stopped`, timedOut: true }), timeoutMs);
+    // A tool call can answer after its program has ended (the tool timeout does not cancel the
+    // request); its result then has nowhere to go and is dropped.
+    const send = (message: object) => { if (!settled && child.connected) child.send(message); };
+    child.on("error", () => {});
     child.on("message", async (m: any) => {
-      if (m.type === "ready") child.send({ type: "run", code: opts.code, arm: opts.arm, servers: opts.servers, maxOutput: opts.maxOutput ?? 50_000 });
+      if (m.type === "ready") send({ type: "run", code: opts.code, arm: opts.arm, servers: opts.servers, maxOutput: opts.maxOutput ?? 50_000 });
       if (m.type === "call") {
         calls++;
         try {
           const result = await opts.relay(m.server, m.name, m.arguments);
-          child.send({ type: "result", id: m.id, result });
+          send({ type: "result", id: m.id, result });
         } catch (e) {
-          child.send({ type: "result", id: m.id, error: (e as Error).message, errorName: (e as Error).name });
+          send({ type: "result", id: m.id, error: (e as Error).message, errorName: (e as Error).name });
         }
       }
       if (m.type === "done") done({ ok: m.ok, output: m.output, timedOut: false });
