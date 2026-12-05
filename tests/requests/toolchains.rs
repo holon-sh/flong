@@ -461,6 +461,12 @@ async def main():
         else:
             raise AssertionError(order)
     assert await orders.then() is results["missing"]
+    try:
+        orders.get_paper
+    except AttributeError as error:
+        assert str(error) == "get_paper: no such tool; the tools are get_order(**{count?, orderId}), then(**{})"
+    else:
+        raise AssertionError
     assert [(tool["name"], sorted(tool)) for tool in TOOLS] == [("get_order", ["inputSchema", "name", "outputSchema"]), ("then", ["inputSchema", "name"])]
 
 asyncio.run(main())

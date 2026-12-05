@@ -92,6 +92,13 @@ impl Index<DeclarationId> for Declarations {
 }
 
 impl Declarations {
+    fn expanded<'t>(&'t self, value: &'t Type) -> &'t Type {
+        match value.unwrapped() {
+            Type::Declared(id) => self[*id].value.unwrapped(),
+            value => value,
+        }
+    }
+
     pub fn merged<'t>(
         &'t self,
         items: &'t [Type],
@@ -152,6 +159,37 @@ impl Catalog {
         let mut names = Allocator::reserving(&["Caller", "Outputs"]);
         let tools = self.tools.keys();
         tools.map(|tool| names.unique(&name(tool))).collect()
+    }
+
+    pub fn no_such_tool<'n>(
+        &self,
+        names: impl IntoIterator<Item = &'n str>,
+        unpack: &str,
+    ) -> String {
+        let declarations = &self.declarations;
+        let signatures = self.tools.values().zip(names).map(|(tool, name)| {
+            let alternatives = match declarations.expanded(&tool.input.value) {
+                Type::Union(items) => items.as_slice(),
+                value => std::slice::from_ref(value),
+            };
+            let alternatives = alternatives.iter().map(|alternative| {
+                let items = match declarations.expanded(alternative) {
+                    Type::Intersection(items) => items.as_slice(),
+                    value => std::slice::from_ref(value),
+                };
+                let Some(merged) = declarations.merged(items, |_| true) else {
+                    return "...".to_string();
+                };
+                let fields = merged.fields.iter().map(|field| {
+                    let optional = if field.required { "" } else { "?" };
+                    format!("{}{optional}", field.name)
+                });
+                format!("{unpack}{{{}}}", fields.collect::<Vec<_>>().join(", "))
+            });
+            format!("{name}({})", alternatives.collect::<Vec<_>>().join(" | "))
+        });
+        let signatures = signatures.collect::<Vec<_>>().join(", ");
+        format!("no such tool; the tools are {signatures}")
     }
 }
 
