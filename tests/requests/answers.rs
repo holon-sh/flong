@@ -140,6 +140,7 @@ fn a_tool_is_read_as_tools_list_returns_it() {
 fn check_answers_each_quality_rule_a_tool_breaks_without_refusing() {
     let answered = r#""outputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}"#;
     let spec = "https://modelcontextprotocol.io/specification/2025-11-25/schema";
+    let hints = "declares no readOnlyHint, destructiveHint, idempotentHint or openWorldHint";
     for (rule, tools, anchor, findings) in [
         (
             "none",
@@ -153,30 +154,33 @@ fn check_answers_each_quality_rule_a_tool_breaks_without_refusing() {
         (
             "parameter-description",
             format!(
-                r#"[{{"name": "get_order", "inputSchema": {{"properties": {{"orderId": {{"type": "string"}}, "status": {{"description": " "}}, "note": {{"description": "A note"}}, "any": true}}}}, {answered}}}]"#
+                r#"[{{"name": "get_order", "inputSchema": {{"properties": {{"orderId": {{"type": "string"}}, "status": {{"description": " "}}, "note": {{"description": "A note"}}, "any": true, "x\ny": {{}}}}}}, {answered}}}]"#
             ),
             "tool-inputschema",
             vec![
-                r#""tool":"get_order","parameter":"any""#,
-                r#""tool":"get_order","parameter":"orderId""#,
-                r#""tool":"get_order","parameter":"status""#,
+                ("get_order", "parameter any has no description"),
+                ("get_order", "parameter orderId has no description"),
+                ("get_order", "parameter status has no description"),
+                ("get_order", "parameter x y has no description"),
             ],
-        ),
-        (
-            "behavior-hints",
-            r#"[{"name": "a", "inputSchema": {}, "outputSchema": {}},
-                {"name": "b", "inputSchema": {}, "outputSchema": {}, "annotations": {"title": "B"}},
-                {"name": "c", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": "yes"}},
-                {"name": "d", "inputSchema": {}, "outputSchema": {}, "annotations": {"openWorldHint": false}}]"#.into(),
-            "toolannotations",
-            vec![r#""tool":"a""#, r#""tool":"b""#, r#""tool":"c""#],
         ),
         (
             "output-schema",
             r#"[{"name": "a", "inputSchema": {}, "annotations": {"readOnlyHint": false}},
                 {"name": "b", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": false}}]"#.into(),
             "tool-outputschema",
-            vec![r#""tool":"a""#],
+            vec![("a", "has no outputSchema")],
+        ),
+        (
+            "behavior-hints",
+            r#"[{"name": "a", "inputSchema": {}, "outputSchema": {}},
+                {"name": "b", "inputSchema": {}, "outputSchema": {}, "annotations": {"title": "B"}},
+                {"name": "c", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": "yes"}},
+                {"name": "d", "inputSchema": {}, "outputSchema": {}, "annotations": {"openWorldHint": false}},
+                {"name": "e", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": true, "readOnlyHint": "yes"}},
+                {"name": "f", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": "yes", "readOnlyHint": true}}]"#.into(),
+            "toolannotations",
+            vec![("a", hints), ("b", hints), ("c", hints), ("e", hints)],
         ),
         (
             "distinct-description",
@@ -189,12 +193,15 @@ fn check_answers_each_quality_rule_a_tool_breaks_without_refusing() {
                 {{"name": "f", "inputSchema": {{}}, {answered}}}]"#
             ),
             "tool-description",
-            vec![r#""tool":"b","earlier":"a""#],
+            vec![("b", "has the same description as a")],
         ),
     ] {
         let findings: Vec<String> = findings
             .iter()
-            .map(|members| format!(r#"{{"rule":"{rule}",{members},"spec":"{spec}#{anchor}"}}"#))
+            .map(|(tool, missing)| {
+                let message = format!("{tool}: {missing}");
+                format!(r#"{{"message":"{message}","rule":"{rule}","spec":"{spec}#{anchor}","tool":"{tool}"}}"#)
+            })
             .collect();
         let findings = format!("[{}]", findings.join(","));
         assert_eq!(run(&check(&tools)), Ok(findings), "{rule}");

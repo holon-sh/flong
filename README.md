@@ -119,7 +119,7 @@ flong check -s bar="python bar/server.py"
 from flong import check, generate
 
 files = generate("go", "orders", tools)  # {"client.go": ..., "types.go": ...}
-findings = check(tools)  # [OutputSchema(tool="get_order", spec="https://modelcontextprotocol.io/..."), ...]
+findings = check(tools)  # [Finding(rule="output-schema", tool="get_order", message="get_order: has no outputSchema", spec="https://modelcontextprotocol.io/..."), ...]
 ```
 
 TypeScript imports the same `check` and `generate` from `@holon-sh/flong`. Go and C link `libflong` from each [release](https://github.com/holon-sh/flong/releases), and Rust calls `flong::run`.

@@ -9,7 +9,7 @@ pub struct Tool {
     pub description: Option<String>,
     pub input: Option<Value>,
     pub output: Option<Value>,
-    pub hinted: bool,
+    pub annotations: Option<Value>,
 }
 
 pub struct Generate {
@@ -65,7 +65,7 @@ fn tool(reader: &mut Reader, schema: fn(&mut Reader) -> Read<Value>) -> Read<Too
             "description" if reader.at(b'"') => tool.description = Some(reader.string()?),
             "inputSchema" => tool.input = Some(schema(reader)?),
             "outputSchema" => tool.output = Some(schema(reader)?),
-            "annotations" => tool.hinted = hinted(reader)?,
+            "annotations" => tool.annotations = Some(annotations(reader)?),
             _ => reader.skip()?,
         }
         Ok(())
@@ -73,28 +73,15 @@ fn tool(reader: &mut Reader, schema: fn(&mut Reader) -> Read<Value>) -> Read<Too
     Ok(tool)
 }
 
-/// The hints of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations).
-const HINTS: [&str; 4] = [
-    "readOnlyHint",
-    "destructiveHint",
-    "idempotentHint",
-    "openWorldHint",
-];
-
-fn hinted(reader: &mut Reader) -> Read<bool> {
-    if !reader.at(b'{') {
-        reader.skip()?;
-        return Ok(false);
-    }
-    let mut hinted = false;
-    reader.object(|reader, key| {
-        if !HINTS.contains(&key.as_str()) {
-            return reader.skip();
+/// Keeps the boolean members of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations), where its hints are.
+fn annotations(reader: &mut Reader) -> Read<Value> {
+    members(reader, |reader, _| {
+        if reader.at(b't') || reader.at(b'f') {
+            return Ok(Some(reader.value()?));
         }
-        hinted |= matches!(reader.value()?, Value::Bool(_));
-        Ok(())
-    })?;
-    Ok(hinted)
+        reader.skip()?;
+        Ok(Some(Value::Null))
+    })
 }
 
 /// Keeps a schema's [type](https://json-schema.org/draft/2020-12/json-schema-validation#section-6.1.1), and the [description](https://json-schema.org/draft/2020-12/json-schema-validation#section-9.1) of each of its [properties](https://json-schema.org/draft/2020-12/json-schema-core#section-10.3.2.1).

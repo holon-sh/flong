@@ -22,7 +22,7 @@ pub fn run(request: Vec<u8>) -> Result<String, String> {
     let read = wire::request(&request);
     drop(request);
     let answered = read.and_then(|request| match request {
-        Request::Check(listed) => findings::check(listed).map(|found| findings::encode(&found)),
+        Request::Check(listed) => findings::check(listed),
         Request::Generate(request) => generate::generate(request),
     });
     answered.map_err(|Refusal(message)| message)

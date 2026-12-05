@@ -214,9 +214,9 @@ fn check_prints_what_each_servers_tools_leave_out_and_generate_does_not() {
         ("orders", "list_orders"),
         ("users", "get_user"),
     ] {
-        expected += &format!("{server}: {tool}: declares no {hints}; see {spec}#toolannotations\n");
         expected +=
             &format!("{server}: {tool}: has no outputSchema; see {spec}#tool-outputschema\n");
+        expected += &format!("{server}: {tool}: declares no {hints}; see {spec}#toolannotations\n");
     }
     let checked = flong(&["check", "-s", &servers[0], "-s", &servers[1]], &[]);
     checked.exits(0);

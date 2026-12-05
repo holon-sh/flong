@@ -10,14 +10,14 @@ const refused = (call: () => void) => {
 };
 
 const spec = "https://modelcontextprotocol.io/specification/2025-11-25/schema";
-const expected: Finding[] = [
-  { rule: "parameter-description", tool: "read", parameter: "size", spec: `${spec}#tool-inputschema` },
-  { rule: "behavior-hints", tool: "read", spec: `${spec}#toolannotations` },
-  { rule: "output-schema", tool: "read", spec: `${spec}#tool-outputschema` },
+const hints = "readOnlyHint, destructiveHint, idempotentHint or openWorldHint";
+const found = check(tools).map((finding: Finding) => [finding.rule, finding.tool, finding.message, finding.spec]);
+const expected = [
+  ["parameter-description", "read", "read: parameter size has no description", `${spec}#tool-inputschema`],
+  ["output-schema", "read", "read: has no outputSchema", `${spec}#tool-outputschema`],
+  ["behavior-hints", "read", `read: declares no ${hints}`, `${spec}#toolannotations`],
 ];
-if (JSON.stringify(check(tools)) !== JSON.stringify(expected)) throw check(tools);
-// @ts-expect-error
-const invalid: Finding = { rule: "parameter-description", tool: "read", spec: `${spec}#tool-inputschema` };
+if (JSON.stringify(found) !== JSON.stringify(expected)) throw found;
 
 const files = generate("go", "orders", tools);
 if (!files["client.go"].includes("package orders")) throw files;
