@@ -77,13 +77,12 @@ def _folded(name: _builtins.str) -> _builtins.str:
 
 _SHAPES = {tool["name"]: {key: value for key, value in tool.items() if key != "name"} for tool in TOOLS}
 
-def _named(key: _builtins.str) -> _builtins.str | None:
-    if key in _METHODS:
-        return key
-    if not _re.match("[A-Za-z\u0080-\U0010ffff]", key):
+def _named(key: _builtins.str, names: _typing.Collection[_builtins.str]) -> _builtins.str | None:
+    if not _re.match("[A-Za-z0-9\u0080-\U0010ffff]", key):
         return None
     for fold in (_spelled, _folded):
-        matches = [name for name in _METHODS if fold(name) == fold(key)]
+        target = fold(key)
+        matches = [name for name in names if fold(name) == target]
         distinct = [name for name in matches if not any(other != name and _SHAPES[name] == _SHAPES[other] and _spelled(name) == _spelled(_SERVER) + _spelled(other) for other in matches)]
         if matches:
             return distinct[0] if len(distinct) == 1 else None
@@ -546,7 +545,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         catalog.no_such_tool(methods.iter().map(String::as_str), "**")
     ));
     let mut body = vec![format!(
-        "class {class}:\n    def __init__(self, caller: Caller) -> None:\n        self._caller = caller\n\n    def __getattr__(self, name: _builtins.str) -> _typing.Any:\n        tool = _named(name)\n        if tool is None:\n            raise _builtins.AttributeError(name + {no_such_tool})\n        return _builtins.getattr(self, _METHODS[tool])"
+        "class {class}:\n    def __init__(self, caller: Caller) -> None:\n        self._caller = caller\n\n    def __getattr__(self, name: _builtins.str) -> _typing.Any:\n        tool = name if name in _METHODS else _named(name, _METHODS)\n        if tool is None:\n            raise _builtins.AttributeError(name + {no_such_tool})\n        return _builtins.getattr(self, _METHODS[tool])"
     )];
     let mut declared = vec![format!(
         "class {class}:\n    def __init__(self, caller: Caller) -> None: ..."
@@ -597,12 +596,16 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         quoted(&encode_tools(tools))
     ));
     module.push(CALLER.to_string());
-    let named = catalog.tools.keys().zip(&methods);
-    let named = named.map(|(tool, method)| format!("{}: {}", quoted(tool), quoted(method)));
+    let entries: Vec<String> = catalog
+        .tools
+        .keys()
+        .zip(&methods)
+        .map(|(tool, method)| format!("{}: {}", quoted(tool), quoted(method)))
+        .collect();
     module.push(format!(
         "_SERVER = {}\n_METHODS: _builtins.dict[_builtins.str, _builtins.str] = {{{}}}\n\n{NAMED}",
         quoted(name),
-        named.collect::<Vec<_>>().join(", ")
+        entries.join(", ")
     ));
     module.extend(body);
     let stub_imports = format!(

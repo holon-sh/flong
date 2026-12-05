@@ -406,14 +406,30 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
         "met_museum_get_department",
         "删除_department",
         "met-museum",
+        "2fa-verify",
         "Then",
     ]);
     let wikipedia = r#"[{"name": "search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "wikipedia_search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "get_article", "inputSchema": {"type": "object"}}, {"name": "wikipedia_get_article", "inputSchema": {"type": "object", "properties": {"lang": {"type": "string"}}}}]"#;
+    let names = r#"[
+  ["met_museum", "searchItems", "searchItems"],
+  ["met_museum", "search-items", "search-items"],
+  ["met_museum", "metMuseumGetDepartment", "met_museum_get_department"],
+  ["met_museum", "search_objects", "search-museum-objects"],
+  ["met_museum", "metMuseumSearchObjects", "search-museum-objects"],
+  ["met_museum", "2faVerify", "2fa-verify"],
+  ["wikipedia", "search", "search_wikipedia"],
+  ["met_museum", "SearchItems", null],
+  ["met_museum", "获取_department", null],
+  ["met_museum", "_metMuseum", null],
+  ["wikipedia", "getWikipediaArticle", null]
+]"#;
     app.write_client("typescript", "met_museum", &museum);
     app.write_client("typescript", "wikipedia", wikipedia);
+    app.write("names.json", names);
     app.write(
         "calls.mjs",
         r#"import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { client, tools, ToolError } from "./orders/index.mjs";
 import { client as search } from "./search/index.mjs";
 import { client as metMuseum } from "./met_museum/index.mjs";
@@ -440,18 +456,16 @@ assert.equal(await papers, papers);
 assert.throws(() => papers.get_paper(), { message: "get_paper: no such tool; the tools are search({query})" });
 const called = [];
 const record = { callTool: async ({ name }) => (called.push(name), {}) };
-const museum = metMuseum(record);
-const wiki = wikipedia(record);
-await museum.searchMuseumObjects();
-await museum.search_objects();
-await museum.searchItems();
-await museum.metMuseumGetDepartment();
-await museum.metMuseum();
-await wiki.search();
-assert.deepEqual(called, ["search-museum-objects", "search-museum-objects", "searchItems", "met_museum_get_department", "met-museum", "search_wikipedia"]);
-for (const [tools, key] of [[museum, "search_items"], [museum, "获取_department"], [museum, "_metMuseum"], [wiki, "getWikipediaArticle"]])
-  assert.throws(() => tools[key], { message: new RegExp(`^${key}: no such tool;`) });
-assert.equal(await museum, museum);
+const clients = { met_museum: metMuseum(record), wikipedia: wikipedia(record) };
+for (const [server, key, tool] of JSON.parse(readFileSync("names.json", "utf8"))) {
+  if (tool === null) assert.throws(() => clients[server][key], { message: new RegExp(`^${key}: no such tool;`) });
+  else {
+    await clients[server][key]();
+    assert.equal(called.at(-1), tool, key);
+  }
+}
+assert.throws(() => clients.met_museum.search_items, { message: /^search_items: no such tool;/ });
+assert.equal(await clients.met_museum, clients.met_museum);
 assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["get_order", ["inputSchema", "name", "outputSchema"]], ["then", ["inputSchema", "name"]]]);
 "#,
     );
@@ -461,9 +475,11 @@ assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["ge
     app.write_client("python", "orders", ORDERS);
     app.write_client("python", "met_museum", &museum);
     app.write_client("python", "wikipedia", wikipedia);
+    app.write("names.json", names);
     app.write(
         "calls.py",
         r#"import asyncio
+import json
 from mcp.types import CallToolResult, TextContent
 from met_museum import MetMuseum
 from orders import TOOLS, Orders, ToolError
@@ -508,17 +524,18 @@ async def main():
             called.append(name)
             return CallToolResult(content=[])
 
-    museum, wiki = MetMuseum(Recorder()), Wikipedia(Recorder())
-    for method in [museum.searchMuseumObjects, museum.search_objects, museum.metMuseumGetDepartment, museum.metMuseum, getattr(museum, "search-items"), wiki.search]:
-        await method()
-    assert called == ["search-museum-objects", "search-museum-objects", "met_museum_get_department", "met-museum", "search-items", "search_wikipedia"]
-    for client, key in [(museum, "SearchItems"), (museum, "获取_department"), (museum, "_metMuseum"), (wiki, "getWikipediaArticle")]:
-        try:
-            getattr(client, key)
-        except AttributeError as error:
-            assert str(error).startswith(key + ": no such tool;"), error
+    clients = {"met_museum": MetMuseum(Recorder()), "wikipedia": Wikipedia(Recorder())}
+    for server, key, tool in json.load(open("names.json")):
+        if tool is None:
+            try:
+                getattr(clients[server], key)
+            except AttributeError as error:
+                assert str(error).startswith(key + ": no such tool;"), error
+            else:
+                raise AssertionError(key)
         else:
-            raise AssertionError(key)
+            await getattr(clients[server], key)()
+            assert called[-1] == tool, key
 
 asyncio.run(main())
 "#,

@@ -20,15 +20,16 @@ const CLIENT: &str = r#"export class ToolError extends Error {
   }
 }
 const text = result => Array.isArray(result.content) ? result.content.filter(part => part.type === "text").map(part => part.text).join("\n") : "";
-const words = name => name.split(/[^A-Za-z0-9\u0080-￿]+|(?<=[a-z0-9])(?=[A-Z])/).map(word => word.toLowerCase());
+const words = name => name.split(/[^A-Za-z0-9\u0080-\uFFFF]+|(?<=[a-z0-9])(?=[A-Z])/).map(word => word.toLowerCase());
 const spelled = name => words(name).join("");
 const serverWords = words(server);
 const folded = name => words(name).filter(word => !serverWords.includes(word)).join("");
 const shapes = new Map(tools.map(({ name, ...shape }) => [name, JSON.stringify(shape)]));
 const named = (key, names) => {
-  if (!/^[A-Za-z\u0080-\uFFFF]/.test(key)) return undefined;
+  if (!/^[A-Za-z0-9\u0080-\uFFFF]/.test(key)) return undefined;
   for (const fold of [spelled, folded]) {
-    const matches = names.filter(name => fold(name) === fold(key));
+    const target = fold(key);
+    const matches = names.filter(name => fold(name) === target);
     const distinct = matches.filter(name => !matches.some(other => other !== name && shapes.get(name) === shapes.get(other) && spelled(name) === spelled(server) + spelled(other)));
     if (matches.length > 0) return distinct.length === 1 ? distinct[0] : undefined;
   }
