@@ -204,9 +204,16 @@ fn generate_writes_the_client_and_prints_what_each_tool_leaves_out() {
     let outcome = project.generate(&[&command("orders", "get_order list_orders")]);
     outcome.exits(0);
     assert!(project.read("clients/orders/client.go").is_some());
+    let spec = "https://modelcontextprotocol.io/specification/2025-11-25/schema";
+    let hints = "readOnlyHint, destructiveHint, idempotentHint or openWorldHint";
     for tool in ["get_order", "list_orders"] {
-        outcome.names(&format!("orders: {tool}: has no outputSchema\n"));
-        outcome.names(&format!("orders: {tool}: declares no readOnlyHint"));
+        let prefix = format!("flong: orders: {tool}:");
+        outcome.names(&format!(
+            "{prefix} declares no {hints}; see {spec}#toolannotations\n"
+        ));
+        outcome.names(&format!(
+            "{prefix} has no outputSchema; see {spec}#tool-outputschema\n"
+        ));
     }
 }
 

@@ -19,6 +19,7 @@ class ParameterDescription:
 
     tool: str
     parameter: str
+    spec: str
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,7 @@ class BehaviorHints:
     """The hints are those of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations)."""
 
     tool: str
+    spec: str
 
 
 @dataclass(frozen=True)
@@ -33,12 +35,14 @@ class OutputSchema:
     """See [outputSchema](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-outputschema)."""
 
     tool: str
+    spec: str
 
 
 @dataclass(frozen=True)
 class DistinctDescription:
     tool: str
     earlier: str
+    spec: str
 
 
 Finding = Union[ParameterDescription, BehaviorHints, OutputSchema, DistinctDescription]

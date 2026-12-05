@@ -94,7 +94,7 @@ flong check [DIR]
 flong run
 ```
 
-`generate` writes a client for each `SERVER` to `DIR/clients/NAME`, in each language whose manifest depends on the official MCP SDK, and prints each tool that has a parameter without a description, no behavior hints, no output schema, or another tool's description. `check` type-checks `DIR` with `tsc`, `mypy` and `go vet`. `run` answers one request from stdin, such as those in [examples/](examples). A server at a URL gets the token in `NAME_MCP_TOKEN`, if it's set.
+`generate` writes a client for each `SERVER` to `DIR/clients/NAME`, in each language whose manifest depends on the official MCP SDK, and prints each tool that has a parameter without a description, no behavior hints, no output schema, or another tool's description, with a link to the MCP specification's section on it. `check` type-checks `DIR` with `tsc`, `mypy` and `go vet`. `run` answers one request from stdin, such as those in [examples/](examples). A server at a URL gets the token in `NAME_MCP_TOKEN`, if it's set.
 
 ### A server you're writing
 
@@ -110,7 +110,7 @@ flong generate -s bar="python bar/server.py"
 from flong import check, generate
 
 files = generate("go", "orders", tools)  # {"client.go": ..., "types.go": ...}
-findings = check(tools)  # [OutputSchema(tool="get_order"), ...]
+findings = check(tools)  # [OutputSchema(tool="get_order", spec="https://modelcontextprotocol.io/..."), ...]
 ```
 
 TypeScript imports the same `check` and `generate` from `@holon-sh/flong`. Go and C link `libflong` from each [release](https://github.com/holon-sh/flong/releases), and Rust calls `flong::run`.

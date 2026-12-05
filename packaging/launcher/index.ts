@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 export type Target = "typescript" | "python" | "go";
 
 export type Finding =
-  | { rule: "parameter-description"; tool: string; parameter: string }
-  | { rule: "behavior-hints"; tool: string }
-  | { rule: "output-schema"; tool: string }
-  | { rule: "distinct-description"; tool: string; earlier: string };
+  | { rule: "parameter-description"; tool: string; parameter: string; spec: string }
+  | { rule: "behavior-hints"; tool: string; spec: string }
+  | { rule: "output-schema"; tool: string; spec: string }
+  | { rule: "distinct-description"; tool: string; earlier: string; spec: string };
 
 const musl = process.platform === "linux" && readFileSync("/proc/self/maps").includes("/ld-musl-");
 const run: (request: Buffer) => [number, string] = require(
