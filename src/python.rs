@@ -3,7 +3,9 @@ use std::{mem, ptr};
 
 use crate::generate::Files;
 use crate::json::quoted;
-use crate::names::{Allocator, Map, ascii_words, server_identifier, type_identifier, unusable};
+use crate::names::{
+    Allocator, Map, ascii_escaped, ascii_words, server_identifier, type_identifier, unusable,
+};
 use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
 use crate::share::{Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Scope, Type};
 use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, section};
@@ -125,7 +127,9 @@ fn method_name(tool: &str) -> String {
     if identifier(tool) {
         return tool.to_string();
     }
-    let mut method = ascii_words(tool).collect::<Vec<_>>().join("_");
+    let mut method = ascii_words(&ascii_escaped(tool))
+        .collect::<Vec<_>>()
+        .join("_");
     if method.is_empty() {
         method = "value".into();
     }

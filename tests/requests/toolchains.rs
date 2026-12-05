@@ -420,6 +420,7 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
   ["wikipedia", "search", "search_wikipedia"],
   ["met_museum", "SearchItems", null],
   ["met_museum", "获取_department", null],
+  ["met_museum", "department", null],
   ["met_museum", "_metMuseum", null],
   ["wikipedia", "getWikipediaArticle", null]
 ]"#;
@@ -789,7 +790,7 @@ fn each_tool_gets_one_method() {
                 "a_b2",
                 "class_",
                 "runtime_run",
-                "Input",
+                "u00c5Input",
             ],
         ),
         (
@@ -802,7 +803,7 @@ fn each_tool_gets_one_method() {
                 "AB2",
                 "Class",
                 "RuntimeRun",
-                "Input",
+                "U00c5Input",
             ],
         ),
     ] {

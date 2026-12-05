@@ -41,6 +41,15 @@ pub fn ascii_words(text: &str) -> impl Iterator<Item = &str> {
         .filter(|word| !word.is_empty())
 }
 
+pub fn ascii_escaped(text: &str) -> String {
+    let escape = |rune: char| match u32::from(rune) {
+        ..0x80 => rune.to_string(),
+        code @ ..0x10000 => format!("u{code:04x}"),
+        code => format!("U{code:08x}"),
+    };
+    text.chars().map(escape).collect()
+}
+
 const LONGEST_IDENTIFIER: usize = 128;
 
 fn capitalized(value: &str) -> String {
