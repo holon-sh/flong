@@ -20,6 +20,7 @@ const CLIENT: &str = r#"export class ToolError extends Error {
   }
 }
 const text = result => Array.isArray(result.content) ? result.content.filter(part => part.type === "text").map(part => part.text).join("\n") : "";
+const folded = name => name.replace(/[^A-Za-z0-9]/g, "").toLowerCase();
 export function client(caller) {
   const call = async (tool, structured, input) => {
     const result = await caller.callTool({ name: tool, arguments: input });
@@ -31,6 +32,8 @@ export function client(caller) {
   return new Proxy(Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, input)])), {
     get(methods, key) {
       if (typeof key === "symbol" || key in methods || key === "then" || key === "toJSON") return methods[key];
+      const matches = Object.keys(methods).filter(name => folded(name) === folded(key));
+      if (matches.length === 1) return methods[matches[0]];
       throw new ToolError(key, undefined, noSuchTool);
     },
   });

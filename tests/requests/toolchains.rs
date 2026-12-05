@@ -398,11 +398,17 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
         "search",
         r##"[{"name": "search", "inputSchema": {"type": "object", "$ref": "#/$defs/Query", "$defs": {"Query": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}}}]"##,
     );
+    app.write_client(
+        "typescript",
+        "museum",
+        &named(["search-museum-objects", "run-code", "a-b", "a_b", "Then"]),
+    );
     app.write(
         "calls.mjs",
         r#"import assert from "node:assert/strict";
 import { client, tools, ToolError } from "./orders/index.mjs";
 import { client as search } from "./search/index.mjs";
+import { client as museum } from "./museum/index.mjs";
 const sent = [];
 const results = {
   ok: { content: [], structuredContent: { total: 2 } },
@@ -423,6 +429,14 @@ assert.throws(() => orders.get_paper?.(), unknown);
 const papers = search({});
 assert.equal(await papers, papers);
 assert.throws(() => papers.get_paper(), { message: "get_paper: no such tool; the tools are search({query})" });
+const called = [];
+const objects = museum({ callTool: async ({ name }) => (called.push(name), {}) });
+await objects.searchMuseumObjects();
+await objects.run_code();
+await objects.a_b();
+assert.deepEqual(called, ["search-museum-objects", "run-code", "a_b"]);
+assert.throws(() => objects.aB(), { message: /^aB: no such tool;/ });
+assert.equal(await objects, objects);
 assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["get_order", ["inputSchema", "name", "outputSchema"]], ["then", ["inputSchema", "name"]]]);
 "#,
     );
