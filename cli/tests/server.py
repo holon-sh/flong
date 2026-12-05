@@ -2,36 +2,48 @@ import json
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-mode, *names = sys.argv[1:]
-names = names or ["get_order"]
+mode, *arguments = sys.argv[1:]
+if mode == "listed":
+    pages = [open(path).read() for path in arguments]
+else:
+    names = arguments or ["get_order"]
+    pages = ['[{"name":' + json.dumps(name) + ',"inputSchema":{"type":"object"}}]' for name in names]
+negotiated = "2025-06-18"
 
 
 def answer(request):
     if request["method"] == "initialize":
-        version = request["params"]["protocolVersion"]
-        result = {"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "orders", "version": "1"}}
+        version = negotiated if mode == "events" else request["params"]["protocolVersion"]
+        result = json.dumps({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "orders", "version": "1"}})
     else:
         page = int((request.get("params") or {}).get("cursor", 0))
-        result = {"tools": [{"name": names[page], "inputSchema": {"type": "object"}}]}
-        if page + 1 < len(names):
-            result["nextCursor"] = str(page + 1)
-    return json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result})
+        more = ',"nextCursor":"' + str(page + 1) + '"' if page + 1 < len(pages) else ""
+        result = '{"tools":' + pages[page] + more + "}"
+    return '{"jsonrpc":"2.0","id":' + json.dumps(request["id"]) + ',"result":' + result + "}"
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        initializing = request["method"] == "initialize"
+        in_session = self.headers["mcp-session-id"] == "session" and self.headers["mcp-protocol-version"] == negotiated
         if self.headers["authorization"] != "Bearer right":
-            self.reply(401 if mode == "unauthorized" else 403, "text/plain", "", 'Bearer scope="read", error="insufficient_scope"')
+            self.reply(401 if mode == "unauthorized" else 403, "text/plain", "", {"www-authenticate": 'Bearer scope="read", error="insufficient_scope"'})
+        elif mode == "events" and not initializing and not in_session:
+            self.reply(400, "text/plain", "")
         elif "id" not in request:
             self.reply(202, "text/plain", "")
+        elif mode == "events":
+            log = '{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"listing"}}'
+            events = ["id: 1\ndata:", "data: " + log, "event: message\ndata: " + answer(request).replace(",", ",\ndata: ", 1)]
+            self.reply(200, "text/event-stream", "".join(event + "\n\n" for event in events), {"mcp-session-id": "session"})
         else:
             self.reply(200, "application/json", answer(request))
 
-    def reply(self, status, kind, text, challenge=None):
+    def reply(self, status, kind, text, headers={}):
         self.send_response(status)
-        if challenge:
-            self.send_header("www-authenticate", challenge)
+        for name, value in headers.items():
+            self.send_header(name, value)
         self.send_header("content-type", kind)
         self.send_header("content-length", str(len(text)))
         self.end_headers()
@@ -41,7 +53,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-if mode == "stdio":
+if mode in ("stdio", "listed"):
     for line in sys.stdin:
         request = json.loads(line)
         if "id" in request:
