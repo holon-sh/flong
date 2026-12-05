@@ -10,9 +10,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout } from "node:timers/promises";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
-import { runProgram, type Relay } from "./sandbox.mts";
-import { writeWorkspace } from "./servers.mts";
+import { containerPrefix, runProgram, type Relay } from "./sandbox.mts";
+import { language, typed, writeWorkspace } from "./servers.mts";
 
 const fixtures = path.resolve(import.meta.dirname, "../fixtures");
 const servers = ["met_museum", "wikipedia"].map((name) => ({ name, tools: JSON.parse(fs.readFileSync(path.join(fixtures, name, "tools.json"), "utf8")) as Tool[] }));
@@ -75,19 +76,21 @@ for (const [arm, list] of Object.entries(cases) as [keyof typeof cases, Case[]][
   console.log(`${arm}: ${fs.readdirSync(path.join(workspace, "servers", "met_museum")).join(", ")}`);
   for (const c of list) {
     relayed = [];
-    const r = await runProgram({ code: c.code, arm: arm === "flong-py" ? "flong" : "raw", language: "Python", servers, workspace, relay, timeoutMs: c.timeoutMs });
+    const r = await runProgram({ code: c.code, arm: typed(arm) ? "flong" : "raw", language: language(arm), servers: servers.map((s) => s.name), workspace, relay, timeoutMs: c.timeoutMs });
     const printed = typeof c.output === "string" ? r.output === c.output : c.output.test(r.output);
     check(`${arm} ${c.name}`, r.ok === c.ok && printed && JSON.stringify(relayed) === JSON.stringify(c.relayed), r.output + (printed ? "" : ` (expected ${c.output})`) + ` relayed ${JSON.stringify(relayed)}`);
     if (c.ts) {
-      const t = await runProgram({ code: c.ts, arm: "raw", language: "TypeScript", servers, workspace, relay });
+      const t = await runProgram({ code: c.ts, arm: "raw", language: language("raw"), servers: servers.map((s) => s.name), workspace, relay });
       const same = t.ok === r.ok && t.output.replace(/^Error: /, "Exception: ") === r.output;
       check(`raw (TypeScript) ${c.name}`, same, t.output);
     }
   }
 }
-// Every program's container is gone once its result is in, including the one stopped at its limit.
-for (let i = 0; i < 20 && execFileSync("docker", ["ps", "-aq", "--filter", `name=arms-python-${process.pid}-`]).toString().trim(); i++) await new Promise((r) => setTimeout(r, 250));
-const left = execFileSync("docker", ["ps", "-aq", "--filter", `name=arms-python-${process.pid}-`]).toString().trim();
+// Every program's container is gone once its result is in, including the one stopped at its limit
+// (its removal runs in the background, so it gets a few seconds).
+const leftover = () => execFileSync("docker", ["ps", "-aq", "--filter", `name=${containerPrefix}`]).toString().trim();
+for (let i = 0; i < 20 && leftover(); i++) await setTimeout(250);
+const left = leftover();
 check("no program's container is left running", !left, left || "none left");
 fs.rmSync(root, { recursive: true, force: true });
 console.log(bad ? `${bad} check(s) failed` : "both Python arms behave as the TypeScript arms do");

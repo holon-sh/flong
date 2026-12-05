@@ -11,9 +11,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
-import { ARMS, language, runEpisode, type Arm, type Episode } from "./agent.mts";
+import { ARMS, runEpisode, type Arm, type Episode } from "./agent.mts";
 import { pythonRuntime } from "./sandbox.mts";
-import { connect, writeWorkspace, flongBinary, type ServerSpec, type Connected } from "./servers.mts";
+import { connect, writeWorkspace, flongBinary, language, type ServerSpec, type Connected } from "./servers.mts";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 

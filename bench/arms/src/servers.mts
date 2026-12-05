@@ -15,7 +15,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
-import { language, type Arm } from "./agent.mts";
+import type { Arm } from "./agent.mts";
 import type { Language } from "./sandbox.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -53,6 +53,10 @@ export async function connect(spec: ServerSpec): Promise<Connected> {
   return { name: spec.name, client, tools, close: () => client.close(), stderrTail: () => tail };
 }
 
+// What an arm's name says: whether its programs get flong's client, and their language.
+export const typed = (arm: Arm) => arm.startsWith("flong");
+export const language = (arm: Arm): Language => (arm.endsWith("-py") ? "Python" : "TypeScript");
+
 // The flong build each flong arm uses: FLONG_NEXT is the build flong-next compares, and FLONG_PY the
 // build the Python arm runs (main, whose Python client has the docstrings of PR #54).
 export const flongBinary = (arm: string) => {
@@ -75,7 +79,7 @@ export function writeWorkspace(dir: string, arm: Arm, servers: Pick<Connected, "
     const d = path.join(dir, "servers", s.name);
     fs.mkdirSync(d, { recursive: true });
     if (arm.startsWith("raw")) fs.writeFileSync(path.join(d, "tools.json"), JSON.stringify(s.tools));
-    if (arm.startsWith("flong")) for (const [file, text] of Object.entries(flongClient(s.name, s.tools, flongBinary(arm), language(arm)))) {
+    if (typed(arm)) for (const [file, text] of Object.entries(flongClient(s.name, s.tools, flongBinary(arm), language(arm)))) {
       fs.mkdirSync(path.dirname(path.join(d, file)), { recursive: true });
       fs.writeFileSync(path.join(d, file), text);
     }
