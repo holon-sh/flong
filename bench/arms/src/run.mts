@@ -25,6 +25,7 @@ export interface Adapter {
   maxTurns: number;   // the benchmark's own limit
   maxToolCalls?: number;  // the benchmark's own cap on tool calls, if it has one
   maxTokens: number;      // output tokens per model turn: the benchmark's own, or one that never binds
+  toolTimeoutMs?: number; // the benchmark's own limit on one tool call
   tasks(ids: string[]): Promise<BenchTask[]>;
   prepare(task: BenchTask, slot: string): Promise<Prepared>;
   grade(task: BenchTask, episode: Episode, prepared: Prepared): Promise<Grade>;
@@ -81,7 +82,7 @@ async function job({ model, task, rep, taskIndex }: (typeof jobs)[number], slot:
       for (const spec of prepared.servers) servers.push(await connect(spec));
       const workspace = path.join(out, "workspaces", slot);
       writeWorkspace(workspace, arm, servers);
-      ep = await runEpisode({ client, model, arm, system: adapter.system, prompt: task.prompt, servers, workspace, maxTurns: adapter.maxTurns, maxToolCalls: adapter.maxToolCalls, maxTokens: adapter.maxTokens, effort: opt.effort });
+      ep = await runEpisode({ client, model, arm, system: adapter.system, prompt: task.prompt, servers, workspace, maxTurns: adapter.maxTurns, maxToolCalls: adapter.maxToolCalls, maxTokens: adapter.maxTokens, toolTimeoutMs: adapter.toolTimeoutMs, effort: opt.effort });
       grade = await adapter.grade(task, ep, prepared);
     } catch (e) {
       error = (e as Error).stack?.slice(0, 1500) ?? String(e);

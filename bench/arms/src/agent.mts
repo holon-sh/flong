@@ -88,6 +88,7 @@ export async function runEpisode(opts: {
   // the model makes (in code mode: execute, read_workspace_file and list_workspace). The cap is checked before each
   // call; reaching it ends the episode without another model turn.
   maxToolCalls?: number;
+  toolTimeoutMs?: number;  // the benchmark's own limit on one tool call (default 60 s)
 }): Promise<Episode> {
   const started = Date.now();
   const ep: Episode = {
@@ -106,10 +107,17 @@ export async function runEpisode(opts: {
   const call = async (server: Connected, name: string, args: Record<string, unknown>) => {
     ep.toolCalls++;
     if (dropped) throw new Error(dropped);
-    const r = (await server.client.callTool({ name, arguments: args }).catch((e: Error) => {
+    // The benchmark's tool timeout, applied as its own runner applies it: the caller stops waiting,
+    // and the server is not told to cancel (postgres-mcp 0.3.0 crashes on a cancellation). The
+    // request itself runs on, and its late answer is dropped.
+    const pending = server.client.callTool({ name, arguments: args }, undefined, { timeout: 3_600_000 });
+    pending.catch(() => {});
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("MCP error -32001: Request timed out")), opts.toolTimeoutMs ?? 60_000); });
+    const r = (await Promise.race([pending, timeout]).catch((e: Error) => {
       if (/Connection closed|Not connected/.test(e.message)) dropped ??= `MCP server ${server.name} disconnected: ${e.message}; stderr: ${(server.stderrTail?.() ?? "").slice(-1500)}`;
       throw e;
-    })) as CallToolResult;
+    }).finally(() => clearTimeout(timer))) as CallToolResult;
     if (r.isError) ep.toolErrors++;
     return r;
   };

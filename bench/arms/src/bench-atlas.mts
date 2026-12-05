@@ -60,7 +60,8 @@ async function atlasServer(container: string, server: string, enabled: Set<strin
         if (!tools.some((t) => t.name === params.name)) throw new Error(`Tool ${server}_${params.name} is not enabled for this task`);
         const args = { ...(params.arguments ?? {}) };
         if (server === "met-museum" && params.name === "get-museum-object") args.returnImage = false;
-        const r = (await conn.client.callTool({ name: params.name, arguments: args }, undefined, { timeout: 60_000 })) as CallToolResult;
+        // MCP-Atlas's 60-second limit is applied by the harness (agent.mts), without cancelling.
+        const r = (await conn.client.callTool({ name: params.name, arguments: args }, undefined, { timeout: 3_600_000 })) as CallToolResult;
         const hasText = (r.content ?? []).some((p: any) => p.type === "text" && p.text.trim() !== "");
         return r.isError || hasText ? r : { ...r, content: [{ type: "text", text: "success" }] };
       }) as any,
@@ -137,6 +138,7 @@ const adapter: Adapter = {
   maxTurns: 256,
   maxToolCalls: 100,
   maxTokens: 32768,  // MCP-Atlas sets none; this never binds in the pilots
+  toolTimeoutMs: 60_000,  // MCP-Atlas's tool-call timeout
   async tasks(ids) {
     const all: AtlasTask[] = JSON.parse(fs.readFileSync(path.join(WORK, "tasks.json"), "utf8"));
     const byId = new Map(all.map((t) => [t.id, t]));

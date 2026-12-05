@@ -47,7 +47,7 @@ What is each benchmark's own and where the harness deviates is listed at the top
 
 - Claude Haiku 5.5 and Claude Sonnet 5.5.
 - Adaptive thinking, `effort: medium`, `max_tokens` 16,000, prompt caching on (identical for every arm).
-- The limits are the benchmark's own: MCPMark 100 turns; MCP-Atlas 256 turns and 100 tool calls, counted as the model's tool calls in every arm.
+- The limits are the benchmark's own: MCPMark 100 turns; MCP-Atlas 256 turns and 100 tool calls, counted as the model's tool calls in every arm. Output per turn: 32,768 tokens (MCPMark's own; MCP-Atlas sets none). Each tool call: 60 seconds, after which the caller stops waiting without cancelling the request, as both benchmarks' runners do.
 
 ## Measures
 
@@ -74,7 +74,15 @@ What is each benchmark's own and where the harness deviates is listed at the top
 
 ## Sample size
 
-Set from the pilot's variance, to detect a 10% difference in cost per successful task with 80% power. With fewer tasks than that needs, the report says the study can't rule out smaller effects.
+The pilots (below) put nearly all the variation in the flong-against-raw cost ratio between runs of the same task (MCP-Atlas, 10 tasks x 3 runs: within-task variance 0.173 of the per-run log ratio, between-task 0.016), so runs buy almost as much precision as tasks. Scaling the MCPMark pilot's intervals (51 tasks, 1 run) under that split, flong against raw JSON on Haiku:
+
+| Design | Smallest detectable change, cost per run | Cost per successful task |
+|---|---|---|
+| 86 keyless tasks, 3 runs | 9% | 14% |
+| 86 keyless tasks, 5 runs | 7% | 10% |
+| 113 tasks (MCP-Atlas with a GitHub key), 5 runs | 6% | 9% |
+
+The main study runs every task 5 times on Haiku and 3 times on Sonnet (whose run-to-run spread is about half Haiku's). Where the interval includes changes smaller than these, the report says the study cannot rule them out.
 
 ## Validity checks
 
@@ -87,4 +95,12 @@ Set from the pilot's variance, to detect a 10% difference in cost per successful
 
 ## Changes after the pilot
 
-(Filled in when the pilot is done.)
+Pilot data are never part of the confirmatory analysis. Pilots 1 to 3 ran flong at e15712a (before the review changes of PRs #41 and #42); pilot 4 and the main study run main at f72efb6, and every record carries the flong commit.
+
+| Pilot | What ran | What it changed |
+|---|---|---|
+| 1 | MCPMark, 10 tasks, Haiku | Programs may read the workspace (4 of 10 flong episodes lost a turn trying); the environment paragraph says the workspace is separate from the servers' data; postgres-mcp containers are named and removed (22 had leaked); arm order rotates |
+| — | MCP-Atlas set-up | Servers over MCP inside the sandbox image (its REST layer drops structured results); a fresh container per episode; judge at default temperature, controls built from claims |
+| 2 | MCPMark, all 51 tasks; MCP-Atlas, 10 tasks; Haiku | The pilot widened from 10 hand-picked tasks (29 of 30 passed) to all 51 (73 to 86% passed); arm order balanced within each task (the three costliest tools-arm episodes all ran last, by task, not position); network removed inside the program process; the harness's workspace tools renamed read_workspace_file and list_workspace (8 of 20 code-mode episodes aimed read_file at a server path); output limit per turn is the benchmark's own (3 tools-arm episodes stopped at 16,000); a dropped server connection is a harness error, rerun |
+| 3 | MCP-Atlas, 10 tasks x 3 runs, Haiku; Sonnet samples | Variance split above; position effect gone (mean log-cost deviation by position 0.043, -0.037, -0.007) |
+| 4 | Both benchmarks, 10 tasks each, Haiku and Sonnet, flong at main | The dropped-connection check caught a second postgres-mcp crash: the MCP client's 60-second timeout sent the server a cancellation, which postgres-mcp 0.3.0 does not survive. The benchmarks' runners stop waiting after 60 seconds without telling the server (the Python MCP client sends no cancellation), and the harness now does the same; the rerun timed out once and passed. No other harness faults in 120 episodes |
