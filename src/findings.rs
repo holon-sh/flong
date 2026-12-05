@@ -11,7 +11,6 @@ pub struct Finding {
 }
 
 enum Rule {
-    /// A parameter is a member of the [input schema](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema)'s `properties`, and its [description](https://json-schema.org/draft/2020-12/json-schema-validation#section-9.1) is the schema's own.
     ParameterDescription {
         parameter: String,
     },
@@ -66,6 +65,7 @@ fn findings(tools: &[(String, Tool)]) -> Vec<Finding> {
     found
 }
 
+/// A parameter is a member of the [input schema](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema)'s [properties](https://json-schema.org/draft/2020-12/json-schema-core#section-10.3.2.1), and its [description](https://json-schema.org/draft/2020-12/json-schema-validation#section-9.1) is the schema's own.
 fn undescribed(input: &Value) -> Vec<String> {
     let Value::Object(input) = input else {
         return Vec::new();
