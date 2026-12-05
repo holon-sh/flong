@@ -35,6 +35,7 @@ const { values: opt } = parseArgs({ options: {
   bench: { type: "string" }, tasks: { type: "string", default: "" }, models: { type: "string", default: "claude-haiku-5-5" },
   arms: { type: "string", default: ARMS.join(",") }, reps: { type: "string", default: "1" }, out: { type: "string", default: "results/pilot" },
   effort: { type: "string", default: "medium" }, concurrency: { type: "string", default: "1" },
+  "thinking-display": { type: "string", default: "" },
 } });
 
 const adapter: Adapter = (await import(`./bench-${opt.bench}.mts`)).default;
@@ -82,7 +83,7 @@ async function job({ model, task, rep, taskIndex }: (typeof jobs)[number], slot:
       for (const spec of prepared.servers) servers.push(await connect(spec));
       const workspace = path.join(out, "workspaces", slot);
       writeWorkspace(workspace, arm, servers);
-      ep = await runEpisode({ client, model, arm, system: adapter.system, prompt: task.prompt, servers, workspace, maxTurns: adapter.maxTurns, maxToolCalls: adapter.maxToolCalls, maxTokens: adapter.maxTokens, toolTimeoutMs: adapter.toolTimeoutMs, effort: opt.effort });
+      ep = await runEpisode({ client, model, arm, system: adapter.system, prompt: task.prompt, servers, workspace, maxTurns: adapter.maxTurns, maxToolCalls: adapter.maxToolCalls, maxTokens: adapter.maxTokens, toolTimeoutMs: adapter.toolTimeoutMs, effort: opt.effort, thinkingDisplay: (opt["thinking-display"] || undefined) as any });
       grade = await adapter.grade(task, ep, prepared);
     } catch (e) {
       error = (e as Error).stack?.slice(0, 1500) ?? String(e);

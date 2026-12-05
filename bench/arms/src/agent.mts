@@ -89,6 +89,9 @@ export async function runEpisode(opts: {
   // call; reaching it ends the episode without another model turn.
   maxToolCalls?: number;
   toolTimeoutMs?: number;  // the benchmark's own limit on one tool call (default 60 s)
+  // "summarized" asks the API to return a summary of the model's thinking with each turn (it is
+  // billed the same; by default these models return thinking blocks with the text omitted).
+  thinkingDisplay?: "summarized" | "omitted";
 }): Promise<Episode> {
   const started = Date.now();
   const ep: Episode = {
@@ -129,6 +132,7 @@ export async function runEpisode(opts: {
       const res = await opts.client.messages.create({
         model: opts.model, max_tokens: opts.maxTokens ?? 16000, ...(system ? { system } : {}), tools, messages,
         cache_control: { type: "ephemeral" }, ...(opts.effort ? { output_config: { effort: opts.effort } } : {}),
+        ...(opts.thinkingDisplay ? { thinking: { type: "adaptive", display: opts.thinkingDisplay } } : {}),
       } as Anthropic.MessageCreateParamsNonStreaming);
       const u = res.usage;
       ep.inputTokens += u.input_tokens; ep.outputTokens += u.output_tokens;

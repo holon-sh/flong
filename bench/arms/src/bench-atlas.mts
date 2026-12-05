@@ -48,11 +48,11 @@ const config = (): Record<string, { command: string; args: string[]; env?: Recor
 
 // One MCP-Atlas server, restricted to the task's enabled tools. Code mode names it with a valid
 // identifier (desktop-commander -> desktop_commander); the tools arm keeps MCP-Atlas's tool names.
-async function atlasServer(container: string, server: string, enabled: Set<string>): Promise<Connected> {
+async function atlasServer(container: string, server: string, enabled: Set<string> | "all"): Promise<Connected> {
   const c = config()[server];
   const env = Object.entries({ ...BASE_ENV, ...(c.env ?? {}) }).map(([k, v]) => `${k}=${v}`);
   const conn = await connect({ name: server, command: "docker", args: ["exec", "-i", "-w", "/agent-environment", container, "env", "-i", ...env, c.command, ...c.args] });
-  const tools: Tool[] = conn.tools.filter((t) => enabled.has(`${server}_${t.name}`));
+  const tools: Tool[] = conn.tools.filter((t) => enabled === "all" || enabled.has(`${server}_${t.name}`));
   return {
     name: server.replace(/[^A-Za-z0-9_$]/g, "_"), toolPrefix: server, tools, close: conn.close, stderrTail: conn.stderrTail,
     client: {
@@ -156,12 +156,7 @@ const adapter: Adapter = {
     // Servers in the order MCP-Atlas's sandbox lists them; tools of servers it does not run are dropped, as MCP-Atlas does.
     const servers = Object.keys(available).filter((s) => t.enabled.some((n) => n.startsWith(s + "_")));
     const enabled = new Set(t.enabled);
-    const container = `atlas-${slot}-${Date.now()}`;
-    await run("docker", ["run", "-d", "--name", container, "--network", "host", "-v", `${CA}:/ca.crt:ro`, "--entrypoint", "sleep", IMAGE, "infinity"]);
-    return {
-      servers: servers.map((s) => ({ name: s, open: () => atlasServer(container, s, enabled) })),
-      cleanup: async () => { await run("docker", ["rm", "-f", container]).catch(() => {}); },
-    };
+    return start(slot, servers, enabled);
   },
   async grade(task, episode) {
     const t = task as AtlasTask;
@@ -171,6 +166,34 @@ const adapter: Adapter = {
   },
 };
 export default adapter;
+
+// A fresh sandbox container with the given servers.
+async function start(slot: string, servers: string[], enabled: Set<string> | "all") {
+    const container = `atlas-${slot}-${Date.now()}`;
+    await run("docker", ["run", "-d", "--name", container, "--network", "host", "-v", `${CA}:/ca.crt:ro`, "--entrypoint", "sleep", IMAGE, "infinity"]);
+    return {
+      servers: servers.map((s) => ({ name: s, open: () => atlasServer(container, s, enabled) })),
+      cleanup: async () => { await run("docker", ["rm", "-f", container]).catch(() => {}); },
+    };
+}
+
+// The 19 keyless servers that start in this environment (weather does not; whois starts but its
+// calls fail here, as in the task-list condition).
+export const KEYLESS_SERVERS = ["arxiv", "calculator", "cli-mcp-server", "clinicaltrialsgov-mcp-server", "context7", "ddg-search", "desktop-commander", "fetch", "filesystem", "git",
+  "mcp-code-executor", "mcp-server-code-runner", "memory", "met-museum", "open-library", "osm-mcp-server", "pubmed", "whois", "wikipedia"];
+
+// A variant, not MCP-Atlas as published: every keyless server is connected with all its tools
+// (132), instead of each task's enabled list (median 15). Everything else is the benchmark's own.
+// It models an agent connected to many MCP servers, where finding the right tool means reading
+// more description, the cost a compact typed client could cut.
+export const allServers: Adapter = {
+  ...adapter,
+  name: "atlas-all",
+  async prepare(_task, slot) {
+    const available = config();
+    return start(slot, Object.keys(available).filter((s) => KEYLESS_SERVERS.includes(s)), "all");
+  },
+};
 
 // Ten runnable keyless tasks spanning 3 to 7 reference tool calls and nine servers.
 export const PILOT = [
