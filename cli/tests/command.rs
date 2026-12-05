@@ -465,7 +465,15 @@ fn a_server_that_cannot_be_listed_is_named_and_nothing_is_written() {
     let run = project.0.join("run");
     let url = format!("https://127.0.0.1:1/;touch '{}'", run.display());
     let host_port = format!("127.0.0.1:1/;touch '{}'", run.display());
-    for source in ["http://127.0.0.1:1/mcp", &url, &host_port, "exit 0"] {
+    let pages: Vec<String> = (0..65).map(|page| format!("page_{page}")).collect();
+    let endless = format!("python3 '{SERVER}' stdio {}", pages.join(" "));
+    for source in [
+        "http://127.0.0.1:1/mcp",
+        &url,
+        &host_port,
+        "exit 0",
+        &endless,
+    ] {
         let servers = [command("orders", ""), format!("down={source}")];
         let outcome = project.generate(&[&servers[0], &servers[1]]);
         outcome.exits(2).names(source);
@@ -476,6 +484,27 @@ fn a_server_that_cannot_be_listed_is_named_and_nothing_is_written() {
         assert!(!run.exists(), "a URL was run by the shell");
         assert!(!project.0.join("clients").exists(), "{source}");
     }
+}
+
+#[test]
+fn a_command_has_time_to_finish_once_its_tools_are_listed() {
+    let project = Project::new("finish", &[("go.mod", GO_MOD)]);
+    let finished = project.0.join("finished");
+    let cleanup = format!("; sleep 0.5; touch '{}'", finished.display());
+    project.generate(&[&command("orders", &cleanup)]).exits(0);
+    assert!(
+        finished.exists(),
+        "the command was stopped before it finished"
+    );
+}
+
+#[test]
+fn a_command_that_pings_while_its_tools_are_listed_is_answered() {
+    let project = Project::new("ping", &[("go.mod", GO_MOD)]);
+    let server = format!("orders=python3 '{SERVER}' pinging");
+    project.generate(&[&server]).exits(0);
+    let client = project.read("clients/orders/client.go").unwrap();
+    assert!(client.contains(") GetOrder("), "{client}");
 }
 
 #[test]

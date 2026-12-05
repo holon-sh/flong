@@ -3,6 +3,8 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{self, BufRead, BufReader, Write};
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use reqwest::Method;
 use reqwest::blocking::{Client, RequestBuilder, Response};
@@ -103,8 +105,14 @@ const PROTOCOL_VERSION: &str = "2025-11-25";
 
 const INITIALIZED: &str = "notifications/initialized";
 
+const PAGES: u64 = 64;
+
+/// See [shutdown](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#stdio).
+const GRACE: Duration = Duration::from_secs(3);
+
 #[derive(Deserialize)]
 struct Message {
+    method: Option<String>,
     id: Option<Value>,
     result: Option<Box<RawValue>>,
     error: Option<Box<RawValue>>,
@@ -141,16 +149,16 @@ fn list(peer: &mut impl Peer) -> Result<Tools, Box<dyn Error>> {
     let initialized: Initialized = parse("initialize", &peer.call(0, "initialize", initialize)?)?;
     peer.initialized(initialized.protocol_version)?;
     let (mut tools, mut params) = (Vec::new(), json!({}));
-    for id in 1.. {
+    for id in 1..=PAGES {
         let page: Page = parse("tools/list", &peer.call(id, "tools/list", params)?)?;
         tools.extend(page.tools);
-        match page.next_cursor {
-            Some(cursor) => params = json!({"cursor": cursor}),
-            None => break,
-        }
+        let Some(cursor) = page.next_cursor else {
+            let tools: Vec<&str> = tools.iter().map(|tool| tool.get()).collect();
+            return Ok(Tools(format!("[{}]", tools.join(","))));
+        };
+        params = json!({"cursor": cursor});
     }
-    let tools: Vec<&str> = tools.iter().map(|tool| tool.get()).collect();
-    Ok(Tools(format!("[{}]", tools.join(","))))
+    Err(format!("listed {PAGES} pages of tools without reaching the last").into())
 }
 
 fn parse<T: DeserializeOwned>(method: &str, result: &RawValue) -> Result<T, Box<dyn Error>> {
@@ -166,6 +174,11 @@ fn notification(method: &str) -> String {
     json!({"jsonrpc": "2.0", "method": method}).to_string()
 }
 
+/// See [ping](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/ping#behavior-requirements).
+fn pong(id: &Value) -> String {
+    json!({"jsonrpc": "2.0", "id": id, "result": {}}).to_string()
+}
+
 fn closed(method: &str) -> Box<dyn Error> {
     format!("closed the connection during {method}").into()
 }
@@ -174,11 +187,16 @@ fn answer(
     id: u64,
     method: &str,
     mut next: impl FnMut() -> io::Result<Option<Vec<u8>>>,
+    mut reply: impl FnMut(String) -> Result<(), Box<dyn Error>>,
 ) -> Result<Box<RawValue>, Box<dyn Error>> {
     while let Some(text) = next()? {
         let Ok(message) = serde_json::from_slice::<Message>(&text) else {
             continue;
         };
+        if let (Some("ping"), Some(ping)) = (message.method.as_deref(), &message.id) {
+            reply(pong(ping))?;
+            continue;
+        }
         match (message.id == Some(id.into()), message.result, message.error) {
             (true, _, Some(error)) => {
                 return Err(format!("answered {method} with error {error}").into());
@@ -218,12 +236,10 @@ struct Process {
     stdout: BufReader<ChildStdout>,
 }
 
-impl Process {
-    fn send(&mut self, method: &str, message: String) -> Result<(), Box<dyn Error>> {
-        self.stdin
-            .write_all(format!("{message}\n").as_bytes())
-            .map_err(|_| closed(method))
-    }
+fn send(stdin: &mut ChildStdin, method: &str, message: String) -> Result<(), Box<dyn Error>> {
+    stdin
+        .write_all(format!("{message}\n").as_bytes())
+        .map_err(|_| closed(method))
 }
 
 impl Peer for Process {
@@ -233,12 +249,17 @@ impl Peer for Process {
         method: &str,
         params: Value,
     ) -> Result<Box<RawValue>, Box<dyn Error>> {
-        self.send(method, request(id, method, params))?;
-        answer(id, method, || line(&mut self.stdout))
+        send(&mut self.stdin, method, request(id, method, params))?;
+        answer(
+            id,
+            method,
+            || line(&mut self.stdout),
+            |message| send(&mut self.stdin, method, message),
+        )
     }
 
     fn initialized(&mut self, _: String) -> Result<(), Box<dyn Error>> {
-        self.send(INITIALIZED, notification(INITIALIZED))
+        send(&mut self.stdin, INITIALIZED, notification(INITIALIZED))
     }
 }
 
@@ -254,6 +275,10 @@ fn list_command(command: &str) -> Result<Tools, Box<dyn Error>> {
     };
     let listed = list(&mut process);
     drop(process);
+    let stop = Instant::now() + GRACE;
+    while child.try_wait()?.is_none() && Instant::now() < stop {
+        thread::sleep(Duration::from_millis(10));
+    }
     child.kill()?;
     child.wait()?;
     listed
@@ -320,11 +345,11 @@ impl Peer for Http<'_> {
         match kind.split(';').next().map(str::trim) {
             Some("application/json") => {
                 let mut body = Some(response.bytes()?.to_vec());
-                answer(id, method, || Ok(body.take()))
+                answer(id, method, || Ok(body.take()), |_| Ok(()))
             }
             Some("text/event-stream") => {
                 let mut stream = BufReader::new(response);
-                answer(id, method, || event(&mut stream))
+                answer(id, method, || event(&mut stream), |_| Ok(()))
             }
             _ => Err(format!("answered with {kind}, not with an MCP response").into()),
         }

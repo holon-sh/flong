@@ -1,4 +1,5 @@
 import json
+import signal
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -16,6 +17,12 @@ def answer(request):
         version = negotiated if mode == "events" else request["params"]["protocolVersion"]
         result = json.dumps({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "orders", "version": "1"}})
     else:
+        if mode == "pinging":
+            print('{"jsonrpc":"2.0","id":"ping","method":"ping"}', flush=True)
+            signal.alarm(5)
+            if json.loads(sys.stdin.readline()) != {"jsonrpc": "2.0", "id": "ping", "result": {}}:
+                sys.exit("the ping was not answered")
+            signal.alarm(0)
         page = int((request.get("params") or {}).get("cursor", 0))
         more = ',"nextCursor":"' + str(page + 1) + '"' if page + 1 < len(pages) else ""
         result = '{"tools":' + pages[page] + more + "}"
@@ -53,7 +60,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-if mode in ("stdio", "listed"):
+if mode in ("stdio", "listed", "pinging"):
     for line in sys.stdin:
         request = json.loads(line)
         if "id" in request:
