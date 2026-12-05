@@ -515,8 +515,12 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     };
     let alias = format!("{}TypeAlias", spelling.typing);
     let mut exports: [Vec<String>; 4] = Default::default();
+    let no_such_tool = quoted(&format!(
+        ": {}",
+        catalog.no_such_tool(methods.iter().map(String::as_str), "**")
+    ));
     let mut body = vec![format!(
-        "class {class}:\n    def __init__(self, caller: Caller) -> None:\n        self._caller = caller"
+        "class {class}:\n    def __init__(self, caller: Caller) -> None:\n        self._caller = caller\n\n    def __getattr__(self, name: _builtins.str) -> _typing.NoReturn:\n        raise _builtins.AttributeError(name + {no_such_tool})"
     )];
     let mut declared = vec![format!(
         "class {class}:\n    def __init__(self, caller: Caller) -> None: ..."

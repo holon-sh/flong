@@ -235,7 +235,6 @@ async def use(client: Client, session: ClientSession) -> float:
     await Orders(client).get_order(orderId=1)  # type: ignore[arg-type]
     await Orders(client).get_order()  # type: ignore[call-arg]
     await Orders(client).missing()  # type: ignore[attr-defined]
-    unstructured["total"]  # type: ignore[index]
     try:
         await Orders(client).then()
     except ToolError as error:
@@ -394,10 +393,16 @@ func shareCycles(cycle CycleInput, fromC CycleFromCInput, dropped DroppedCycleIn
 fn each_client_returns_what_the_tool_answered_or_fails() {
     let app = Scratch::typescript("typescript-calls");
     app.write_client("typescript", "orders", ORDERS);
+    app.write_client(
+        "typescript",
+        "search",
+        r##"[{"name": "search", "inputSchema": {"type": "object", "$ref": "#/$defs/Query", "$defs": {"Query": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}}}]"##,
+    );
     app.write(
         "calls.mjs",
         r#"import assert from "node:assert/strict";
 import { client, tools, ToolError } from "./orders/index.mjs";
+import { client as search } from "./search/index.mjs";
 const sent = [];
 const results = {
   ok: { content: [], structuredContent: { total: 2 } },
@@ -412,6 +417,12 @@ for (const orderId of ["failed", "missing"])
 await assert.rejects(orders.get_order({ orderId: "failed" }), /no such order/);
 assert.equal(await orders.then(), results.missing);
 assert.deepEqual(sent.at(-1), { name: "then", arguments: {} });
+const unknown = error => error instanceof ToolError && error.message === "get_paper: no such tool; the tools are get_order({count?, orderId}), then({})";
+assert.throws(() => orders.get_paper(), unknown);
+assert.throws(() => orders.get_paper?.(), unknown);
+const papers = search({});
+assert.equal(await papers, papers);
+assert.throws(() => papers.get_paper(), { message: "get_paper: no such tool; the tools are search({query})" });
 assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["get_order", ["inputSchema", "name", "outputSchema"]], ["then", ["inputSchema", "name"]]]);
 "#,
     );
@@ -450,6 +461,12 @@ async def main():
         else:
             raise AssertionError(order)
     assert await orders.then() is results["missing"]
+    try:
+        orders.get_paper
+    except AttributeError as error:
+        assert str(error) == "get_paper: no such tool; the tools are get_order(**{count?, orderId}), then(**{})"
+    else:
+        raise AssertionError
     assert [(tool["name"], sorted(tool)) for tool in TOOLS] == [("get_order", ["inputSchema", "name", "outputSchema"]), ("then", ["inputSchema", "name"])]
 
 asyncio.run(main())

@@ -28,7 +28,12 @@ export function client(caller) {
     if (typeof result.structuredContent !== "object" || result.structuredContent === null) throw new ToolError(tool, result, "the tool declares an output schema and its result has no structured content");
     return result.structuredContent;
   };
-  return Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, input)]));
+  return new Proxy(Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, input)])), {
+    get(methods, key) {
+      if (typeof key === "symbol" || key in methods || key === "then" || key === "toJSON") return methods[key];
+      throw new ToolError(key, undefined, noSuchTool);
+    },
+  });
 }
 "#;
 
@@ -36,7 +41,7 @@ const CLIENT_TYPES: &str = "export interface Tool { readonly name: string; reado
 export declare const tools: readonly Tool[];
 export interface Result { readonly [key: string]: unknown }
 export interface Caller<R extends Result = Result> { callTool(params: { name: string; arguments?: Record<string, unknown> }): Promise<R> }
-export declare class ToolError extends Error { readonly tool: string; readonly result: Result }
+export declare class ToolError extends Error { readonly tool: string; readonly result: Result | undefined }
 export type Client<R extends Result = Result> = { readonly [T in keyof Inputs]: (...input: {} extends Inputs[T] ? [input?: Inputs[T]] : [input: Inputs[T]]) => Promise<T extends keyof Outputs ? Outputs[T] : R> };
 export declare function client<R extends Result>(caller: Caller<R>): Client<R>;
 ";
@@ -237,12 +242,15 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
 pub fn package(_: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
     let scope = Scope::new(catalog, Allocator::reserving(&EXPORT_NAMES));
     let [client, index] = write_types(catalog, tools, &scope);
+    let no_such_tool = quoted(&catalog.no_such_tool(catalog.tools.keys().map(String::as_str), ""));
     let tools = quoted(&encode_tools(tools));
     Ok(vec![
         ("client.d.mts", client),
         (
             "index.mjs",
-            format!("export const tools = JSON.parse({tools});\n{CLIENT}"),
+            format!(
+                "export const tools = JSON.parse({tools});\nconst noSuchTool = {no_such_tool};\n{CLIENT}"
+            ),
         ),
         ("index.d.mts", index),
     ])
