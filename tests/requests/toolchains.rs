@@ -16,7 +16,7 @@ const LISTS: [(&str, &str); 7] = [
     ("empty", "[]"),
     (
         "strings",
-        r#"[{"name": "t", "inputSchema": {"type": "object", "properties": {"a.json.b": {"type": "string"}}}}]"#,
+        r#"[{"name": "t", "description": "Ends */ or \"\"\" or \\ and \u0000 \ufeff \u2028.\n\nMore.", "inputSchema": {"type": "object", "properties": {"a.json.b": {"type": "string", "maxLength": 3, "description": "A */ \"\"\" \\ \u0007"}}}}]"#,
     ),
 ];
 
@@ -289,18 +289,20 @@ sink["files"] = [{"id": "1", "mimeType": "image/png", "size": 1}]
 sink["files"] = ["a.png"]  # type: ignore[list-item]
 "#,
     );
-    app.run(
-        installed(".venv/bin/python"),
-        &[
-            "-m",
-            "mypy",
-            "--strict",
-            "--no-incremental",
-            "--cache-dir",
-            "/dev/null",
-            ".",
-        ],
-    );
+    let mypy = [
+        "-m",
+        "mypy",
+        "--strict",
+        "--no-incremental",
+        "--cache-dir",
+        "/dev/null",
+    ];
+    let modules = LISTS.map(|(name, _)| format!("{name}/__init__.py"));
+    let modules = modules.each_ref().map(String::as_str);
+    for sources in [&["."][..], &modules] {
+        let args = [mypy.as_slice(), sources].concat();
+        app.run(installed(".venv/bin/python"), &args);
+    }
     for (name, _) in LISTS {
         app.run(
             installed(".venv/bin/python"),

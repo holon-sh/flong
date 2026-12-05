@@ -184,7 +184,7 @@ fn each_target_names_its_code_after_the_server_or_refuses_the_name() {
         ),
         (
             "python",
-            &["__init__.py"],
+            &["__init__.py", "__init__.pyi"],
             "#",
             Some("\nclass ExampleComOrdersV2:\n"),
         ),
@@ -571,7 +571,9 @@ fn min_items_counts_the_json_integer_however_it_is_written() {
     let types = |min_items: &str| {
         let tuple = r#""type": "array", "prefixItems": [{}, {}, {}]"#;
         let schema = format!(r#"{{{tuple}, "minItems": {min_items}}}"#);
-        types("typescript", &property(&schema))
+        let types = types("typescript", &property(&schema));
+        let input = types.lines().find(|line| line.starts_with("  \"t\":"));
+        input.unwrap().to_string()
     };
     let integers = ["0", "2", "3"].map(types);
     assert!(integers[0] != integers[1] && integers[1] != integers[2]);
@@ -585,5 +587,22 @@ fn min_items_counts_the_json_integer_however_it_is_written() {
         ("10000000000000000000", 2),
     ] {
         assert_eq!(types(written), integers[integer], "{written}");
+    }
+}
+
+#[test]
+fn clients_document_descriptions_and_limits_their_types_cannot_show() {
+    let tools = r#"[{"name": "t", "description": "Lists orders.", "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "maximum": 50, "description": "Page size."}}}}]"#;
+    for (target, limit) in [
+        (
+            "typescript",
+            "   * @param input.limit - Page size. (maximum 50)",
+        ),
+        ("python", "                limit: Page size. (maximum 50)"),
+        ("go", "//   - limit: Page size. (maximum 50)"),
+    ] {
+        let text: String = files(&generate(target, "x", tools)).into_values().collect();
+        assert!(text.contains("Lists orders."), "{target}");
+        assert!(text.lines().any(|line| line == limit), "{target}");
     }
 }

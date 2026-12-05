@@ -8,7 +8,7 @@ use crate::schema::{self, Kind as Schema, LiteralKind, Parsed};
 use crate::share::{
     Catalog, Declaration, DeclarationId, Declarations, Field, Merged, Rest, Scope, Type,
 };
-use crate::tools::{Refusal, Tools};
+use crate::tools::{Doc, Refusal, Tools, doc, paragraphs, plain, section};
 
 const RAW_MESSAGE: &str = "json.RawMessage";
 
@@ -392,10 +392,32 @@ fn write_client(tools: &Tools, symbols: &[[String; 3]]) -> String {
             Some(_) => (output.as_str(), format!("structured[{output}]")),
             None => ("*mcp.CallToolResult", "call".to_string()),
         };
+        let Doc {
+            description,
+            arguments,
+            returns,
+        } = doc(tool);
+        let item = |path: &str, note: &str| format!("  - {path}: {note}");
+        let lines = paragraphs([
+            description,
+            section(&["Arguments:"], &arguments, item),
+            section(&["Returns:"], &returns, item),
+        ]);
+        let lead = vec![format!("{method} calls the {} tool.", plain(name))];
+        let lines = if lines.is_empty() {
+            lines
+        } else {
+            paragraphs([lead, lines])
+        };
+        client.push('\n');
+        for line in lines {
+            let line = format!("// {line}");
+            let _ = writeln!(client, "{}", line.trim_end());
+        }
         let name = quoted(name);
         let _ = write!(
             client,
-            "\nfunc (c Client) {method}(ctx context.Context, input {input}) ({returned}, error) {{\n\treturn {call}(ctx, c.Caller, {name}, input)\n}}\n"
+            "func (c Client) {method}(ctx context.Context, input {input}) ({returned}, error) {{\n\treturn {call}(ctx, c.Caller, {name}, input)\n}}\n"
         );
         let schema = |schema: &Value| format!("json.RawMessage({})", quoted(&encode(schema)));
         let input = schema(&tool.input);
