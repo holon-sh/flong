@@ -142,7 +142,7 @@ fn write_object(out: &mut String, fields: &[Field], item: Option<&Type>, scope: 
     let mut entries = Vec::new();
     for field in fields {
         let mut entry = String::new();
-        write_tags(&mut entry, &field.tags);
+        write_tags(&mut entry, &field.doc.tags);
         entry.push_str(&key(&field.name));
         if !field.required {
             entry.push('?');

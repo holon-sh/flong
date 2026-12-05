@@ -673,7 +673,7 @@ fn min_items_counts_the_json_integer_however_it_is_written() {
 
 #[test]
 fn clients_document_descriptions_and_limits_their_types_cannot_show() {
-    let tools = r##"[{"name": "t", "description": "Lists orders.\nNewest first.", "inputSchema": {"type": "object", "properties": {"after": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}], "default": null, "description": "Cursor."}, "contact": {"anyOf": [{"type": "string", "minLength": 1}, {"type": "string", "minLength": 1, "format": "email"}]}, "limit": {"type": "integer", "maximum": 50, "description": "Page size."}, "page": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}}}}, {"name": "u", "inputSchema": {"type": "object", "properties": {"codes": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": 3}, "currency": {"type": "string", "default": "EUR"}, "first": {"$ref": "#/$defs/Count"}, "glob": {"type": "string", "pattern": "^a*/b$"}, "second": {"$ref": "#/$defs/Count"}, "size": {"type": "string", "default": "10"}}, "$defs": {"Count": {"type": "integer", "exclusiveMinimum": 0}}}}, {"name": "v", "inputSchema": {"type": "object", "properties": {"outer": {"type": "object", "properties": {"n": {"type": "integer", "minimum": 1}}}}}}]"##;
+    let tools = r##"[{"name": "t", "description": "Lists orders.\nNewest first.", "inputSchema": {"type": "object", "properties": {"after": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}], "default": null, "description": "Cursor."}, "contact": {"anyOf": [{"type": "string", "minLength": 1}, {"type": "string", "minLength": 1, "format": "email"}]}, "limit": {"type": "integer", "maximum": 50, "description": "Page size."}, "page": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}}}}, {"name": "u", "inputSchema": {"type": "object", "properties": {"codes": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": 3}, "currency": {"type": "string", "default": "EUR"}, "first": {"$ref": "#/$defs/Count"}, "glob": {"type": "string", "pattern": "^a*/b$"}, "second": {"$ref": "#/$defs/Count"}, "size": {"type": "string", "default": "10"}}, "$defs": {"Count": {"type": "integer", "exclusiveMinimum": 0}}}}, {"name": "v", "inputSchema": {"type": "object", "properties": {"outer": {"type": "object", "properties": {"n": {"type": "integer", "minimum": 1}}}}}}, {"name": "w", "inputSchema": {"type": "object", "properties": {"from": {"type": "string", "minLength": 3, "description": "Departure airport."}, "to": {"type": "string"}}}, "outputSchema": {"type": "object", "properties": {"total": {"type": "number", "minimum": 0, "description": "Sum."}}}}]"##;
     for (target, notes) in [
         (
             "typescript",
@@ -685,8 +685,8 @@ fn clients_document_descriptions_and_limits_their_types_cannot_show() {
         (
             "python",
             [
-                "                after: Cursor. (default null, minimum 0)",
-                "                limit: Page size. (maximum 50)",
+                "    \"\"\"Cursor. (minimum 0)\"\"\"",
+                "    \"\"\"Page size. (maximum 50)\"\"\"",
             ],
         ),
         (
@@ -753,5 +753,63 @@ fn clients_document_descriptions_and_limits_their_types_cannot_show() {
 ",
     ] {
         assert!(index.contains(entry), "{index}");
+    }
+    let stub = &files(&generate("python", "x", tools))["__init__.pyi"];
+    assert_eq!(stub.matches("Cursor.").count(), 1, "{stub}");
+    for entry in [
+        r#"class TInput(TypedDict):
+    after: NotRequired[Union[int, None]]
+    """Cursor. (minimum 0)"""
+
+    contact: NotRequired[Union[str, str]]
+    """(minLength 1, format email)"""
+
+    limit: NotRequired[int]
+    """Page size. (maximum 50)"""
+
+    page: NotRequired[int]
+    """(minimum 0)"""
+"#,
+        r#"class UInput(TypedDict):
+    codes: NotRequired[list[str]]
+    """(maxItems 3, items.minLength 1)"""
+
+    currency: NotRequired[str]
+    """(default EUR)"""
+
+    first: NotRequired[InputCount]
+    """(exclusiveMinimum 0)"""
+
+    glob: NotRequired[str]
+    """(pattern ^a*/b$)"""
+
+    second: NotRequired[InputCount]
+    """(exclusiveMinimum 0)"""
+
+    size: NotRequired[str]
+    """(default "10")"""
+"#,
+        r#"class VInputOuter(TypedDict):
+    n: NotRequired[int]
+    """(minimum 1)"""
+"#,
+        r#"WInput = TypedDict("WInput", {"from": NotRequired[str], "to": NotRequired[str]})
+"""
+Attributes:
+    from: Departure airport. (minLength 3)
+"""
+"#,
+        r#"class WOutput(TypedDict):
+    total: NotRequired[float]
+    """Sum. (minimum 0)"""
+"#,
+        r#"    async def t(self, /, **arguments: Unpack[TInput]) -> _CallToolResult:
+        """
+        Lists orders.
+        Newest first.
+        """
+"#,
+    ] {
+        assert!(stub.contains(entry), "{stub}");
     }
 }

@@ -8,7 +8,7 @@ use crate::names::{
 };
 use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
 use crate::share::{Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Scope, Type};
-use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, section};
+use crate::tools::{Refusal, Tool, Tools, description_lines, encode_tools, plain};
 
 pub const KEYWORDS: [&str; 35] = [
     "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
@@ -59,8 +59,6 @@ impl Spelling {
 }
 
 const IMPORTS: &str = "# mypy: disable-error-code=overload-cannot-match
-from __future__ import annotations
-
 import builtins as _builtins
 import json as _json
 import re as _re
@@ -227,30 +225,74 @@ impl Emitter<'_> {
         }
     }
 
-    fn members<'t>(&mut self, fields: impl IntoIterator<Item = &'t Field>, name: &str) -> String {
+    fn members<'t>(
+        &mut self,
+        fields: impl IntoIterator<Item = &'t Field>,
+        name: &str,
+    ) -> Vec<(&'t Field, String)> {
         let members = fields.into_iter().map(|field| {
             let written = ptr::from_ref(field);
             if let Some(member) = self.members.get(&written) {
-                return member.clone();
+                return (field, member.clone());
             }
             let name = format!("{name}{}", type_identifier(&field.name));
             let rendered = self.render(&field.value, &name);
-            let key = quoted(&field.name);
             let member = if field.required {
-                format!("{key}: {rendered}")
+                rendered
             } else {
-                format!("{key}: {}[{rendered}]", self.typing("NotRequired"))
+                format!("{}[{rendered}]", self.typing("NotRequired"))
             };
             self.members.insert(written, member.clone());
-            member
+            (field, member)
         });
-        members.collect::<Vec<_>>().join(", ")
+        members.collect()
     }
 
-    fn typed_dict(&mut self, name: &str, members: &str) {
-        let (quoted, typed_dict) = (quoted(name), self.typing("TypedDict"));
-        self.shapes
-            .push(format!("{name} = {typed_dict}({quoted}, {{{members}}})"));
+    // Each field's doc follows it, unless a key cannot be written as a class
+    // attribute. Then the docs follow the functional form, under Attributes.
+    // Fields with docs are set apart by blank lines.
+    fn typed_dict(&mut self, name: &str, members: &[(&Field, String)]) {
+        let typed_dict = self.typing("TypedDict");
+        if members.iter().all(|(field, _)| identifier(&field.name)) {
+            let notes: Vec<Option<String>> =
+                members.iter().map(|(field, _)| field.doc.note()).collect();
+            let separator = if notes.iter().any(Option::is_some) {
+                "\n\n"
+            } else {
+                "\n"
+            };
+            let lines = members.iter().zip(&notes).map(|((field, member), note)| {
+                let doc = docstring(note.as_slice(), 4, 0);
+                format!("    {}: {member}{doc}", field.name)
+            });
+            let body = lines.collect::<Vec<_>>().join(separator);
+            let body = if body.is_empty() {
+                "    pass".into()
+            } else {
+                body
+            };
+            self.shapes
+                .push(format!("class {name}({typed_dict}):\n{body}"));
+            return;
+        }
+        let entries = members
+            .iter()
+            .map(|(field, member)| format!("{}: {member}", quoted(&field.name)));
+        let entries = entries.collect::<Vec<_>>().join(", ");
+        let mut docs: Vec<String> = members
+            .iter()
+            .filter_map(|(field, _)| {
+                Some(format!("    {}: {}", plain(&field.name), field.doc.note()?))
+            })
+            .collect();
+        if !docs.is_empty() {
+            docs.insert(0, "Attributes:".into());
+        }
+        let doc = docstring(&docs, 0, 4);
+        self.shapes.push(format!(
+            "{name} = {typed_dict}({}, {{{entries}}}){doc}",
+            quoted(name)
+        ));
     }
 
     fn inline<'t>(&mut self, fields: impl IntoIterator<Item = &'t Field>, name: &str) -> String {
@@ -411,40 +453,44 @@ fn wrap(line: &str, hang: usize) -> Vec<String> {
     lines
 }
 
-fn docstring(tool: &Tool) -> String {
-    let Doc {
-        description,
-        arguments,
-        returns,
-    } = doc(tool);
-    let described = description.len();
-    let field = |path: &str, note: &str| format!("        {path}: {note}");
-    let lines = paragraphs([
-        description,
-        section(
-            &["Args:", "    **arguments: The tool's arguments."],
-            &arguments,
-            field,
-        ),
-        section(
-            &["Returns:", "    The tool's structured content."],
-            &returns,
-            field,
-        ),
-    ]);
-    let mut source = Vec::new();
-    for (i, line) in lines.iter().enumerate() {
-        let quotes = if i == 0 { "\"\"\"" } else { "" };
-        let line = line.replace('\\', "\\\\").replace('"', "\\\"");
-        let line = format!("        {quotes}{line}");
-        let hang = if i < described { 0 } else { 4 };
+// A quote can end the string only beside another quote or at a line's end.
+fn escaped(line: &str) -> String {
+    if !line.contains(['\\', '"']) {
+        return line.into();
+    }
+    let line = line.replace('\\', "\\\\");
+    let mut runes = line.chars().peekable();
+    let mut escaped = String::with_capacity(line.len());
+    while let Some(rune) = runes.next() {
+        if rune == '"' && runes.peek().is_none_or(|&next| next == '"') {
+            escaped.push('\\');
+        }
+        escaped.push(rune);
+    }
+    escaped
+}
+
+// The docstring of lines, written at a column. One that does not fit on one
+// line puts its quotes on lines of their own. A line that wraps continues
+// `hang` columns further in.
+fn docstring(lines: &[String], column: usize, hang: usize) -> String {
+    let pad = " ".repeat(column);
+    if let [line] = lines {
+        let line = format!("{pad}\"\"\"{}\"\"\"", escaped(line));
+        if line.chars().count() <= WIDTH {
+            return format!("\n{line}");
+        }
+    }
+    if lines.is_empty() {
+        return String::new();
+    }
+    let mut source = vec![format!("{pad}\"\"\"")];
+    for line in lines {
+        let line = format!("{pad}{}", escaped(line));
         source.extend(wrap(line.trim_end(), indent(&line) + hang));
     }
-    match source.as_slice() {
-        [] => String::new(),
-        [line] if line.chars().count() + 3 <= WIDTH => format!("\n{line}\"\"\""),
-        lines => format!("\n{}\n        \"\"\"", lines.join("\n")),
-    }
+    source.push(format!("{pad}\"\"\""));
+    format!("\n{}", source.join("\n"))
 }
 
 fn write_method(
@@ -454,7 +500,7 @@ fn write_method(
     method: &str,
     arguments: &[String],
 ) -> (String, String) {
-    let docstring = docstring(tool);
+    let docstring = docstring(&description_lines(tool), 8, 0);
     let name = quoted(name);
     let call = format!("await self._caller.call_tool({name}, {{**arguments}})");
     let output = format!("Outputs.{method}");

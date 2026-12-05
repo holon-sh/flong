@@ -5,7 +5,7 @@ use std::ops::Index;
 
 use crate::names::{Allocator, Map, type_identifier};
 use crate::schema::{self, Cyclic, Kind, Literal, Parsed, ParsedShape, parse_shape};
-use crate::tools::{Refusal, Tools};
+use crate::tools::{Described, Docs, Refusal, Tools};
 
 pub const EXPORT_NAMES: [&str; 4] = ["Inputs", "Outputs", "InputTypes", "OutputTypes"];
 
@@ -46,7 +46,7 @@ pub struct Field {
     pub name: String,
     pub value: Type,
     pub required: bool,
-    pub tags: Vec<String>,
+    pub doc: Described,
 }
 
 impl Type {
@@ -214,14 +214,14 @@ fn candidate(value: &Parsed) -> bool {
 pub fn parse_catalog(
     tools: &Tools,
     declares: Declares,
-    tagged_inputs: bool,
+    [input_docs, output_docs]: [Docs; 2],
 ) -> Result<Catalog, Refusal> {
     let mut cyclic = Vec::new();
     let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
     for tool in tools.values() {
-        inputs.push(parse_shape(&tool.input, &mut cyclic, tagged_inputs)?);
+        inputs.push(parse_shape(&tool.input, &mut cyclic, input_docs)?);
         if let Some(output) = &tool.output {
-            outputs.push(parse_shape(output, &mut cyclic, false)?);
+            outputs.push(parse_shape(output, &mut cyclic, output_docs)?);
         }
     }
     let mut declarations = Declarations::default();
@@ -307,7 +307,7 @@ fn share(
                 name: name.clone(),
                 value: sharing.rewrite(value),
                 required: true,
-                tags: Vec::new(),
+                doc: Described::default(),
             })
             .collect();
         sharing.build();
@@ -435,7 +435,7 @@ impl<'s> Sharing<'s> {
                         name: field.name.clone(),
                         value: self.rewrite(&field.value),
                         required: field.required,
-                        tags: field.tags.clone(),
+                        doc: field.doc.clone(),
                     })
                     .collect(),
                 rest: self.rewrite_rest(rest),
