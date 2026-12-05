@@ -308,6 +308,13 @@ sink["files"] = ["a.png"]  # type: ignore[list-item]
             &["-c", &format!("import {name}")],
         );
     }
+    app.run(
+        installed(".venv/bin/python"),
+        &[
+            "-c",
+            "import orders; assert orders.Inputs.get_order.__optional_keys__ == {'count'}",
+        ],
+    );
 }
 
 #[test]

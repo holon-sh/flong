@@ -4,8 +4,8 @@ use std::iter;
 use std::ops::Index;
 
 use crate::names::{Allocator, Map, type_identifier};
-use crate::schema::{self, Cyclic, Docs, Kind, Literal, Parsed, ParsedShape, parse_shape};
-use crate::tools::{Refusal, Tools};
+use crate::schema::{self, Cyclic, Kind, Literal, Parsed, ParsedShape, parse_shape};
+use crate::tools::{Described, Docs, Refusal, Tools};
 
 pub const EXPORT_NAMES: [&str; 4] = ["Inputs", "Outputs", "InputTypes", "OutputTypes"];
 
@@ -46,8 +46,7 @@ pub struct Field {
     pub name: String,
     pub value: Type,
     pub required: bool,
-    pub tags: Vec<String>,
-    pub description: String,
+    pub doc: Described,
 }
 
 impl Type {
@@ -301,8 +300,7 @@ fn share(
                 name: name.clone(),
                 value: sharing.rewrite(value),
                 required: true,
-                tags: Vec::new(),
-                description: String::new(),
+                doc: Described::default(),
             })
             .collect();
         sharing.build();
@@ -430,8 +428,7 @@ impl<'s> Sharing<'s> {
                         name: field.name.clone(),
                         value: self.rewrite(&field.value),
                         required: field.required,
-                        tags: field.tags.clone(),
-                        description: field.description.clone(),
+                        doc: field.doc.clone(),
                     })
                     .collect(),
                 rest: self.rewrite_rest(rest),

@@ -1,12 +1,12 @@
 use std::collections::BTreeSet;
-use std::{iter, mem, ptr};
+use std::{mem, ptr};
 
 use crate::generate::Files;
 use crate::json::quoted;
 use crate::names::{Allocator, Map, ascii_words, server_identifier, type_identifier, unusable};
 use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
 use crate::share::{Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Scope, Type};
-use crate::tools::{Refusal, Tool, Tools, encode_tools, note, plain};
+use crate::tools::{Refusal, Tool, Tools, description_lines, encode_tools, plain};
 
 pub const KEYWORDS: [&str; 35] = [
     "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
@@ -57,8 +57,6 @@ impl Spelling {
 }
 
 const IMPORTS: &str = "# mypy: disable-error-code=overload-cannot-match
-from __future__ import annotations
-
 import builtins as _builtins
 import json as _json
 import re as _re
@@ -178,8 +176,7 @@ pub fn declares(value: &Parsed) -> bool {
 
 struct Emitter<'d> {
     scope: Scope<'d>,
-    // Each declaration as the module and the stub write it.
-    shapes: Vec<(String, String)>,
+    shapes: Vec<String>,
     emitted: BTreeSet<DeclarationId>,
     defined: BTreeSet<DeclarationId>,
     members: Map<*const Field, String>,
@@ -215,8 +212,7 @@ impl Emitter<'_> {
         } else {
             let rendered = self.render(value, &name);
             let alias = self.typing("TypeAlias");
-            let line = format!("{name}: {alias} = {rendered}");
-            self.shapes.push((line.clone(), line));
+            self.shapes.push(format!("{name}: {alias} = {rendered}"));
         }
         self.merging = merging;
         self.defined.insert(id);
@@ -251,36 +247,38 @@ impl Emitter<'_> {
         members.collect()
     }
 
-    // The module keeps the functional form, whose values Python evaluates,
-    // so that NotRequired holds at run time. The stub puts each field's doc
-    // after it, unless a key cannot be written as a class attribute.
+    // Each field's doc follows it, unless a key cannot be written as a class
+    // attribute. Then the docs follow the functional form, under Attributes.
     fn typed_dict(&mut self, name: &str, members: &[(&Field, String)]) {
         let typed_dict = self.typing("TypedDict");
+        if members.iter().all(|(field, _)| identifier(&field.name)) {
+            let lines = members.iter().map(|(field, member)| {
+                let doc = docstring(field.doc.note().as_slice(), 4, 0);
+                format!("    {}: {member}{doc}", field.name)
+            });
+            let header = format!("class {name}({typed_dict}):");
+            self.shapes
+                .push(block(&header, &lines.collect::<Vec<_>>(), "    "));
+            return;
+        }
         let entries = members
             .iter()
             .map(|(field, member)| format!("{}: {member}", quoted(&field.name)));
         let entries = entries.collect::<Vec<_>>().join(", ");
-        let module = format!("{name} = {typed_dict}({}, {{{entries}}})", quoted(name));
-        let stub = if members.iter().all(|(field, _)| identifier(&field.name)) {
-            let lines = members.iter().map(|(field, member)| {
-                let doc = docstring(field_doc(field).as_slice(), 4, 0);
-                format!("    {}: {member}{doc}", field.name)
-            });
-            let header = format!("class {name}({typed_dict}):");
-            block(&header, &lines.collect::<Vec<_>>(), "    ")
-        } else {
-            let lines = members.iter().filter_map(|(field, _)| {
-                field_doc(field).map(|doc| format!("    {}: {doc}", plain(&field.name)))
-            });
-            let lines: Vec<String> = iter::once("Attributes:".into()).chain(lines).collect();
-            let doc = if lines.len() > 1 {
-                docstring(&lines, 0, 4)
-            } else {
-                String::new()
-            };
-            format!("{module}{doc}")
-        };
-        self.shapes.push((module, stub));
+        let mut docs: Vec<String> = members
+            .iter()
+            .filter_map(|(field, _)| {
+                Some(format!("    {}: {}", plain(&field.name), field.doc.note()?))
+            })
+            .collect();
+        if !docs.is_empty() {
+            docs.insert(0, "Attributes:".into());
+        }
+        let doc = docstring(&docs, 0, 4);
+        self.shapes.push(format!(
+            "{name} = {typed_dict}({}, {{{entries}}}){doc}",
+            quoted(name)
+        ));
     }
 
     fn inline<'t>(&mut self, fields: impl IntoIterator<Item = &'t Field>, name: &str) -> String {
@@ -441,13 +439,11 @@ fn wrap(line: &str, hang: usize) -> Vec<String> {
     lines
 }
 
-fn field_doc(field: &Field) -> Option<String> {
-    let doc = note(&field.description, &field.tags);
-    (!doc.is_empty()).then_some(doc)
-}
-
 // A quote can end the string only beside another quote or at a line's end.
 fn escaped(line: &str) -> String {
+    if !line.contains(['\\', '"']) {
+        return line.into();
+    }
     let line = line.replace('\\', "\\\\");
     let mut runes = line.chars().peekable();
     let mut escaped = String::with_capacity(line.len());
@@ -484,7 +480,7 @@ fn write_method(
     method: &str,
     arguments: &[String],
 ) -> (String, String) {
-    let docstring = docstring(&tool.description_lines(), 8, 0);
+    let docstring = docstring(&description_lines(tool), 8, 0);
     let name = quoted(name);
     let call = format!("await self._caller.call_tool({name}, {{**arguments}})");
     let output = format!("Outputs.{method}");
@@ -613,12 +609,9 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
             }
         }
     }
-    let (mut module_types, mut types): (Vec<String>, Vec<String>) =
-        emitter.shapes.into_iter().unzip();
+    let mut types = emitter.shapes;
     for (name, lines) in EXPORT_NAMES.iter().zip(&exports) {
-        let exported = block(&format!("class {name}:"), lines, "    ");
-        module_types.push(exported.clone());
-        types.push(exported);
+        types.push(block(&format!("class {name}:"), lines, "    "));
     }
     let (b, t) = (spelling.builtins, spelling.typing);
     let tools_type = format!("{b}list[{b}dict[{b}str, {t}Any]]");
@@ -627,7 +620,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         _ => format!("{IMPORTS}\n\n{SDK_IMPORTS}"),
     };
     let mut module = vec![imports];
-    module.extend(module_types);
+    module.extend(types.iter().cloned());
     module.push(format!(
         "TOOLS: {tools_type} = _json.loads({})",
         quoted(&encode_tools(tools))
