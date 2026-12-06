@@ -109,6 +109,53 @@ const SCORE: Record<string, number> = { fulfilled: 1, partially_fulfilled: 0.5, 
 
 let anthropic: Anthropic | undefined;
 export const judgeCost = { usd: 0 };
+// One claim's request, the same whether sent alone or in a batch.
+export const judgeParams = (claim: string, text: string, model: string) => ({
+  model, max_tokens: 2000, messages: [{ role: "user", content: judgePrompt(claim, text) }],
+  output_config: { format: { type: "json_schema", schema: SCHEMA } },
+}) as Anthropic.MessageCreateParamsNonStreaming;
+const judgePrice = (model: string) => model.includes("haiku") ? [0.1, 0.5] : model.includes("opus") ? [4, 20] : [2, 10];
+const coverageOf = (perClaim: { outcome: string }[]) => Math.round((perClaim.reduce((n, c) => n + (SCORE[c.outcome] ?? 0), 0) / perClaim.length) * 1000) / 1000;
+const emptyResponse = (response: string) => !response.trim() || response.startsWith("ERROR:");
+
+// The judge through the Message Batches API: the same requests at half the price. Each answer's claims go in one
+// batch; a claim whose request fails is sent again, up to three times in all. An answer with a claim still ungraded
+// comes back null, so its record stays ungraded rather than scored as not fulfilled.
+export async function batchJudge(items: { claims: string[]; response: string }[], model = JUDGE, log = console.log) {
+  anthropic ??= new Anthropic({ maxRetries: 8, timeout: 600_000 });
+  const price = judgePrice(model);
+  const res = items.map((it) => emptyResponse(it.response)
+    ? { coverage: 0, perClaim: it.claims.map((claim) => ({ claim, outcome: "not_fulfilled", reason: "empty response" })), usd: 0, done: true }
+    : { coverage: 0, perClaim: it.claims.map((claim) => ({ claim, outcome: "", reason: "" })), usd: 0, done: false });
+  let todo: [number, number][] = items.flatMap((it, i) => res[i].done ? [] : it.claims.map((_, j) => [i, j] as [number, number]));
+  for (let attempt = 0; attempt < 3 && todo.length; attempt++) {
+    const failed: [number, number][] = [];
+    for (let k = 0; k < todo.length; k += 5_000) {
+      const chunk = todo.slice(k, k + 5_000);
+      const batch = await anthropic.messages.batches.create({ requests: chunk.map(([i, j]) => ({ custom_id: `i${i}-c${j}`, params: judgeParams(items[i].claims[j], items[i].response.slice(0, 500_000), model) })) } as any);
+      log(`batch ${batch.id}: ${chunk.length} claims (attempt ${attempt + 1})`);
+      let b = batch;
+      while (b.processing_status !== "ended") { await new Promise((r) => setTimeout(r, 30_000)); b = await anthropic.messages.batches.retrieve(batch.id); }
+      const seen = new Set<string>();
+      for await (const r of await anthropic.messages.batches.results(batch.id)) {
+        const [i, j] = r.custom_id.slice(1).split("-c").map(Number);
+        seen.add(r.custom_id);
+        try {
+          if (r.result.type !== "succeeded") throw new Error(r.result.type);
+          const msg = r.result.message;
+          const o = JSON.parse(msg.content.filter((c): c is Anthropic.TextBlock => c.type === "text").map((c) => c.text).join(""));
+          res[i].perClaim[j] = { claim: items[i].claims[j], outcome: o.coverage_outcome, reason: String(o.justification).slice(0, 400) };
+          const cost = 0.5 * (msg.usage.input_tokens * price[0] + msg.usage.output_tokens * price[1]) / 1e6;
+          res[i].usd += cost; judgeCost.usd += cost;
+        } catch { failed.push([i, j]); }
+      }
+      for (const [i, j] of chunk) if (!seen.has(`i${i}-c${j}`)) failed.push([i, j]);
+    }
+    todo = failed;
+  }
+  const ungraded = new Set(todo.map(([i]) => i));
+  return res.map((r, i) => ungraded.has(i) ? null : { coverage: r.done ? 0 : coverageOf(r.perClaim), perClaim: r.perClaim, usd: r.usd });
+}
 export async function judge(claims: string[], response: string, model = JUDGE) {
   anthropic ??= new Anthropic({ maxRetries: 8, timeout: 600_000 });
   // MCP-Atlas scores an empty or failed response 0 without asking the judge, and truncates at 500k characters.
@@ -117,11 +164,8 @@ export async function judge(claims: string[], response: string, model = JUDGE) {
   let usd = 0;
   const perClaim = await Promise.all(claims.map(async (claim) => {
     try {
-      const res = await anthropic!.messages.create({
-        model, max_tokens: 2000, messages: [{ role: "user", content: judgePrompt(claim, text) }],
-        output_config: { format: { type: "json_schema", schema: SCHEMA } },
-      } as Anthropic.MessageCreateParamsNonStreaming);
-      const price = model.includes("haiku") ? [0.1, 0.5] : model.includes("opus") ? [4, 20] : [2, 10];
+      const res = await anthropic!.messages.create(judgeParams(claim, text, model));
+      const price = judgePrice(model);
       const cost = (res.usage.input_tokens * price[0] + res.usage.output_tokens * price[1]) / 1e6;
       judgeCost.usd += cost; usd += cost;
       const out = JSON.parse(res.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join(""));
@@ -162,6 +206,8 @@ const adapter: Adapter = {
   async grade(task, episode) {
     const t = task as AtlasTask;
     // MCP-Atlas grades the last assistant message with text, whether or not the episode ended with an answer.
+    // With ATLAS_DEFER_JUDGE=1 the answer is graded later, in a batch (src/judge-batch.mts).
+    if (process.env.ATLAS_DEFER_JUDGE === "1") return { pass: false, score: undefined, details: { judge: JUDGE, pending: true } };
     const g = await judge(t.claims, episode.lastText ?? episode.finalText);
     return { pass: g.coverage >= 0.75, score: g.coverage, details: { judge: JUDGE, judgeUsd: g.usd, perClaim: g.perClaim } };
   },

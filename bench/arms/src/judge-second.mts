@@ -6,11 +6,11 @@
 //     [--share 0.2] [--seed 9] [--judge claude-opus-5-5] [--out results/pilot-v9/judge-second.jsonl]
 //
 // Rows already in --out are kept, so a stopped run resumes. A row is written only when the judge
-// graded every claim.
+// graded every claim. Requests go through the Message Batches API, at half the price.
 
 import fs from "node:fs";
 import { parseArgs } from "node:util";
-import adapter, { judge, judgeCost } from "./bench-atlas.mts";
+import adapter, { batchJudge, judgeCost } from "./bench-atlas.mts";
 
 const { values: opt } = parseArgs({ options: {
   runs: { type: "string" }, share: { type: "string", default: "0.2" }, seed: { type: "string", default: "9" },
@@ -45,15 +45,16 @@ for (const file of opt.runs!.split(",")) {
 
 const done = new Map<string, any>(fs.existsSync(opt.out!) ? fs.readFileSync(opt.out!, "utf8").split("\n").filter(Boolean).map((l) => { const r = JSON.parse(l); return [r.key, r]; }) : []);
 const tasks = new Map((await adapter.tasks([...new Set(sample.map((r) => r.task))])).map((t: any) => [t.id, t]));
+// Graded in one batch (half price); an answer whose claims could not all be graded is left for a resume.
+const todo = sample.filter((r) => !done.has(key(r)));
+const graded = todo.length ? await batchJudge(todo.map((r) => ({ claims: (tasks.get(r.task) as any).claims, response: r.lastText ?? r.finalText ?? "" })), opt.judge) : [];
 let failed = 0;
-for (const [i, r] of sample.entries()) {
-  if (done.has(key(r))) continue;
-  const g = await judge((tasks.get(r.task) as any).claims, r.lastText ?? r.finalText ?? "", opt.judge);
-  if (g.perClaim.some((c) => c.reason.startsWith("Evaluation failed"))) { failed++; continue; }
-  const row = { key: key(r), bench: r.bench, model: r.model, task: r.task, rep: r.rep, arm: r.arm, first: r.score, firstPass: r.pass, second: g.coverage, secondPass: g.coverage >= 0.75, judge: opt.judge, usd: g.usd };
+for (const [i, r] of todo.entries()) {
+  const g = graded[i];
+  if (!g) { failed++; continue; }
+  const row = { key: key(r), bench: r.bench, model: r.model, task: r.task, rep: r.rep, arm: r.arm, first: r.score, firstPass: r.pass, second: g.coverage, secondPass: g.coverage >= 0.75, judge: opt.judge, usd: g.usd, batch: true };
   fs.appendFileSync(opt.out!, JSON.stringify(row) + "\n");
   done.set(row.key, row);
-  console.log(`[${i + 1}/${sample.length}] ${r.bench} ${r.model} ${r.task} #${r.rep} ${r.arm}: ${r.score} / ${g.coverage}`);
 }
 
 const rows = sample.map((r) => done.get(key(r))).filter(Boolean);

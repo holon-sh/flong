@@ -160,3 +160,28 @@ Sensitivity (`analysis/sensitivity.py`):
 - **The call limit.** Removing the one episode it stopped changes nothing.
 - **The 9 runnable MCP-Atlas tasks.** The estimates are -31.7% (-65.8, +16.8) with all servers and -16.1% (-38.3, +12.9) with each task's tools.
 - **Pilot 7 on the 9 runnable tasks.** The MCP-Atlas savings shrink from -22.9% to -10.5% (Haiku) and from -32.5% to -10.4% (Sonnet). Both intervals then include zero. Opus is -11.7% (-19.3, -1.5) on these tasks, against -8.9% on all 25.
+
+## Amendment 4: the run resumes (6 December 2026, 2026-12-06T17:20:20Z, before any further episode)
+
+New credit ($200) arrived after amendment 3. The run resumes with the plan's original cells, and nothing else changes in what is measured:
+
+| Set | Models and runs |
+| --- | --- |
+| MCPMark | Haiku x 5; Sonnet x 3; Opus x 3 |
+| MCP-Atlas, all servers | Haiku x 5; Sonnet x 3; Opus x 3 |
+| MCP-Atlas, each task's tools | Haiku x 5 |
+
+Scored episodes are kept, and harness errors run again.
+
+**The interim look.** The Haiku analysis in amendment 3 was run and reported before this decision. The decision follows the credit, not that result: the cells are those the plan fixed, and the Haiku cells run to the planned five runs. The final analysis uses every run. The interim numbers stay on record.
+
+**Confirmatory cells.** They are again the three MCPMark cells, Holm-corrected across the three models, as the plan had them before amendment 2. Predictions M1 to M7 apply as written.
+
+**Cost measures, which change no measurement:**
+- **Batched judge.** MCP-Atlas answers are graded after their episodes, through the Message Batches API. The model (Sonnet 5.5), prompt and schema are unchanged; the price is half. The runner leaves records ungraded (`ATLAS_DEFER_JUDGE=1`), and `src/judge-batch.mts` grades them. A claim still ungraded after three tries leaves its record pending, not failed. The second judge (`src/judge-second.mts`) is batched the same way. A check regraded 4 answers through a batch and matched all 4 earlier grades.
+- **Spend guard.** No new (model, task, run) job starts once the agent cost recorded since this amendment reaches $180 (`BUDGET_USD`, `BUDGET_SINCE=2026-12-06T17:20:20Z`). That leaves about $20 for the judges. If the guard stops a set early, the analysis keeps to complete groups and the report names the cells that are incomplete.
+- **Order.** Sonnet and Opus are interleaved by run (run 1 of both, then run 2, then run 3). A stop for budget would then cut the last run, not a whole model.
+
+**Corrections to the analysis, from a review of amendment 3:**
+- **Failed programs.** `failed_programs` was added to `analysis/failures.py` after this run's first episodes (commit 4ff1045, 14:14 UTC, against the first record at 13:57). M5 and the failure tables therefore use the registered measure, `failed`. `failed_programs` is reported only as an added measure.
+- **Arm positions.** In the interim MCP-Atlas groups, raw JSON and flong never ran second, and the two new arms never ran last. The interaction contrast splits the arms the same way, so it cannot be separated from position there. Five Haiku runs give every arm every position. With three runs (Sonnet, Opus) they do not, so the report states the position balance of every cell whose 2x2 it reports.

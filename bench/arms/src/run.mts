@@ -106,13 +106,26 @@ async function job({ model, task, rep, taskIndex }: (typeof jobs)[number], slot:
     const record = { bench: adapter.name, task: task.id, rep, ...rest, model, arm, position, flong: builds[arm].commit, pass: grade?.pass ?? false, score: grade?.score, grade: grade?.details, harnessError: error ?? (rest.stop === "harness_error" ? rest.error : undefined) ?? judgeFailure(grade), at: new Date().toISOString() };
     fs.appendFileSync(runsFile, JSON.stringify(record) + "\n");
     fs.writeFileSync(path.join(out, "transcripts", `${model}__${task.id.replace(/[^\w.-]/g, "_")}__${rep}__${arm}.json`), JSON.stringify({ system: adapter.system, prompt: task.prompt, messages, finalText: ep?.finalText }));
-    console.log(`[${++finished}] ${model} ${task.id} #${rep} ${arm}: ${record.pass ? "PASS" : "FAIL"} turns=${rest.turns ?? "-"} calls=${rest.toolCalls ?? "-"} $${(rest.costUsd ?? 0).toFixed(4)}${record.harnessError ? " HARNESS: " + record.harnessError.split("\n")[0] : ""}`);
+    console.log(`[${++finished}] ${model} ${task.id} #${rep} ${arm}: ${(record.grade as any)?.pending ? "GRADE PENDING" : record.pass ? "PASS" : "FAIL"} turns=${rest.turns ?? "-"} calls=${rest.toolCalls ?? "-"} $${(rest.costUsd ?? 0).toFixed(4)}${record.harnessError ? " HARNESS: " + record.harnessError.split("\n")[0] : ""}`);
   }
 }
 
+// A spend guard shared by every runner writing under the same results folder: with BUDGET_USD set, no new job
+// starts once the agent cost of records written since BUDGET_SINCE (an ISO time) reaches it.
+const budget = Number(process.env.BUDGET_USD ?? Infinity), since = process.env.BUDGET_SINCE ?? "";
+const spentSince = () => fs.readdirSync(path.dirname(out)).map((d) => path.join(path.dirname(out), d, "runs.jsonl")).filter((f) => fs.existsSync(f))
+  .flatMap((f) => fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)))
+  .filter((r) => (r.at ?? "") >= since).reduce((n, r) => n + (r.costUsdTiered ?? r.costUsd ?? 0), 0);
+// While this runner writes, a lock beside the records keeps src/judge-batch.mts from rewriting them.
+const lock = runsFile + ".lock";
+fs.writeFileSync(lock, String(process.pid));
 const queue = [...jobs];
 await Promise.all(Array.from({ length: Number(opt.concurrency) }, async (_, i) => {
-  for (let j = queue.shift(); j; j = queue.shift()) await job(j, `slot${i}`);
+  for (let j = queue.shift(); j; j = queue.shift()) {
+    if (Number.isFinite(budget) && spentSince() >= budget) { console.log(`budget: $${spentSince().toFixed(2)} spent since ${since}, at the $${budget} limit; no new jobs`); queue.length = 0; break; }
+    await job(j, `slot${i}`);
+  }
 }));
+fs.rmSync(lock, { force: true });
 const spent = (fs.existsSync(runsFile) ? fs.readFileSync(runsFile, "utf8") : "").split("\n").filter(Boolean).reduce((n, l) => n + (JSON.parse(l).costUsd ?? 0), 0);
 console.log(`done; spend recorded in ${runsFile}: $${spent.toFixed(2)}`);
