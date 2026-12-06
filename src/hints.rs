@@ -26,27 +26,31 @@ impl Hints {
         self.0.iter().any(Option::is_some)
     }
 
-    /// What the hints say the tool does, with the spec's default for each one
-    /// it leaves out. Destructive and idempotent mean nothing of a read-only
-    /// tool.
-    pub fn behavior(self) -> String {
+    /// The names of the hints that hold, once the spec's default fills in each
+    /// one the tool leaves out. Destructive and idempotent mean nothing of a
+    /// read-only tool, so they never hold for one.
+    pub fn held(self) -> Vec<&'static str> {
         let [read_only, destructive, idempotent, open_world] =
             std::array::from_fn(|at| self.0[at].unwrap_or(HINTS[at].1));
-        let effect = match (read_only, destructive) {
-            (true, _) => "read-only",
-            (false, true) => "destructive",
-            (false, false) => "additive",
-        };
-        let idempotent = (!read_only && idempotent).then_some("idempotent");
-        let world = if open_world {
-            "open-world"
-        } else {
-            "closed-world"
-        };
-        let words: Vec<&str> = [Some(effect), idempotent, Some(world)]
-            .into_iter()
-            .flatten()
-            .collect();
-        words.join(", ")
+        let held = [
+            read_only,
+            destructive && !read_only,
+            idempotent && !read_only,
+            open_world,
+        ];
+        let names = names().into_iter().zip(held);
+        names
+            .filter_map(|(name, holds)| holds.then_some(name))
+            .collect()
     }
+}
+
+/// What a client says once of the hints it names on each tool, written after
+/// `mark`.
+pub fn legend(mark: &str) -> String {
+    let [read_only, destructive, idempotent, open_world] =
+        names().map(|name| format!("{mark}{name}"));
+    format!(
+        "which of the MCP behavior hints {read_only}, {destructive}, {idempotent} and {open_world} hold, taking the spec's default for any the server leaves out. Servers give them as hints, not guarantees."
+    )
 }

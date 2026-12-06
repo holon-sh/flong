@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::{mem, ptr};
 
 use crate::generate::Files;
+use crate::hints::legend;
 use crate::json::quoted;
 use crate::names::{
     Allocator, Map, ascii_escaped, ascii_words, server_identifier, type_identifier, unusable,
@@ -9,7 +10,8 @@ use crate::names::{
 use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
 use crate::share::{Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Scope, Type};
 use crate::tools::{
-    Doc, Refusal, Tool, Tools, about, doc, encode_tools, paragraphs, plain, section, summary,
+    Doc, Refusal, Tool, Tools, description_lines, doc, encode_tools, hint_line, noted_summary,
+    paragraphs, plain, section,
 };
 
 pub const KEYWORDS: [&str; 35] = [
@@ -547,7 +549,9 @@ fn write_method(
     };
     let overload = format!("    @{}overload\n", spelling.typing);
     let decorator = if arguments.len() > 1 { &overload } else { "" };
-    let summary = format!("\n        \"\"\"{}\"\"\"", escaped(&summary(tool)));
+    let summary = noted_summary(tool).map_or(" ...".into(), |line| {
+        format!("\n        \"\"\"{}\"\"\"", escaped(&line))
+    });
     let declare = |(i, argument): (usize, &String)| {
         let body = if i == 0 { &summary } else { " ..." };
         format!("{decorator}{}{body}", signature(argument, declared))
@@ -563,7 +567,8 @@ fn write_method(
             (overloads.collect(), format!("{}object", spelling.builtins))
         }
     };
-    let docstring = docstring(&about(tool), 8, 0);
+    let about = paragraphs([description_lines(tool), hint_line(&tool.hints.held())]);
+    let docstring = docstring(&about, 8, 0);
     let defined = format!(
         "{overloads}{}{docstring}\n        return {result}",
         signature(&argument, &returned)
@@ -573,17 +578,19 @@ fn write_method(
 
 // A Docs member for the method: the tool's description and hints, then a note
 // on each argument and each field of its result.
-fn write_doc(method: &str, tool: &Tool) -> String {
+fn write_doc(method: &str, tool: &Tool) -> Option<String> {
     let Doc {
-        about,
+        description,
+        hints,
         arguments,
         returns,
     } = doc(tool);
     let item = |path: &str, note: &str| format!("    {path}: {note}");
     let arguments = section(&["Args:"], &arguments, item);
     let returns = section(&["Returns:"], &returns, item);
-    let lines = paragraphs([about, arguments, returns]);
-    format!("    {method} = _Client.{method}{}", docstring(&lines, 4, 4))
+    let lines = paragraphs([description, hint_line(&hints), arguments, returns]);
+    let docstring = docstring(&lines, 4, 4);
+    (!docstring.is_empty()).then(|| format!("    {method} = _Client.{method}{docstring}"))
 }
 
 fn declare_caller(spelling: Spelling) -> String {
@@ -665,7 +672,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         );
         body.push(defined);
         declared.push(stub);
-        docs.push(write_doc(method, listed));
+        docs.extend(write_doc(method, listed));
         let rendered = [input].into_iter().chain(output);
         for (i, (shape, rendered)) in tool.shapes().zip(rendered).enumerate() {
             exports[i].push(format!("    {method}: {alias} = {rendered}"));
@@ -718,7 +725,8 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     let exported = EXPORT_NAMES.iter().chain(&MODULE_NAMES);
     let exported = exported.map(|name| format!("{name} as {name}"));
     let mut stub = vec![format!(
-        "{STUB_IMPORTS}\n{}\n\n{sdk}\nfrom .client import {}",
+        "{STUB_IMPORTS}\n# Each method's docstring names {}\n{}\n\n{sdk}\nfrom .client import {}",
+        legend(""),
         spelling.imports(&STUB_TYPING),
         exported.collect::<Vec<_>>().join(", ")
     )];

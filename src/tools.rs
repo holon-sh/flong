@@ -121,21 +121,25 @@ impl Note {
 pub type Notes = Vec<Note>;
 
 pub struct Doc {
-    pub about: Vec<String>,
+    pub description: Vec<String>,
+    pub hints: Vec<&'static str>,
     pub arguments: Notes,
     pub returns: Notes,
 }
 
-// The description, then what the tool's hints say it does.
-pub fn about(tool: &Tool) -> Vec<String> {
+pub fn description_lines(tool: &Tool) -> Vec<String> {
     let lines = tool.description.iter().flat_map(|text| text.trim().lines());
-    let hints = format!("Hints: {}", tool.hints.behavior());
-    paragraphs([lines.map(plain).collect(), vec![hints]])
+    lines.map(plain).collect()
 }
 
-// The description's first paragraph, cut after its first sentence, then what
-// the tool's hints say it does.
-pub fn summary(tool: &Tool) -> String {
+// The hints that hold, as a line of text, for a target with no tags for them.
+pub fn hint_line(hints: &[&str]) -> Vec<String> {
+    let line = (!hints.is_empty()).then(|| format!("Hints: {}", hints.join(", ")));
+    line.into_iter().collect()
+}
+
+// The description's first paragraph, cut after its first sentence.
+pub fn summary(tool: &Tool) -> Option<String> {
     let lines = tool
         .description
         .as_deref()
@@ -147,16 +151,24 @@ pub fn summary(tool: &Tool) -> String {
         .take_while(|line| !line.is_empty())
         .collect();
     let paragraph = plain(&paragraph.join(" "));
-    let hints = format!("(hints: {})", tool.hints.behavior());
-    match paragraph.split_inclusive(". ").next() {
-        Some(sentence) => format!("{} {hints}", sentence.trim_end()),
-        None => hints,
-    }
+    let sentence = paragraph.split_inclusive(". ").next()?;
+    Some(sentence.trim_end().into())
+}
+
+// The summary, then the hints that hold, for a target with no tags for them.
+pub fn noted_summary(tool: &Tool) -> Option<String> {
+    let note = Note {
+        path: String::new(),
+        description: summary(tool).unwrap_or_default(),
+        facts: tool.hints.held().into_iter().map(String::from).collect(),
+    };
+    Some(note.text()).filter(|text| !text.is_empty())
 }
 
 pub fn doc(tool: &Tool) -> Doc {
     Doc {
-        about: about(tool),
+        description: description_lines(tool),
+        hints: tool.hints.held(),
         arguments: notes(&tool.input),
         returns: tool.output.as_ref().map(notes).unwrap_or_default(),
     }
