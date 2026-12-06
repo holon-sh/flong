@@ -6,8 +6,8 @@
 
 <p align="center">
 <a href="https://github.com/holon-sh/flong/actions/workflows/ci.yml"><img src="https://github.com/holon-sh/flong/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-<a href="https://www.npmjs.com/package/@holon-sh/flong"><img src="https://img.shields.io/npm/v/@holon-sh/flong?logo=npm" alt="npm"></a>
-<a href="https://pypi.org/project/flong/"><img src="https://img.shields.io/pypi/v/flong?logo=pypi&logoColor=white" alt="PyPI"></a>
+<a href="https://www.npmjs.com/package/@holon-sh/flong"><img src="https://img.shields.io/npm/v/@holon-sh/flong?logo=npm&color=CB3837" alt="npm"></a>
+<a href="https://pypi.org/project/flong/"><img src="https://img.shields.io/pypi/v/flong?logo=pypi&logoColor=white&color=3775A9" alt="PyPI"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
 </p>
 
