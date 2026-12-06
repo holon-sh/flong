@@ -202,39 +202,6 @@ fn a_command_is_run_by_the_shell_and_every_page_of_its_tools_is_listed() {
 }
 
 #[test]
-fn check_prints_what_each_servers_tools_leave_out_and_generate_does_not() {
-    let servers = [
-        command("orders", "get_order list_orders"),
-        command("users", "get_user"),
-    ];
-    let spec = "https://modelcontextprotocol.io/specification/2025-11-25/schema";
-    let hints = "readOnlyHint, destructiveHint, idempotentHint or openWorldHint";
-    let mut expected = String::new();
-    for (server, tool) in [
-        ("orders", "get_order"),
-        ("orders", "list_orders"),
-        ("users", "get_user"),
-    ] {
-        expected +=
-            &format!("{server}: {tool}: has no outputSchema; see {spec}#tool-outputschema\n");
-        expected += &format!("{server}: {tool}: declares no {hints}; see {spec}#toolannotations\n");
-    }
-    let checked = flong(&["check", "-s", &servers[0], "-s", &servers[1]], &[]);
-    checked.exits(0);
-    assert_eq!(
-        (checked.output.as_str(), checked.message.as_str()),
-        (expected.as_str(), "")
-    );
-    let project = Project::new("quiet", &[("go.mod", GO_MOD)]);
-    let generated = project.generate(&[&servers[0], &servers[1]]);
-    generated.exits(0);
-    assert_eq!(
-        (generated.output.as_str(), generated.message.as_str()),
-        ("", "")
-    );
-}
-
-#[test]
 fn check_names_a_server_it_cannot_list() {
     let url = "http://127.0.0.1:1/mcp";
     flong(&["check", "-s", &format!("down={url}")], &[])
@@ -275,6 +242,10 @@ fn generate_and_check_answer_as_the_library_does_for_the_tools_a_server_lists() 
         let checked = flong(&["check", "-s", &server], &[]);
         if accepted {
             outcome.exits(0);
+            assert_eq!(
+                (outcome.output.as_str(), outcome.message.as_str()),
+                ("", "")
+            );
             let found: Vec<BTreeMap<String, String>> =
                 serde_json::from_str(&found.unwrap()).unwrap();
             let printed = found.iter().map(|finding| {
@@ -282,7 +253,8 @@ fn generate_and_check_answer_as_the_library_does_for_the_tools_a_server_lists() 
                 format!("stub: {message}; see {spec}\n")
             });
             checked.exits(0);
-            assert_eq!(checked.output, printed.collect::<String>(), "{listed}");
+            let printed = (printed.collect::<String>(), String::new());
+            assert_eq!((checked.output, checked.message), printed, "{listed}");
             for answer in answers {
                 let files: BTreeMap<String, String> =
                     serde_json::from_str(&answer.unwrap()).unwrap();
