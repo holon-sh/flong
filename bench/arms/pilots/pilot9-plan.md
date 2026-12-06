@@ -229,3 +229,5 @@ MCP-Atlas runs no Sonnet or Opus.
 - Haiku has all five runs on every set, so every arm held every position.
 
 **Judges.** Unchanged: the Sonnet judge, the Opus second judge on the 20% sample, and Gemini 3.1 Pro on the sample and then the rest. They apply to the Haiku MCP-Atlas answers, the only MCP-Atlas answers this run has.
+
+**Analysis correction (from the review).** `analysis/compare.py` counted only turn and tool-call limits in its limit column, not episodes stopped by the per-turn output-token limit (`max_tokens`). It now counts all three. Across every run, five scored episodes stopped that way, all in the native-tools arm (two in pilot 7, three in pilot 2). No code-mode episode reached any limit, so no comparison in this run changes. `analysis/paper.py` had the same omission and is fixed the same way.

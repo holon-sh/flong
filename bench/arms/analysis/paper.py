@@ -46,7 +46,7 @@ for cond in ("atlas", "atlas-all"):
             "cache_read": st.mean(r["cacheReadTokens"] for r in a), "output": st.mean(r["outputTokens"] for r in a),
             "turns": st.mean(r["turns"] for r in a), "programs": st.mean(r["programs"] for r in a), "reads": st.mean(r["reads"] for r in a),
             "median_seconds": st.median(r["seconds"] for r in a), "median_tool_calls": st.median(r["toolCalls"] for r in a),
-            "hit_limit": sum(r["stop"] in ("max_turns", "max_tool_calls") for r in a)}
+            "hit_limit": sum(r["stop"] in ("max_turns", "max_tool_calls", "max_tokens") for r in a)}
     for a, b in (("raw", "flong-next"), ("tools", "raw"), ("tools", "flong-next")):
         c["comparisons"][f"{b} vs {a}"] = paired(rs, a, b)
     c["comparisons"]["flong-next vs raw, 9 runnable tasks"] = paired(rs, "raw", "flong-next", RUNNABLE)
