@@ -1,0 +1,71 @@
+// The main run's second judge (pilots/pilot9-plan.md): a random share of MCP-Atlas answers, the same
+// number from each arm, graded again by a second model with the same prompt and schema. Reports
+// pass/fail agreement, Cohen's kappa, and whether flong against raw JSON keeps its direction.
+//
+//   node src/judge-second.mts --runs results/pilot-v9/atlas-all/runs.jsonl,results/pilot-v9/atlas/runs.jsonl \
+//     [--share 0.2] [--seed 9] [--judge claude-opus-5-5] [--out results/pilot-v9/judge-second.jsonl]
+//
+// Rows already in --out are kept, so a stopped run resumes. A row is written only when the judge
+// graded every claim.
+
+import fs from "node:fs";
+import { parseArgs } from "node:util";
+import adapter, { judge, judgeCost } from "./bench-atlas.mts";
+
+const { values: opt } = parseArgs({ options: {
+  runs: { type: "string" }, share: { type: "string", default: "0.2" }, seed: { type: "string", default: "9" },
+  judge: { type: "string", default: "claude-opus-5-5" }, out: { type: "string", default: "results/pilot-v9/judge-second.jsonl" },
+} });
+
+// mulberry32: a small seeded generator, so the sample is the same on every run.
+let s = Number(opt.seed) >>> 0;
+const rand = () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const shuffle = <T,>(xs: T[]) => { for (let i = xs.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [xs[i], xs[j]] = [xs[j], xs[i]]; } return xs; };
+
+const key = (r: any) => `${r.bench}|${r.model}|${r.task}|${r.rep}|${r.arm}`;
+const sample: any[] = [];
+for (const file of opt.runs!.split(",")) {
+  const latest = new Map<string, any>();
+  for (const line of fs.readFileSync(file, "utf8").split("\n").filter(Boolean)) {
+    const r = JSON.parse(line);
+    if (!r.harnessError) latest.set(key(r), r);
+  }
+  // Per set and model: the same number from each arm, the share of the smallest arm's answers.
+  const groups = new Map<string, any[]>();
+  for (const r of [...latest.values()].sort((a, b) => key(a).localeCompare(key(b)))) {
+    const g = `${r.model}|${r.arm}`;
+    groups.set(g, [...(groups.get(g) ?? []), r]);
+  }
+  for (const model of new Set([...latest.values()].map((r) => r.model))) {
+    const arms = [...groups.keys()].filter((g) => g.startsWith(model + "|")).sort();
+    const n = Math.round(Number(opt.share) * Math.min(...arms.map((g) => groups.get(g)!.length)));
+    for (const g of arms) sample.push(...shuffle([...groups.get(g)!]).slice(0, n));
+  }
+}
+
+const done = new Map<string, any>(fs.existsSync(opt.out!) ? fs.readFileSync(opt.out!, "utf8").split("\n").filter(Boolean).map((l) => { const r = JSON.parse(l); return [r.key, r]; }) : []);
+const tasks = new Map((await adapter.tasks([...new Set(sample.map((r) => r.task))])).map((t: any) => [t.id, t]));
+let failed = 0;
+for (const [i, r] of sample.entries()) {
+  if (done.has(key(r))) continue;
+  const g = await judge((tasks.get(r.task) as any).claims, r.lastText ?? r.finalText ?? "", opt.judge);
+  if (g.perClaim.some((c) => c.reason.startsWith("Evaluation failed"))) { failed++; continue; }
+  const row = { key: key(r), bench: r.bench, model: r.model, task: r.task, rep: r.rep, arm: r.arm, first: r.score, firstPass: r.pass, second: g.coverage, secondPass: g.coverage >= 0.75, judge: opt.judge, usd: g.usd };
+  fs.appendFileSync(opt.out!, JSON.stringify(row) + "\n");
+  done.set(row.key, row);
+  console.log(`[${i + 1}/${sample.length}] ${r.bench} ${r.model} ${r.task} #${r.rep} ${r.arm}: ${r.score} / ${g.coverage}`);
+}
+
+const rows = sample.map((r) => done.get(key(r))).filter(Boolean);
+const agree = rows.filter((r) => r.firstPass === r.secondPass).length;
+const p1 = rows.filter((r) => r.firstPass).length / rows.length, p2 = rows.filter((r) => r.secondPass).length / rows.length;
+const pe = p1 * p2 + (1 - p1) * (1 - p2), po = agree / rows.length;
+console.log(`graded ${rows.length} of ${sample.length} sampled answers${failed ? `; ${failed} left for a resume after judge errors` : ""}`);
+console.log(`pass/fail agreement ${agree}/${rows.length} (${(100 * po).toFixed(1)}%), Cohen's kappa ${((po - pe) / (1 - pe)).toFixed(3)}`);
+for (const g of new Set(rows.map((r) => `${r.bench}|${r.model}`))) {
+  const rate = (arm: string, f: string) => { const xs = rows.filter((r) => `${r.bench}|${r.model}` === g && r.arm === arm); return xs.filter((r) => r[f]).length / xs.length; };
+  const line = ["raw", "raw-compact", "flong-full", "flong"].map((a) => `${a} ${rate(a, "firstPass").toFixed(2)}/${rate(a, "secondPass").toFixed(2)}`).join(", ");
+  const d1 = Math.sign(rate("flong", "firstPass") - rate("raw", "firstPass")), d2 = Math.sign(rate("flong", "secondPass") - rate("raw", "secondPass"));
+  console.log(`${g}: pass rate, first/second judge: ${line}; flong vs raw ${d1 === d2 ? "same direction" : "changes direction"}`);
+}
+console.log(`second-judge spend this run: $${judgeCost.usd.toFixed(2)}`);

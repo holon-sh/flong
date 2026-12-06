@@ -86,3 +86,31 @@ Code: `analysis/compare.py --cost costUsdTiered`, `bridge.py`, `failures.py` and
 - Both judges passed every task's own claims (25 of 25) and failed every other task's claims (25 of 25).
 - On claims with altered digits, Sonnet failed 18 of 21 and Opus 17 of 21. The misses are tasks whose claims rest mostly on words, not numbers.
 - The two judges agreed on pass or fail for 70 of 71 items.
+
+## Amendment 2: a smaller run, for budget (6 December 2026, before any analysis of this run's records)
+
+The API account ran out of credit after these episodes were scored, all with Haiku 5.5:
+- MCPMark: 519 of 1,020.
+- MCP-Atlas, all servers: 142 of 500.
+- MCP-Atlas, each task's tools: 194 of 500.
+
+No analysis of this run's records had been run when the scope below was chosen. Only the runner's progress lines had been seen.
+
+The run continues with less:
+
+| Set | Models and runs | Change |
+| --- | --- | --- |
+| MCPMark | Haiku x 5 | Sonnet and Opus dropped |
+| MCP-Atlas, all servers | Haiku x 5; Sonnet x 3 | Opus dropped |
+| MCP-Atlas, each task's tools | Haiku x 5 | none |
+
+The cells were chosen by cost. Sonnet runs on MCP-Atlas with all servers because that is where flong's index is shortest relative to the JSON, and where pilot 7's effect was largest. Estimated further spend is about $45: agents about $17, the judge about $16, and the second judge about $9.
+
+What this changes:
+- **Confirmatory cell.** The only one is MCPMark with Haiku, one test with no correction. M1 is tested for Haiku only ("no detectable difference"). Its Sonnet and Opus parts are not tested in this run, so pilot 7's MCPMark results for those models stay pilot results.
+- **M2, M3 and M4** are tested for Haiku and Sonnet. Their Opus parts are not tested.
+- **M5** is tested on MCPMark with Haiku only.
+- **M6 and M7** apply to the cells that are run.
+- **Records of dropped cells.** The 600 Sonnet and Opus records on MCP-Atlas with all servers that ended in harness errors during the Docker failure remain in `runs.jsonl` as harness errors. They are not analysed.
+- **Judge failures.** A record is now a harness error when the judge could not grade a claim, for example when the account has no credit. MCP-Atlas counts such a claim as not fulfilled. One record had that happen when the credit ran out (Haiku, 689e0b1d9c8e2ac413c1f202, run 1, flong); it is marked and runs again. Pilots 1 to 8 had no such failures.
+- **Second judge.** It runs as planned, with `src/judge-second.mts` (seed 9, share 0.2). For each set and model, every arm gets the same number of answers: 20% of the smallest arm's.

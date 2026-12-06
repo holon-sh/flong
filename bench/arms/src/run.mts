@@ -55,6 +55,12 @@ fs.mkdirSync(path.join(out, "transcripts"), { recursive: true });
 const runsFile = path.join(out, "runs.jsonl");
 // An episode that ended in a harness error is not done: a resume runs it again (the failed record
 // stays in the file, and the summary leaves it out).
+// A claim the judge could not grade (an API error after its retries, such as an empty credit balance) is
+// a failure of this harness, not of the answer: the record is a harness error and a resume runs it again.
+const judgeFailure = (grade: Grade | undefined) => {
+  const failed = ((grade?.details as any)?.perClaim ?? []).find((c: any) => String(c.reason ?? "").startsWith("Evaluation failed"));
+  return failed ? `judge: ${failed.reason}` : undefined;
+};
 const done = new Set(fs.existsSync(runsFile) ? fs.readFileSync(runsFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((r) => !r.harnessError).map((r) => `${r.model}|${r.task}|${r.rep}|${r.arm}`) : []);
 const tasks = await adapter.tasks(opt.tasks ? opt.tasks.split(",") : []);
 const arms = opt.arms!.split(",") as Arm[];
@@ -97,7 +103,7 @@ async function job({ model, task, rep, taskIndex }: (typeof jobs)[number], slot:
       await prepared?.cleanup().catch(() => {});
     }
     const { messages, ...rest } = ep ?? ({} as Partial<Episode>);
-    const record = { bench: adapter.name, task: task.id, rep, ...rest, model, arm, position, flong: builds[arm].commit, pass: grade?.pass ?? false, score: grade?.score, grade: grade?.details, harnessError: error ?? (rest.stop === "harness_error" ? rest.error : undefined), at: new Date().toISOString() };
+    const record = { bench: adapter.name, task: task.id, rep, ...rest, model, arm, position, flong: builds[arm].commit, pass: grade?.pass ?? false, score: grade?.score, grade: grade?.details, harnessError: error ?? (rest.stop === "harness_error" ? rest.error : undefined) ?? judgeFailure(grade), at: new Date().toISOString() };
     fs.appendFileSync(runsFile, JSON.stringify(record) + "\n");
     fs.writeFileSync(path.join(out, "transcripts", `${model}__${task.id.replace(/[^\w.-]/g, "_")}__${rep}__${arm}.json`), JSON.stringify({ system: adapter.system, prompt: task.prompt, messages, finalText: ep?.finalText }));
     console.log(`[${++finished}] ${model} ${task.id} #${rep} ${arm}: ${record.pass ? "PASS" : "FAIL"} turns=${rest.turns ?? "-"} calls=${rest.toolCalls ?? "-"} $${(rest.costUsd ?? 0).toFixed(4)}${record.harnessError ? " HARNESS: " + record.harnessError.split("\n")[0] : ""}`);
