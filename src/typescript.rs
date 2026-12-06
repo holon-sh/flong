@@ -5,7 +5,7 @@ use crate::json::quoted;
 use crate::names::Allocator;
 use crate::schema::{Literal, LiteralKind};
 use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Scope, Type};
-use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, plain, section};
+use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, section, summary};
 
 const INDEX: &str = "// client(caller).<tool>(Inputs[tool]) resolves to Outputs[tool] (or callTool's result if absent) and throws ToolError if the tool fails. Full docs: client.d.mts.
 export * from \"./client.mjs\";
@@ -142,7 +142,7 @@ fn write_object(out: &mut String, fields: &[Field], item: Option<&Type>, scope: 
     let mut entries = Vec::new();
     for field in fields {
         let mut entry = String::new();
-        write_tags(&mut entry, &field.doc.tags);
+        write_tags(&mut entry, &field.tags);
         entry.push_str(&key(&field.name));
         if !field.required {
             entry.push('?');
@@ -198,22 +198,8 @@ fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) 
 }
 
 fn write_summary(out: &mut String, tool: &Tool) {
-    let lines = tool
-        .description
-        .as_deref()
-        .unwrap_or_default()
-        .trim()
-        .lines();
-    let paragraph: Vec<&str> = lines
-        .map(str::trim)
-        .take_while(|line| !line.is_empty())
-        .collect();
-    if let Some(sentence) = plain(&paragraph.join(" ")).split_inclusive(". ").next() {
-        let _ = writeln!(
-            out,
-            "  /** {} */",
-            sentence.trim_end().replace("*/", "*\\/")
-        );
+    if let Some(sentence) = summary(tool) {
+        let _ = writeln!(out, "  /** {} */", sentence.replace("*/", "*\\/"));
     }
 }
 

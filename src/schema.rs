@@ -7,7 +7,7 @@ use std::rc::Rc;
 use crate::json::{Object, Value, encode};
 use crate::names::Map;
 use crate::sha256;
-use crate::tools::{Described, Docs, Refusal, describe, refuse};
+use crate::tools::{Refusal, refuse, tags};
 
 pub const DEPTH_LIMIT: usize = 128;
 
@@ -96,7 +96,7 @@ pub struct Field {
     pub name: String,
     pub value: Parsed,
     pub required: bool,
-    pub doc: Described,
+    pub tags: Vec<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -183,10 +183,9 @@ fn key_of(kind: &Kind) -> Key {
     for field in fields {
         append_string(&mut encoding, field.name.as_bytes());
         encoding.extend_from_slice(if field.required { b"true" } else { b"false" });
-        let docs = field.doc.keyed();
-        append_uvarint(&mut encoding, docs.len() as u64);
-        for doc in &docs {
-            append_string(&mut encoding, doc.as_bytes());
+        append_uvarint(&mut encoding, field.tags.len() as u64);
+        for tag in &field.tags {
+            append_string(&mut encoding, tag.as_bytes());
         }
         member(&mut encoding, &field.value);
     }
@@ -274,11 +273,11 @@ impl Rest {
 pub fn parse_shape(
     root: &Value,
     cyclic: &mut Vec<Cyclic>,
-    docs: Docs,
+    tagged: bool,
 ) -> Result<ParsedShape, Refusal> {
     let mut parser = Parser {
         root,
-        docs,
+        tagged,
         located: Map::default(),
         references: Vec::new(),
         open: Vec::new(),
@@ -499,7 +498,7 @@ struct Frame<'a> {
 
 struct Parser<'a, 'c> {
     root: &'a Value,
-    docs: Docs,
+    tagged: bool,
     located: Map<*const Value, usize>,
     references: Vec<Reference<'a>>,
     open: Vec<usize>,
@@ -927,7 +926,11 @@ impl<'a> Parser<'a, '_> {
                 name: name.clone(),
                 value: self.parse(schema, depth + 1)?,
                 required: false,
-                doc: describe(self.root, schema, self.docs),
+                tags: if self.tagged {
+                    tags(self.root, schema)
+                } else {
+                    Vec::new()
+                },
             });
         }
         if !fields.is_empty()
