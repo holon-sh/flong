@@ -270,6 +270,18 @@ No harness error remains. Outputs: `analysis/compare.py --cost costUsdTiered` an
 - **Gemini 3.1 Pro** (cross-family, `results/pilot-v9/judge-gemini.jsonl`) graded all 1,000 MCP-Atlas answers for $10.02. On the pre-registered 20% sample it agreed with the Sonnet judge on 196 of 200 pass/fail calls (98%, kappa 0.96). flong against raw JSON had the same direction under both judges in both sets.
 - **The Opus 5.5 second judge's batch** was still queued at the time of writing.
 
+**Added check (after the data, while writing the paper): the shared prompt cache.** `flong` and `flong-full` get identical instructions, so they shared cached prompt prefixes across episodes; each JSON arm had its own. On the first request, MCPMark `flong` wrote 700 to 860 tokens of the prefix to the cache, `flong-full` about 1,100, `raw` and `raw-compact` about 1,900 (MCP-Atlas: about 500 against 1,000). Pilot 10 found the same artifact; `analysis/prefix_sensitivity.py` leaves the first request's input side, which holds no descriptions, out. Corrected (`--json`, complete groups):
+
+| Set | Model | flong vs raw, per success | Brevity | Typing | Interaction |
+| --- | --- | --- | --- | --- | --- |
+| MCPMark | Haiku | -8.9% (-15.1, -1.9) | -4.3% (-7.0, -1.4) | -3.9% (-7.5, -0.7) | -0.3% |
+| MCPMark | Sonnet | -3.9% (-14.7, +10.9) | -6.7% (-13.8, +0.6) | +3.7% (-2.2, +10.3) | +5.3% |
+| MCPMark | Opus | -11.7% (-16.4, -7.0) | -14.2% (-17.9, -10.3) | -0.9% (-4.2, +2.5) | -7.1% (-13.6, -0.2) |
+| All servers | Haiku | -21.7% (-35.9, -6.7) | -14.4% (-21.0, -7.6) | -7.2% (-13.0, -1.0) | +23.4% (+5.3, +46.9) |
+| Each task's tools | Haiku | -10.2% (-19.8, -2.5) | -13.1% (-20.0, -5.5) | +9.5% (+2.0, +18.3) | -2.3% |
+
+Brevity barely changes. Typing shrinks: it saves with Haiku on MCPMark and all servers, nothing detectable with Sonnet or Opus, and costs more with each task's own tools. No prediction's outcome changes.
+
 **Predictions:**
 - **M1.** Opus met (-15.2%, p_H < 0.001). Sonnet not met (-9.5%, 1 run, p_H = 0.15). Haiku not met: the prediction was no difference, and flong cost 10.4% less (p_H = 0.006).
 - **M2 (Haiku): met,** -22.5% (-36.6, -7.7).

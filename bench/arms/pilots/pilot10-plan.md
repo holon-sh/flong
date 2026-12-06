@@ -195,11 +195,12 @@ Success did not differ in any cell (McNemar p from 0.39 to 1.0).
 
 **Added check (after the data): the shared prompt cache.**
 - **The artifact.** `raw-compact` and `raw-names` get identical instructions, so they share cached prompt prefixes across episodes. They paid less for the first request's prefix: Sonnet on MCPMark wrote 1,409 and 593 tokens of it on the first turn, against 1,990 for `raw` and 1,986 for `flong-next`.
-- **The fix.** `analysis/prefix_sensitivity.py` leaves the first request's prefix out.
-- **What changes.** compact → names becomes -1.5% (MCPMark Sonnet) and -4.5% (Atlas Sonnet), not detectable. `flong-next` against `raw` stays: MCPMark +8.4% (+2.6, +14.7) for Sonnet and -5.1% (-9.6, -0.4) for Haiku; Atlas -11.3% for Haiku and -1.6% for Sonnet.
-- **The primary comparison** is not affected, because `raw` and `flong-next` each have instructions of their own.
+- **The same holds for `flong` and `flong-next`** (Haiku), which share the typed instructions: 1,659 and 345 tokens written.
+- **The fix.** `analysis/prefix_sensitivity.py` leaves the first request's input side out.
+- **What changes.** compact → names becomes -1.5% (MCPMark Sonnet) and -4.5% (Atlas Sonnet), not detectable. names → flong-next for Sonnet shrinks to +11.1% (+4.9, +17.5) and +9.1% (-4.4, +23.7).
+- **The primary comparison, corrected.** Cost per successful run, MCPMark: Sonnet +8.5% (-0.5, +19.5), uncorrected +7.6%; Haiku -9.1% (-18.5, -0.5), uncorrected -11.6%. Atlas: Haiku -12.0%, Sonnet -5.2%. Per run (geometric mean), MCPMark Sonnet +8.4% (+2.6, +14.7) and Haiku -5.1% (-9.6, -0.4). With Sonnet `raw` and `flong-next` each have instructions of their own, so the estimate barely moves; with Haiku part of `flong-next`'s saving came from sharing with `flong`.
 
-**Sensitivity (as planned).** Leave one task out never changes a sign: MCPMark Sonnet +4.7 to +9.2%, Haiku -12.4 to -7.9%. The flat price gives the same estimates. On the 9 runnable MCP-Atlas tasks: Haiku -6.3%, Sonnet +11.3%, both intervals spanning zero.
+**Sensitivity (as planned).** Leave one task out never changes a sign: MCPMark Sonnet +4.7 to +9.2%, Haiku -12.4 to -7.9%. At the flat price (no long-prompt tier) Haiku's MCPMark estimate is -12.6%; the others are unchanged. On the 9 runnable MCP-Atlas tasks: Haiku -6.3%, Sonnet +11.3%, both intervals spanning zero.
 
 **Predictions:**
 - **N1: not met.** MCPMark with Haiku is met (-11.6%, p_H = 0.004). With Sonnet `flong-next` costs more, +7.6%.
@@ -207,10 +208,15 @@ Success did not differ in any cell (McNemar p from 0.39 to 1.0).
 - **N3: not met.** Forgiving names lowered wrong-tool-name failures in 1 of 4 cells: MCP-Atlas with Haiku, 0.26 to 0.04 per episode, where wrong names are near spellings. On MCPMark the usual wrong name is a guess (`query`), not a near spelling.
 - **N4: not met.** With Sonnet, misread results rose from `raw-names` to `flong-next`: MCPMark 0.01 to 0.08, Atlas 0.03 to 0.11. They are programs reading `r.content[0].text` from a filesystem tool whose structured result flong returns (`{content: string}`). The raw arms now return the SDK's full result, in which that code works.
 - **N5: not met.** Runtime guesses stayed under 0.05 per episode for every flong arm and in most Haiku cells. Sonnet's raw arms did not: 0.22 to 0.31 per episode on MCPMark, mostly a probe added to a working program (`+ require?.name`) that makes it fail.
-- **N6: met (Haiku).** `flong-next` against `flong`: -2.3% per run on MCPMark and +1.3% on MCP-Atlas, neither detectable.
+- **N6: met (Haiku).** `flong-next` against `flong`: -2.3% per run on MCPMark and +1.3% on MCP-Atlas (geometric mean -1.4% and +2.5%), neither detectable.
 - **N7: met.** No step changed success detectably.
 
 What the runs show, exploratory:
 - **Raw JSON's misreads came from our old baseline.** With the raw arms returning the SDK's full result, Sonnet's raw JSON misreads fell to zero (pilot 7: 0.20 per episode), and flong's Sonnet advantage on MCPMark went with them.
 - **flong still lowers wrong tool names** (Sonnet MCPMark 0.33 to 0.09), and Sonnet's runtime probes.
-- **Sonnet reads flong's index first, and pays for it.** It opened 34 of 102 MCPMark episodes by reading the 3,500-character index, against 4 of 102 with raw JSON, and that reading costs more than the failures flong prevents.
+- **Sonnet reads flong's index more often.** Its first action read the description file in 43 of 102 MCPMark episodes with `flong-next`, against 7 with `raw`, 20 with `raw-compact` and 25 with `raw-names`. A first read returned about 3,400 characters with flong or raw JSON, 1,600 with the compact listings. Sonnet's `flong-next` episodes used 11% more tokens than its `raw` ones (30,355 against 27,255). That the reading outweighs the failures flong prevents is a likely reading, not a measured one: there is no Sonnet run of the old flong.
+
+**Corrections (6 December, while writing the paper).** Three statements above were wrong in the first version of these outcomes and are corrected in place:
+- It said the prompt-cache check leaves the primary comparison unaffected. That holds for Sonnet, not for Haiku, whose two flong arms share instructions.
+- It said the flat price gives the same estimates. Haiku's MCPMark estimate moves from -11.6% to -12.6%.
+- It said Sonnet opened 34 of 102 `flong-next` episodes, and 4 of 102 `raw` episodes, by reading the index. That count could not be reproduced from the transcripts. The counts above use a stated definition: the episode's first action reads the description file.
