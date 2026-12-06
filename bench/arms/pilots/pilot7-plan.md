@@ -121,3 +121,32 @@ Other observations:
 - No episode hit the turn or tool-call limit.
 
 Pilot data are not confirmatory. MCPMark's 51 tasks were fresh for this build, and they confirm a saving with Sonnet only. The 25 MCP-Atlas tasks shaped PRs #49 and #50 and are now spent; a confirmatory run needs new held-out tasks and the sample sizes in PROTOCOL.md.
+
+## Outcome of the Opus runs (added after they ran)
+
+532 scored episodes: MCPMark 357, MCP-Atlas with all servers 175. Spend $86.86 ($83.84 agent, $3.03 judge). One record ended in a harness error and was run again: the PostgreSQL MCP server closed its connection ("permission denied") during `postgres/lego/database_security_policies`, a task that changes roles and permissions. Every scored record carries flong c098135. Native tools ran once per task, so comparisons with it pair the first run only.
+
+| | MCPMark | MCP-Atlas, all servers |
+| --- | --- | --- |
+| Per success, flong vs raw JSON | -11.8% [-17.0%, -6.3%] | -8.9% [-18.0%, +1.2%] |
+| Holm-adjusted p | < 0.001 | 0.083 |
+| Per run | -13.7% [-18.1%, -8.9%] | -14.0% [-21.4%, -6.7%] |
+| Geometric mean of per-task ratios | -16.4% [-20.4%, -12.4%] | -14.6% [-21.7%, -7.2%] |
+| Tasks where flong is cheaper | 44 of 51 | 18 of 25 |
+| Passes: tools (1 run) / raw / flong | 50 of 51 / 144 / 141 of 153 | 19 of 25 / 54 / 51 of 75 |
+| McNemar p, flong vs raw | 0.45 | 0.38 |
+| Description characters read per episode: raw / flong | 7,205 / 2,406 | 5,766 / 2,448 |
+| Cost per run vs native tools, first runs: raw / flong | -58.5% / -65.3% | -80.2% / -83.3% |
+
+- O1 holds: -11.8% [-17.0%, -6.3%], Holm p < 0.001.
+- O2 holds in direction only: -8.9% per successful run, with an interval reaching +1.2% (p = 0.08). Per run (-14.0%) and per task (-14.6%) the intervals exclude zero. flong passed 3 fewer runs (51 against 54, McNemar p = 0.38), which shrinks the per-success saving.
+- O3 holds: McNemar p = 0.45 and 0.38.
+- O4 holds for the point estimates. On MCPMark the intervals reach -25.1% (raw JSON) and -37.8% (flong).
+- O5 holds in both sets.
+
+Mechanism (analysis/bridge.py, analysis/failures.py, analysis/discovery.py):
+
+- Opus read a description before its first call to a server in most episodes (MCPMark: 82% raw JSON, 90% flong) and almost never called a tool name the server lacks (MCPMark 0 in both arms; MCP-Atlas 0.05 and 0.01 per episode).
+- Reading descriptions fell from 9.6% to 3.7% of cost on MCPMark and from 9.5% to 4.6% on MCP-Atlas: 47% and 40% of the saving.
+- Failed programs fell from 0.19 to 0.07 per episode on MCPMark and from 1.19 to 1.08 on MCP-Atlas. Programs failing on "Cannot read properties of undefined" fell from 0.05 to 0 and from 0.17 to 0.01; programs trying to read a file from code, on MCP-Atlas, from 0.15 to 0.05.
+- Native tools passed 50 of 51 MCPMark tasks in its single run, against 48 (raw JSON) and 45 (flong) in their first runs; McNemar p = 0.06 for flong against native tools.
