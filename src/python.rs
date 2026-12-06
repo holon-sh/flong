@@ -534,31 +534,25 @@ fn write_method(
 ) -> (String, String) {
     let name = quoted(name);
     let call = format!("await self._caller.call_tool({name}, {{**arguments}})");
+    let declared = output.unwrap_or("_CallToolResult");
     let (returned, result) = if output.is_some() {
-        let output = format!("Outputs.{method}");
-        let cast = quoted(&output);
+        let returned = format!("Outputs.{method}");
+        let cast = quoted(&returned);
         let result = format!("_typing.cast({cast}, _structured({name}, {call}))");
-        (output, result)
+        (returned, result)
     } else {
-        (
-            "_CallToolResult".into(),
-            format!("_complete({name}, {call})"),
-        )
+        (declared.into(), format!("_complete({name}, {call})"))
     };
     let signature = |argument: &str, returned: &str| {
         format!("    async def {method}(self, /, **arguments: {argument}) -> {returned}:")
     };
     let overload = format!("    @{}overload\n", spelling.typing);
     let decorator = if arguments.len() > 1 { &overload } else { "" };
-    let summary = summary(tool).map(|line| format!("\n        \"\"\"{}\"\"\"", escaped(&line)));
-    let summary = summary.unwrap_or_default();
-    let declared = output.unwrap_or("_CallToolResult");
+    let summary = summary(tool).map_or(" ...".into(), |line| {
+        format!("\n        \"\"\"{}\"\"\"", escaped(&line))
+    });
     let declare = |(i, argument): (usize, &String)| {
-        let body = if i == 0 && !summary.is_empty() {
-            &summary
-        } else {
-            " ..."
-        };
+        let body = if i == 0 { &summary } else { " ..." };
         format!("{decorator}{}{body}", signature(argument, declared))
     };
     let stub = arguments.iter().enumerate().map(declare);
@@ -664,18 +658,18 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         let (input, arguments) = emitter.input(&tool.input.value, &format!("{prefix}Input"));
         let output = tool.output.as_ref();
         let output = output.map(|shape| emitter.render(&shape.value, &format!("{prefix}Output")));
-        let tool_doc = &tools[name];
+        let listed = &tools[name];
         let (defined, stub) = write_method(
             spelling,
             name,
-            tool_doc,
+            listed,
             method,
             &arguments,
             output.as_deref(),
         );
         body.push(defined);
         declared.push(stub);
-        docs.extend(write_doc(method, tool_doc));
+        docs.extend(write_doc(method, listed));
         let rendered = [input].into_iter().chain(output);
         for (i, (shape, rendered)) in tool.shapes().zip(rendered).enumerate() {
             exports[i].push(format!("    {method}: {alias} = {rendered}"));
@@ -693,11 +687,11 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         }
     }
     let types = emitter.shapes;
-    let exports = EXPORT_NAMES
+    let exports: Vec<String> = EXPORT_NAMES
         .iter()
         .zip(&exports)
-        .map(|(name, lines)| block(&format!("class {name}:"), lines, "    "));
-    let exports: Vec<String> = exports.collect();
+        .map(|(name, lines)| block(&format!("class {name}:"), lines, "    "))
+        .collect();
     let (b, t) = (spelling.builtins, spelling.typing);
     let tools_type = format!("{b}list[{b}dict[{b}str, {t}Any]]");
     let imports = match spelling.typing {
@@ -734,16 +728,18 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     )];
     stub.extend(types);
     stub.extend(declared);
-    let client = (!docs.is_empty()).then(|| format!("{class} as _Client"));
-    let imported: Vec<String> = client.into_iter().chain(emitter.referenced).collect();
-    let mut client = vec![format!("{}\n\n{sdk}", spelling.imports(&CLIENT_TYPING))];
+    let documented = !docs.is_empty();
+    let imported = documented.then(|| format!("{class} as _Client"));
+    let imported: Vec<String> = imported.into_iter().chain(emitter.referenced).collect();
+    let mut header = format!("{}\n\n{sdk}", spelling.imports(&CLIENT_TYPING));
     if !imported.is_empty() {
-        client[0] += &format!("\nfrom . import {}", imported.join(", "));
+        header += &format!("\nfrom . import {}", imported.join(", "));
     }
+    let docs = documented.then(|| docs.join("\n\n"));
+    let mut client = vec![header];
     client.extend(exports);
     client.push(format!("TOOLS: {tools_type}"));
     client.push(declare_caller(spelling));
-    let docs = (!docs.is_empty()).then(|| docs.join("\n\n"));
     client.push(block("class Docs:", docs.as_slice(), "    "));
     Ok(vec![
         ("__init__.py", module.join("\n\n") + "\n"),

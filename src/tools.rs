@@ -107,17 +107,13 @@ pub struct Note {
     facts: Vec<String>,
 }
 
-fn note(description: &str, facts: &[String]) -> String {
-    if facts.is_empty() {
-        return description.into();
-    }
-    let text = format!("{description} ({})", facts.join(", "));
-    text.trim_start().into()
-}
-
-fn join(description: &mut String, more: &str) {
-    if !description.contains(more) {
-        *description = format!("{description} {more}").trim().into();
+impl Note {
+    fn text(&self) -> String {
+        if self.facts.is_empty() {
+            return self.description.clone();
+        }
+        let text = format!("{} ({})", self.description, self.facts.join(", "));
+        text.trim_start().into()
     }
 }
 
@@ -163,9 +159,7 @@ pub fn section(lead: &[&str], notes: &Notes, item: impl Fn(&str, &str) -> String
     if notes.is_empty() {
         return Vec::new();
     }
-    let items = notes
-        .iter()
-        .map(|entry| item(&entry.path, &note(&entry.description, &entry.facts)));
+    let items = notes.iter().map(|note| item(&note.path, &note.text()));
     lead.iter()
         .map(|line| line.to_string())
         .chain(items)
@@ -211,7 +205,9 @@ fn walk<'v>(
         let path = plain(path);
         match notes.iter_mut().find(|note| note.path == path) {
             Some(note) => {
-                join(&mut note.description, &description);
+                if !note.description.contains(&description) {
+                    note.description = format!("{} {description}", note.description).trim().into();
+                }
                 for fact in facts {
                     if !note.facts.contains(&fact) {
                         note.facts.push(fact);
