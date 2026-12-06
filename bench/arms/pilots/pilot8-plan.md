@@ -127,3 +127,35 @@ Predictions:
 - R3. In every cell, flong-next-py costs less than flong-py per run (direction only).
 - R4. Success: no detectable difference between flong-next-py and either other arm in any cell (McNemar p > 0.05).
 - R5. flong-next-py programs fail no more often than flong-py programs, within 0.2 per episode, in every cell. The compact index keeps the client's other effects.
+
+## Outcome of stage 2 (added after it ran)
+
+1,593 scored episodes, no harness errors. Spend $45.15 ($34.15 agent, $11.00 judge). flong-py records carry 468bdea and flong-next-py records 1178f60.
+
+The call limit stopped two episodes, both Sonnet on MCP-Atlas with all servers on task `68993ef3cf3e953b8ab83fbb`, the museum task of pilot 7's outlier. The raw-py episode (run 1) and the flong-py episode (run 2) each made 5,000 calls scanning museum object numbers; 145,349 and 24,672 further calls were refused.
+
+Cost per successful run; Holm-adjusted p over the two comparisons of each cell:
+
+| | MCPMark, Haiku | MCPMark, Sonnet | Atlas all, Haiku | Atlas all, Sonnet | Atlas per-task, Haiku |
+| --- | --- | --- | --- | --- | --- |
+| flong-next-py vs raw-py | -5.7% [-14.8%, +4.0%], p = 0.49 | -11.4% [-18.4%, -4.4%], p = 0.003 | -27.5% [-38.9%, -11.8%], p = 0.007 | -6.9% [-19.9%, +8.3%], p = 0.66 | -21.3% [-41.0%, -1.1%], p = 0.08 |
+| flong-next-py vs flong-py | +3.3% [-4.7%, +12.5%], p = 0.49 | -1.2% [-6.7%, +5.5%], p = 0.70 | -13.8% [-30.1%, +9.3%], p = 0.20 | -3.5% [-18.3%, +17.0%], p = 0.72 | -13.2% [-32.8%, +10.5%], p = 0.26 |
+| flong-py vs raw-py | -8.7% [-16.9%, -0.4%] | -10.3% [-17.9%, -3.2%] | -15.8% [-30.7%, +1.8%] | -3.6% [-15.9%, +6.6%] | -9.3% [-25.9%, +8.6%] |
+| Per run: next vs raw / next vs flong-py | -4.1% / +0.1% | -12.7% / -2.6% | -29.3% / -18.1% | -2.9% / +0.7% | -11.7% / -13.2% |
+| Tasks where next is cheaper than raw-py | 35 of 51 | 41 of 51 | 24 of 25 | 16 of 25 | 13 of 25 |
+| Passes: raw-py / flong-py / next | 123 / 129 / 125 | 139 / 139 / 137 | 40 / 41 / 39 | 46 / 46 / 48 | 33 / 37 / 37 |
+| Description characters read: raw-py / flong-py / next | 5,483 / 5,146 / 2,805 | 2,950 / 2,641 / 1,814 | 13,139 / 8,880 / 3,394 | 2,893 / 2,610 / 1,758 | 6,382 / 6,579 / 2,753 |
+| Failed programs per episode: raw-py / flong-py / next | 2.67 / 2.14 / 2.12 | 1.56 / 1.44 / 1.48 | 2.91 / 1.64 / 1.64 | 0.85 / 0.96 / 1.11 | 2.88 / 1.88 / 1.71 |
+
+- R1 holds. In every cell flong-next-py read fewer description characters than both other arms: 26 to 62% of raw-py's and 38 to 69% of flong-py's.
+- R2 holds. With all servers flong-next-py costs less than raw-py per successful run with both models (Haiku -27.5%, Sonnet -6.9%), and Haiku's interval excludes zero (Holm p = 0.007).
+- R3 fails in two cells. flong-next-py cost less per run than flong-py in three cells (-2.6%, -18.1%, -13.2%). It cost about the same in two: +0.1% on MCPMark with Haiku and +0.7% on MCP-Atlas with Sonnet.
+- R4 holds: McNemar p from 0.39 to 1.00 for flong-next-py against either arm.
+- R5 holds. flong-next-py programs failed within 0.15 per episode of flong-py's in every cell, fewer in two.
+
+What this shows:
+
+- The compact index does in Python what the compact index does in TypeScript, where reading is costly. With Haiku on MCP-Atlas with all servers, flong-next-py cut reading to 26% of raw-py's (3,394 against 13,139 characters) and cost 27.5% less per successful run. TypeScript flong saved 22.9% in pilot 7. Against today's flong-py, the index alone saved 18.1% per run [-29.3%, -6.4%].
+- Where reading is cheap, the index adds little. That covers MCPMark, with one server per task, and Sonnet with all servers, which read a description in 40 to 43% of episodes. There, flong-py and flong-next-py save about the same against raw-py, through fewer failed programs.
+- Without the museum task, Sonnet with all servers gives flong-next-py against raw-py -6.5% [-21.2%, +10.4%] and flong-py against raw-py -8.6% [-18.2%, -0.0%].
+- Run-to-run variation is large. flong-py against raw-py repeats stage 1 on the same tasks, and moved between stages by up to 9 points per cell (Sonnet on MCPMark: -1.5% in stage 1, -10.3% here).
