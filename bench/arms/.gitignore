@@ -2,3 +2,4 @@ node_modules
 results/*/*/workspaces/
 .work/
 .venv/
+__pycache__/
