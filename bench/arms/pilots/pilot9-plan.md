@@ -79,3 +79,10 @@ Code: `analysis/compare.py --cost costUsdTiered`, `bridge.py`, `failures.py` and
 - M5. On MCPMark, flong programs fail less often than raw-compact programs, per episode, with every model.
 - M6. Success: no detectable difference between flong and raw JSON in any cell (McNemar p > 0.05).
 - M7. The call limit refuses calls in under 1% of episodes.
+
+## Judge check (run before any episode)
+
+`src/judge-check.mts` on the 25 MCP-Atlas tasks, with Claude Sonnet 5.5 (the judge) and Claude Opus 5.5 (`results/judge-check-pilot9.json`, $3.02):
+- Both judges passed every task's own claims (25 of 25) and failed every other task's claims (25 of 25).
+- On claims with altered digits, Sonnet failed 18 of 21 and Opus 17 of 21. The misses are tasks whose claims rest mostly on words, not numbers.
+- The two judges agreed on pass or fail for 70 of 71 items.
