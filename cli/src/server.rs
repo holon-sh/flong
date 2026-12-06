@@ -15,6 +15,8 @@ use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
+use crate::{osc, shell};
+
 pub struct Server<'a> {
     pub name: &'a str,
     source: Source<'a>,
@@ -25,11 +27,20 @@ enum Source<'a> {
     Command(&'a str),
 }
 
-pub struct Tools(String);
+pub struct Tools {
+    json: String,
+    count: usize,
+}
+
+impl Tools {
+    pub fn count(&self) -> String {
+        shell::count(self.count, "tool")
+    }
+}
 
 impl Display for Tools {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        formatter.write_str(&self.0)
+        formatter.write_str(&self.json)
     }
 }
 
@@ -78,6 +89,12 @@ impl<'a> Server<'a> {
     }
 
     pub fn tools(&self) -> Result<Tools, String> {
+        shell::spin("Listing", format_args!("tools from {}", self.name), || {
+            self.list()
+        })
+    }
+
+    fn list(&self) -> Result<Tools, String> {
         let url = match &self.source {
             Source::Command(command) => {
                 return list_command(command)
@@ -153,8 +170,10 @@ fn list(peer: &mut impl Peer) -> Result<Tools, Box<dyn Error>> {
         let page: Page = parse("tools/list", &peer.call(id, "tools/list", params)?)?;
         tools.extend(page.tools);
         let Some(cursor) = page.next_cursor else {
+            let count = tools.len();
             let tools: Vec<&str> = tools.iter().map(|tool| tool.get()).collect();
-            return Ok(Tools(format!("[{}]", tools.join(","))));
+            let json = format!("[{}]", tools.join(","));
+            return Ok(Tools { json, count });
         };
         params = json!({"cursor": cursor});
     }
@@ -266,9 +285,18 @@ impl Peer for Process {
 fn list_command(command: &str) -> Result<Tools, Box<dyn Error>> {
     let mut child = Command::new("sh")
         .args(["-c", command])
+        .env_remove(osc::TOKEN)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        .stderr(if shell::live() {
+            Stdio::piped()
+        } else {
+            Stdio::inherit()
+        })
         .spawn()?;
+    if let Some(stderr) = child.stderr.take() {
+        shell::forward(stderr, false);
+    }
     let mut process = Process {
         stdin: child.stdin.take().expect("stdin is piped"),
         stdout: BufReader::new(child.stdout.take().expect("stdout is piped")),

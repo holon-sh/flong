@@ -108,6 +108,8 @@ huggingface: hub_repo_details: has no outputSchema; see https://modelcontextprot
 huggingface: hf_fs: parameter operations has no description; see https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema
 ```
 
+On a terminal, flong shows a spinner while it lists tools or type-checks, and colors errors and findings the way cargo does. Piped, its output stays plain. `NO_COLOR` turns colors off and `CLICOLOR_FORCE` turns them on.
+
 ### A server you're writing
 
 Give the command that starts it instead of a URL:

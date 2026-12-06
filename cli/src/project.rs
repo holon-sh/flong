@@ -6,8 +6,8 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
-use crate::Failure;
 use crate::server::Server;
+use crate::{Failure, osc, shell};
 
 struct Language {
     target: &'static str,
@@ -15,6 +15,7 @@ struct Language {
     depends_on_sdk: fn(&str) -> Result<bool, String>,
     unusable: &'static [&'static str],
     checker: &'static str,
+    shown: &'static str,
     checker_directory: Option<&'static str>,
     checker_arguments: &'static [&'static str],
 }
@@ -26,6 +27,7 @@ static LANGUAGES: [Language; 3] = [
         depends_on_sdk: package_json,
         unusable: &["node_modules"],
         checker: "tsc",
+        shown: "tsc",
         checker_directory: Some("node_modules/.bin"),
         checker_arguments: &["--noEmit"],
     },
@@ -35,6 +37,7 @@ static LANGUAGES: [Language; 3] = [
         depends_on_sdk: pyproject_toml,
         unusable: &flong::PYTHON_KEYWORDS,
         checker: "python3",
+        shown: "mypy",
         checker_directory: Some(".venv/bin"),
         checker_arguments: &["-m", "mypy", "."],
     },
@@ -44,6 +47,7 @@ static LANGUAGES: [Language; 3] = [
         depends_on_sdk: go_mod,
         unusable: &["internal", "testdata", "vendor"],
         checker: "go",
+        shown: "go vet",
         checker_directory: None,
         checker_arguments: &["vet", "./..."],
     },
@@ -136,7 +140,7 @@ fn client(
     Ok(serde_json::from_str(&answer).expect("generate answers with files"))
 }
 
-pub fn generate(dir: &Path, servers: &[Server]) -> Result<(), Failure> {
+pub fn generate(dir: &Path, servers: &[Server]) -> Result<String, Failure> {
     let languages = languages(dir)?;
     let mut directories = BTreeSet::new();
     for server in servers {
@@ -155,10 +159,12 @@ pub fn generate(dir: &Path, servers: &[Server]) -> Result<(), Failure> {
         }
     }
     let clients = dir.join("clients");
-    let mut files = Vec::new();
+    let (mut files, mut generated) = (Vec::new(), Vec::new());
     for server in servers {
         let tools = server.tools()?;
         let directory = clients.join(server.directory());
+        let shown = directory.strip_prefix(".").unwrap_or(&directory);
+        generated.push(format!("{} from {}", shown.display(), tools.count()));
         for language in &languages {
             for (file, text) in client(language, server.name, &tools)? {
                 files.push((directory.join(file), text));
@@ -169,7 +175,16 @@ pub fn generate(dir: &Path, servers: &[Server]) -> Result<(), Failure> {
     if languages.iter().any(|language| language.target == "python") && !package.exists() {
         files.push((package, String::new()));
     }
-    Ok(write(&files)?)
+    write(&files)?;
+    let targets: Vec<&str> = languages.iter().map(|language| language.target).collect();
+    for clients in generated {
+        shell::status(
+            "Generated",
+            format_args!("{clients} for {}", targets.join(", ")),
+        );
+    }
+    let names: Vec<&str> = servers.iter().map(|server| server.name).collect();
+    Ok(format!("Generated clients for {}", names.join(", ")))
 }
 
 fn write(files: &[(PathBuf, String)]) -> Result<(), String> {
@@ -190,7 +205,7 @@ fn write(files: &[(PathBuf, String)]) -> Result<(), String> {
     Ok(())
 }
 
-pub fn check(dir: &Path) -> Result<(), Failure> {
+pub fn check(dir: &Path) -> Result<String, Failure> {
     let languages = languages(dir)?;
     let root = dir.canonicalize().map_err(|error| described(dir, error))?;
     let mut passed = true;
@@ -202,15 +217,21 @@ pub fn check(dir: &Path) -> Result<(), Failure> {
             paths.find(|path| path.is_file())
         });
         let checker = installed.unwrap_or(language.checker.into());
-        let status = Command::new(&checker)
+        let mut command = Command::new(&checker);
+        command
             .args(language.checker_arguments)
             .current_dir(&root)
-            .status()
+            .env_remove(osc::TOKEN);
+        let checking = format!("{} with {}", language.target, language.shown);
+        let status = shell::run("Checking", &checking, &mut command)
             .map_err(|error| described(&checker, error))?;
+        if status.success() {
+            shell::status("Checked", checking);
+        }
         passed &= status.success();
     }
     if passed {
-        Ok(())
+        Ok(format!("{} type-checks", dir.display()))
     } else {
         Err(Failure::refused(described(dir, "does not type-check")))
     }
