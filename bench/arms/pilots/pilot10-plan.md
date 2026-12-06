@@ -120,3 +120,20 @@ The smoke test (stage 0, `results/pilot-v10-smoke`, not analysed) found that pro
 A check in the sandbox now lists the workspace, reads its files, and still refuses paths outside it. The `raw-names` client still resolves names and words unknown-name errors as before.
 
 The smoke test runs again on the fixed harness (`results/pilot-v10-smoke2`, also not analysed) before stage 1 starts.
+
+## Amendment 2: the stage 0 gate, and a measure split (before stage 1)
+
+**The repeat smoke test** (`results/pilot-v10-smoke2`, not analysed) passed the gate:
+- 30 episodes with no harness errors;
+- every arm's client behaved as described;
+- programs listed the workspace;
+- MCP-Atlas answers graded in a batch (`results/pilot-v10-smoke`, $0.09);
+- cost per episode matched expectations: on MCPMark, 0.95 times pilot 9's Haiku cost on the same three tasks; on MCP-Atlas, $0.0027 against the $0.0031 estimate.
+
+**The measure split.** It holds two behaviours that the smoke test showed to be different, and it is decided before stage 1. The smoke test prompted the split; no outcome of the stages does.
+
+The "loading from code" failures are now reported as two kinds:
+- (a) **runtime guesses:** Bun, Deno, `require`, or the harness's own tools called from a program;
+- (b) **reads outside the workspace:** a program opens the task's own files by absolute path, though the instructions say the servers manage them.
+
+N5 applies to (a). Kind (b) is reported per arm without a prediction. In the repeat smoke test there were no runtime guesses, and 11 reads outside the workspace, 1 to 3 in each arm.
