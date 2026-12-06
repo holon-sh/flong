@@ -145,3 +145,23 @@ N5 applies to (a). Kind (b) is reported per arm without a prediction. In the rep
 - MCP-Atlas, cost per run only, since its answers were not yet graded.
 
 Nothing in the plan changes because of it: the stages, runs, budget, analysis and predictions stay as written, and stage 2 continues as scheduled. The final analysis uses every run.
+
+## Amendment 3: Sonnet runs four arms (before any Sonnet episode)
+
+At the author's request, the Sonnet stage drops `flong`, the old build (41b74be). The study's interest is the current flong, `flong-next`. The decision came after the interim look above.
+
+The comparisons it removes are not primary:
+- old against new flong;
+- forgiving names against the old flong.
+
+Everything else stands:
+- The primary comparison (`flong-next` against `raw`) is unchanged.
+- So are the rungs raw → compact → names.
+- For Sonnet, the last rung is names → `flong-next`. It combines the typed client with the new build's hints and result types.
+
+Changes to the analysis and estimates:
+- Sonnet's analysis uses complete groups of its four arms.
+- Haiku keeps all five arms.
+- The Sonnet estimate falls to about $27.
+
+Before each set's gate, any Haiku episode that ended in a harness error runs again; there was one, on MCPMark.
