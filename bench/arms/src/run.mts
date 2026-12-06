@@ -64,6 +64,14 @@ const judgeFailure = (grade: Grade | undefined) => {
 const done = new Set(fs.existsSync(runsFile) ? fs.readFileSync(runsFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((r) => !r.harnessError).map((r) => `${r.model}|${r.task}|${r.rep}|${r.arm}`) : []);
 const tasks = await adapter.tasks(opt.tasks ? opt.tasks.split(",") : []);
 const arms = opt.arms!.split(",") as Arm[];
+// The harness commit (bench/arms), and whether its source differs from that commit, in every record.
+const harnessCommit = (() => {
+  try {
+    const head = execFileSync("git", ["rev-parse", "--short=7", "HEAD"], { cwd: import.meta.dirname }).toString().trim();
+    const dirty = execFileSync("git", ["status", "--porcelain", "--", "."], { cwd: import.meta.dirname }).toString().trim() !== "";
+    return dirty ? `${head}+changes` : head;
+  } catch { return "unknown"; }
+})();
 const builds = Object.fromEntries(arms.map((a) => [a, buildOf(flongBinary(a))]));
 for (const a of arms.filter((a) => a.startsWith("flong"))) console.log(`${a}: flong ${builds[a].commit.slice(0, 7)} (binary sha256 ${builds[a].sha256.slice(0, 12)})`);
 if (arms.some((a) => language(a) === "Python")) await pythonRuntime();  // before any episode, so a failure costs nothing
@@ -103,7 +111,7 @@ async function job({ model, task, rep, taskIndex }: (typeof jobs)[number], slot:
       await prepared?.cleanup().catch(() => {});
     }
     const { messages, ...rest } = ep ?? ({} as Partial<Episode>);
-    const record = { bench: adapter.name, task: task.id, rep, ...rest, model, arm, position, flong: builds[arm].commit, pass: grade?.pass ?? false, score: grade?.score, grade: grade?.details, harnessError: error ?? (rest.stop === "harness_error" ? rest.error : undefined) ?? judgeFailure(grade), at: new Date().toISOString() };
+    const record = { bench: adapter.name, task: task.id, rep, ...rest, model, arm, position, flong: builds[arm].commit, harness: harnessCommit, pass: grade?.pass ?? false, score: grade?.score, grade: grade?.details, harnessError: error ?? (rest.stop === "harness_error" ? rest.error : undefined) ?? judgeFailure(grade), at: new Date().toISOString() };
     fs.appendFileSync(runsFile, JSON.stringify(record) + "\n");
     fs.writeFileSync(path.join(out, "transcripts", `${model}__${task.id.replace(/[^\w.-]/g, "_")}__${rep}__${arm}.json`), JSON.stringify({ system: adapter.system, prompt: task.prompt, messages, finalText: ep?.finalText }));
     console.log(`[${++finished}] ${model} ${task.id} #${rep} ${arm}: ${(record.grade as any)?.pending ? "GRADE PENDING" : record.pass ? "PASS" : "FAIL"} turns=${rest.turns ?? "-"} calls=${rest.toolCalls ?? "-"} $${(rest.costUsd ?? 0).toFixed(4)}${record.harnessError ? " HARNESS: " + record.harnessError.split("\n")[0] : ""}`);
