@@ -1,4 +1,4 @@
-"""Where the turns of code-mode episodes go, per arm (Haiku pilots).
+"""Where the turns of code-mode episodes go, per arm (every model in the directory; split by model to compare models).
 
   doc        the turn reads an API description (workspace tool, or a program opening one)
   recover    the turn follows a failed call or program
@@ -44,7 +44,8 @@ def analyse(f):
 
 for d in sys.argv[1:]:
     for arm in ("raw", "flong", "flong-next"):
-        rs = [analyse(f) for f in glob.glob(f"{d}/transcripts/claude-haiku*__{arm}.json")]
+        rs = [analyse(f) for f in glob.glob(f"{d}/transcripts/*__{arm}.json")]
+        if not rs: continue
         keys = ["turns", "doc", "recover", "other", "first_ok_program_turn", "programs", "code_chars", "prog_digs_content_text", "prog_json_parse"]
         print(f"{d.split('results/')[-1]:18} {arm:5} n={len(rs):2} " + " ".join(f"{k}={st.mean(r[k] for r in rs):.1f}" for k in keys))
         fails = collections.Counter()
