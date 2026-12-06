@@ -204,3 +204,28 @@ Reported, in addition to the plan's second-judge measures:
 - The primary comparison and the 2x2 recomputed with Gemini's grades for every answer it graded, as a sensitivity analysis.
 
 **Code test.** Before this amendment, 3 interim answers were graded with Gemini to test the code ($0.03). All three matched Sonnet's grades. They are graded again in the run above, and the test is not analysed.
+
+## Amendment 6: the run stops at the end of the current round (6 December 2026, before any analysis of Sonnet or Opus records)
+
+The traces suggest changes to flong (see `analysis/why_fail.py` and `analysis/fail_taxonomy.py`, exploratory). The remaining budget goes to developing and testing those changes, and then to a new pre-registered run of the changed flong on tasks it was not developed on.
+
+This run therefore stops when the round in progress is complete:
+
+| Set | Ends with |
+| --- | --- |
+| MCPMark | Haiku x 5; Sonnet x 1; Opus x 1 |
+| MCP-Atlas, all servers | Haiku x 5 |
+| MCP-Atlas, each task's tools | Haiku x 5 (already complete) |
+
+MCP-Atlas runs no Sonnet or Opus.
+
+**What decided it.** The redirected budget, not a result. No Sonnet or Opus record of this run has been analysed. The Haiku records were analysed in amendment 3 (interim) and in the exploratory failure analysis.
+
+**Episodes left out.** Any started after a set's last complete round are not analysed, and the report counts them.
+
+**What changes in the analysis:**
+- With one run of Sonnet and Opus, those cells are reported as exploratory, with intervals over the 51 tasks.
+- The confirmatory test stays the three MCPMark cells, flong against raw JSON in cost per successful run, Holm-corrected across the three models, now with one run for Sonnet and Opus.
+- Haiku has all five runs on every set, so every arm held every position.
+
+**Judges.** Unchanged: the Sonnet judge, the Opus second judge on the 20% sample, and Gemini 3.1 Pro on the sample and then the rest. They apply to the Haiku MCP-Atlas answers, the only MCP-Atlas answers this run has.
