@@ -1,0 +1,1185 @@
+{
+ "mcpmark|claude-haiku-5-5": {
+  "arms": {
+   "raw": {
+    "runs": 128,
+    "passed": 107,
+    "coverage": null,
+    "usd_per_1000": 6.365659296875,
+    "tokens": 104642.5859375,
+    "output": 6312.71875,
+    "turns": 8.6640625,
+    "median_s": 25.627499999999998,
+    "mean_s": 32.8209375,
+    "hit_limit": 0
+   },
+   "raw-compact": {
+    "runs": 128,
+    "passed": 105,
+    "coverage": null,
+    "usd_per_1000": 7.7686642578125005,
+    "tokens": 107422.5,
+    "output": 6444.296875,
+    "turns": 8.6953125,
+    "median_s": 24.067500000000003,
+    "mean_s": 33.0370546875,
+    "hit_limit": 0
+   },
+   "flong-full": {
+    "runs": 128,
+    "passed": 105,
+    "coverage": null,
+    "usd_per_1000": 6.7634673828125,
+    "tokens": 102512.2265625,
+    "output": 6269.4296875,
+    "turns": 8.390625,
+    "median_s": 23.9735,
+    "mean_s": 33.5820859375,
+    "hit_limit": 0
+   },
+   "flong": {
+    "runs": 128,
+    "passed": 101,
+    "coverage": null,
+    "usd_per_1000": 5.8301517968750005,
+    "tokens": 90438.21875,
+    "output": 6107.7734375,
+    "turns": 8.4296875,
+    "median_s": 24.743,
+    "mean_s": 32.64259375,
+    "hit_limit": 0
+   }
+  },
+  "pairs": {
+   "flong vs raw": {
+    "per_success": [
+     -0.029715986966716512,
+     -0.1310068475259557,
+     0.09284985753259223,
+     0.5994
+    ],
+    "per_run": [
+     -0.08412443629568567,
+     -0.13069198097421453,
+     -0.031052995488932145,
+     0.0038
+    ],
+    "geo": [
+     -0.09113747841590047,
+     -0.13460212517487247,
+     -0.044644651326428475
+    ],
+    "cheaper": [
+     39,
+     51,
+     0.0001980394513374506
+    ],
+    "mcnemar": [
+     6,
+     12,
+     0.237884521484375
+    ],
+    "per_task": {
+     "filesystem/desktop/music_report": 1.169278401580131,
+     "filesystem/desktop_template/budget_computation": 0.8351838588435317,
+     "filesystem/desktop_template/file_arrangement": 0.9543627288013419,
+     "filesystem/desktop/timeline_extraction": 0.9197997040959914,
+     "filesystem/desktop_template/contact_information": 0.6691763522771125,
+     "filesystem/desktop/project_management": 0.8195698533042413,
+     "filesystem/file_context/duplicates_searching": 0.9814324657818497,
+     "filesystem/file_context/file_merging": 0.725207057843113,
+     "filesystem/file_context/file_splitting": 0.8074594485033997,
+     "filesystem/file_context/pattern_matching": 0.8516964442279591,
+     "filesystem/file_context/uppercase": 0.8933581974607784,
+     "filesystem/file_property/size_classification": 0.9711159660547988,
+     "filesystem/file_property/time_classification": 0.7854013309103074,
+     "filesystem/folder_structure/structure_analysis": 1.0943259220140968,
+     "filesystem/legal_document/dispute_review": 1.1803336552935937,
+     "filesystem/legal_document/individual_comments": 0.8924022243993205,
+     "filesystem/folder_structure/structure_mirror": 0.7011152228712351,
+     "filesystem/legal_document/solution_tracing": 1.3090125445951173,
+     "filesystem/papers/find_math_paper": 0.9500205299943982,
+     "filesystem/student_database/duplicate_name": 0.8611818079484722,
+     "filesystem/papers/organize_legacy_papers": 0.6331811324308134,
+     "filesystem/papers/author_folders": 0.7723932741238779,
+     "filesystem/student_database/english_talent": 0.8283415515004859,
+     "filesystem/student_database/gradebased_score": 1.1059603769616855,
+     "filesystem/threestudio/code_locating": 1.010621247372246,
+     "filesystem/threestudio/output_analysis": 0.7495729541701504,
+     "filesystem/threestudio/requirements_completion": 0.9596934573202721,
+     "filesystem/votenet/dataset_comparison": 1.2555935252094097,
+     "filesystem/votenet/requirements_writing": 0.7164778770845874,
+     "filesystem/votenet/debugging": 0.8932159564735307,
+     "postgres/chinook/employee_hierarchy_management": 0.9502141430207101,
+     "postgres/chinook/customer_data_migration": 1.226327429094986,
+     "postgres/dvdrental/customer_analytics_optimization": 0.6429454415097831,
+     "postgres/chinook/sales_and_music_charts": 0.8547464843613466,
+     "postgres/dvdrental/customer_analysis_fix": 0.8200643740123276,
+     "postgres/dvdrental/film_inventory_management": 1.221209837804716,
+     "postgres/employees/employee_demographics_report": 0.8277777719374416,
+     "postgres/employees/employee_performance_analysis": 0.9736337709616412,
+     "postgres/employees/employee_project_tracking": 0.7795979867809903,
+     "postgres/employees/employee_retention_analysis": 0.890016014785937,
+     "postgres/employees/executive_dashboard_automation": 1.1489915043226284,
+     "postgres/employees/management_structure_analysis": 0.8918644262055001,
+     "postgres/lego/consistency_enforcement": 0.9727763107137589,
+     "postgres/lego/database_security_policies": 1.2733376461806418,
+     "postgres/lego/transactional_inventory_transfer": 0.703190837692985,
+     "postgres/security/user_permission_audit": 0.9995548102623469,
+     "postgres/sports/participant_report_optimization": 0.9738898503926032,
+     "postgres/sports/baseball_player_analysis": 0.7294113173896387,
+     "postgres/sports/team_roster_management": 1.106835560146354,
+     "postgres/vectors/dba_vector_analysis": 0.9734923249663893,
+     "postgres/security/rls_business_access": 0.8788624416462899
+    }
+   },
+   "raw-compact vs raw": {
+    "per_success": [
+     0.24364789975337908,
+     -0.08935848645806399,
+     0.8149563700184106,
+     0.4974
+    ],
+    "per_run": [
+     0.22040214461780194,
+     -0.0952634758876938,
+     0.7846388371943,
+     0.61
+    ],
+    "geo": [
+     -0.005169401220997405,
+     -0.07383662580669215,
+     0.08706537972760109
+    ],
+    "cheaper": [
+     30,
+     51,
+     0.2624375357110438
+    ],
+    "mcnemar": [
+     5,
+     7,
+     0.7744140625
+    ],
+    "per_task": {
+     "filesystem/desktop/music_report": 1.2479463276645195,
+     "filesystem/desktop_template/budget_computation": 0.9448080417953805,
+     "filesystem/desktop_template/file_arrangement": 0.8807273885040009,
+     "filesystem/desktop/timeline_extraction": 0.9365900861304943,
+     "filesystem/desktop_template/contact_information": 0.8896639185616371,
+     "filesystem/desktop/project_management": 1.0256163252833577,
+     "filesystem/file_context/duplicates_searching": 0.9776982086653773,
+     "filesystem/file_context/file_merging": 0.9162331342191109,
+     "filesystem/file_context/file_splitting": 0.8864783303086662,
+     "filesystem/file_context/pattern_matching": 0.8887123234291281,
+     "filesystem/file_context/uppercase": 1.0437674653992564,
+     "filesystem/file_property/size_classification": 1.1627854068422365,
+     "filesystem/file_property/time_classification": 0.7927008533837484,
+     "filesystem/folder_structure/structure_analysis": 0.8572484669023345,
+     "filesystem/legal_document/dispute_review": 1.0562210353083086,
+     "filesystem/legal_document/individual_comments": 0.9220200026783009,
+     "filesystem/folder_structure/structure_mirror": 0.8818897135521031,
+     "filesystem/legal_document/solution_tracing": 1.5107928324786613,
+     "filesystem/papers/find_math_paper": 1.2755850285206651,
+     "filesystem/student_database/duplicate_name": 1.3165481725384534,
+     "filesystem/papers/organize_legacy_papers": 0.7175451586746644,
+     "filesystem/papers/author_folders": 0.8363599277129165,
+     "filesystem/student_database/english_talent": 0.7843337835540121,
+     "filesystem/student_database/gradebased_score": 0.9171099532464156,
+     "filesystem/threestudio/code_locating": 1.4779327197436383,
+     "filesystem/threestudio/output_analysis": 0.8080437974579957,
+     "filesystem/threestudio/requirements_completion": 1.0797707448013503,
+     "filesystem/votenet/dataset_comparison": 1.039920535764657,
+     "filesystem/votenet/requirements_writing": 0.7950223212522984,
+     "filesystem/votenet/debugging": 4.962906822863497,
+     "postgres/chinook/employee_hierarchy_management": 0.855498972400941,
+     "postgres/chinook/customer_data_migration": 1.6815509383260299,
+     "postgres/dvdrental/customer_analytics_optimization": 0.765202483926176,
+     "postgres/chinook/sales_and_music_charts": 1.0226578482811355,
+     "postgres/dvdrental/customer_analysis_fix": 0.7157254561251085,
+     "postgres/dvdrental/film_inventory_management": 1.0316753035407855,
+     "postgres/employees/employee_demographics_report": 0.8610207319085951,
+     "postgres/employees/employee_performance_analysis": 1.0765723366296702,
+     "postgres/employees/employee_project_tracking": 0.7543082919997279,
+     "postgres/employees/employee_retention_analysis": 0.7751659857208393,
+     "postgres/employees/executive_dashboard_automation": 1.06468525917778,
+     "postgres/employees/management_structure_analysis": 0.9351836876768268,
+     "postgres/lego/consistency_enforcement": 0.9112679971408798,
+     "postgres/lego/database_security_policies": 1.2028259102596004,
+     "postgres/lego/transactional_inventory_transfer": 0.7755946587495536,
+     "postgres/security/user_permission_audit": 0.9673824035138494,
+     "postgres/sports/participant_report_optimization": 0.8699356502346327,
+     "postgres/sports/baseball_player_analysis": 1.010284255559208,
+     "postgres/sports/team_roster_management": 1.1176779911516803,
+     "postgres/vectors/dba_vector_analysis": 1.0769161729726535,
+     "postgres/security/rls_business_access": 0.7652218648807086
+    }
+   },
+   "flong-full vs raw": {
+    "per_success": [
+     0.08273079213410672,
+     -0.10549893855745596,
+     0.3561301428128443,
+     0.5974
+    ],
+    "per_run": [
+     0.06249283340262801,
+     -0.10644202651348067,
+     0.31742119186929263,
+     0.6976
+    ],
+    "geo": [
+     -0.03545670520719024,
+     -0.09923155227672231,
+     0.039581493580951976
+    ],
+    "cheaper": [
+     32,
+     51,
+     0.09191454981585423
+    ],
+    "mcnemar": [
+     7,
+     9,
+     0.803619384765625
+    ],
+    "per_task": {
+     "filesystem/desktop/music_report": 1.0633521119316718,
+     "filesystem/desktop_template/budget_computation": 0.8287738169745203,
+     "filesystem/desktop_template/file_arrangement": 0.8539136604406421,
+     "filesystem/desktop/timeline_extraction": 0.9513910744064735,
+     "filesystem/desktop_template/contact_information": 0.6956640359153872,
+     "filesystem/desktop/project_management": 0.9578317237729859,
+     "filesystem/file_context/duplicates_searching": 1.1921704943792104,
+     "filesystem/file_context/file_merging": 0.8229196647783295,
+     "filesystem/file_context/file_splitting": 1.0146009785283039,
+     "filesystem/file_context/pattern_matching": 0.7864775450560156,
+     "filesystem/file_context/uppercase": 1.2362081105463507,
+     "filesystem/file_property/size_classification": 1.109315692713291,
+     "filesystem/file_property/time_classification": 0.9096954241266487,
+     "filesystem/folder_structure/structure_analysis": 0.9664719084775721,
+     "filesystem/legal_document/dispute_review": 1.2318542340222631,
+     "filesystem/legal_document/individual_comments": 0.806272016690043,
+     "filesystem/folder_structure/structure_mirror": 0.792448345608985,
+     "filesystem/legal_document/solution_tracing": 0.9515894031971718,
+     "filesystem/papers/find_math_paper": 0.7749889718059833,
+     "filesystem/student_database/duplicate_name": 0.7801538891382899,
+     "filesystem/papers/organize_legacy_papers": 0.736266928689207,
+     "filesystem/papers/author_folders": 0.8957713420396743,
+     "filesystem/student_database/english_talent": 0.8831097113962675,
+     "filesystem/student_database/gradebased_score": 0.8764512291650832,
+     "filesystem/threestudio/code_locating": 1.404750686508343,
+     "filesystem/threestudio/output_analysis": 0.6161953519547907,
+     "filesystem/threestudio/requirements_completion": 0.8807472764094049,
+     "filesystem/votenet/dataset_comparison": 1.3586708198980462,
+     "filesystem/votenet/requirements_writing": 0.6897446162014204,
+     "filesystem/votenet/debugging": 2.710030509189867,
+     "postgres/chinook/employee_hierarchy_management": 1.012496466879692,
+     "postgres/chinook/customer_data_migration": 1.7022516312031826,
+     "postgres/dvdrental/customer_analytics_optimization": 0.7689786761644849,
+     "postgres/chinook/sales_and_music_charts": 1.0966069755690677,
+     "postgres/dvdrental/customer_analysis_fix": 0.6775672643439118,
+     "postgres/dvdrental/film_inventory_management": 0.8183942769160929,
+     "postgres/employees/employee_demographics_report": 1.0626036148644031,
+     "postgres/employees/employee_performance_analysis": 0.905185818404239,
+     "postgres/employees/employee_project_tracking": 0.8416465184354242,
+     "postgres/employees/employee_retention_analysis": 0.8295589557763362,
+     "postgres/employees/executive_dashboard_automation": 1.0776196298760539,
+     "postgres/employees/management_structure_analysis": 1.0233936746661914,
+     "postgres/lego/consistency_enforcement": 0.9168890899601767,
+     "postgres/lego/database_security_policies": 1.6584430621215889,
+     "postgres/lego/transactional_inventory_transfer": 0.9021138566299746,
+     "postgres/security/user_permission_audit": 1.1155118405148199,
+     "postgres/sports/participant_report_optimization": 1.129249814152302,
+     "postgres/sports/baseball_player_analysis": 0.9109806086197815,
+     "postgres/sports/team_roster_management": 0.7865407937573753,
+     "postgres/vectors/dba_vector_analysis": 1.36352549233974,
+     "postgres/security/rls_business_access": 0.7811554119763389
+    }
+   },
+   "flong vs raw-compact": {
+    "per_success": [
+     -0.21980810386469107,
+     -0.4631232223591598,
+     0.0702775857500646,
+     0.2896
+    ],
+    "per_run": [
+     -0.24952969990794094,
+     -0.48536495211993436,
+     -0.0009192339301595798,
+     0.0466
+    ],
+    "geo": [
+     -0.08641478991540408,
+     -0.1622733334458486,
+     -0.025399017309102878
+    ],
+    "cheaper": [
+     33,
+     51,
+     0.04887389231827033
+    ],
+    "mcnemar": [
+     6,
+     10,
+     0.454498291015625
+    ],
+    "per_task": {
+     "filesystem/desktop/music_report": 0.9369620917659076,
+     "filesystem/desktop_template/budget_computation": 0.8839720047857188,
+     "filesystem/desktop_template/file_arrangement": 1.083607415028182,
+     "filesystem/desktop/timeline_extraction": 0.9820728595325282,
+     "filesystem/desktop_template/contact_information": 0.7521675750984735,
+     "filesystem/desktop/project_management": 0.7990998515724779,
+     "filesystem/file_context/duplicates_searching": 1.0038194374126654,
+     "filesystem/file_context/file_merging": 0.7915093121590652,
+     "filesystem/file_context/file_splitting": 0.9108620266242125,
+     "filesystem/file_context/pattern_matching": 0.9583488624774078,
+     "filesystem/file_context/uppercase": 0.8558977234637754,
+     "filesystem/file_property/size_classification": 0.8351635308978015,
+     "filesystem/file_property/time_classification": 0.99079157989766,
+     "filesystem/folder_structure/structure_analysis": 1.276556289413315,
+     "filesystem/legal_document/dispute_review": 1.1175062944557406,
+     "filesystem/legal_document/individual_comments": 0.9678772931249364,
+     "filesystem/folder_structure/structure_mirror": 0.795014628356715,
+     "filesystem/legal_document/solution_tracing": 0.8664407961530397,
+     "filesystem/papers/find_math_paper": 0.7447724054084941,
+     "filesystem/student_database/duplicate_name": 0.654121000592038,
+     "filesystem/papers/organize_legacy_papers": 0.8824268755437291,
+     "filesystem/papers/author_folders": 0.923517792436613,
+     "filesystem/student_database/english_talent": 1.0561084692120029,
+     "filesystem/student_database/gradebased_score": 1.2059190646080886,
+     "filesystem/threestudio/code_locating": 0.6838073437791863,
+     "filesystem/threestudio/output_analysis": 0.9276390172515557,
+     "filesystem/threestudio/requirements_completion": 0.888793720278864,
+     "filesystem/votenet/dataset_comparison": 1.2073937209886596,
+     "filesystem/votenet/requirements_writing": 0.9012047309011527,
+     "filesystem/votenet/debugging": 0.1799783853201909,
+     "postgres/chinook/employee_hierarchy_management": 1.110713365737837,
+     "postgres/chinook/customer_data_migration": 0.7292835448183239,
+     "postgres/dvdrental/customer_analytics_optimization": 0.8402291615820371,
+     "postgres/chinook/sales_and_music_charts": 0.8358088541519422,
+     "postgres/dvdrental/customer_analysis_fix": 1.1457806439526452,
+     "postgres/dvdrental/film_inventory_management": 1.183715296482754,
+     "postgres/employees/employee_demographics_report": 0.9613912200494116,
+     "postgres/employees/employee_performance_analysis": 0.904383047784518,
+     "postgres/employees/employee_project_tracking": 1.0335270008953734,
+     "postgres/employees/employee_retention_analysis": 1.1481618533071942,
+     "postgres/employees/executive_dashboard_automation": 1.079184194970404,
+     "postgres/employees/management_structure_analysis": 0.953678339301512,
+     "postgres/lego/consistency_enforcement": 1.0674975021243613,
+     "postgres/lego/database_security_policies": 1.058621730143661,
+     "postgres/lego/transactional_inventory_transfer": 0.9066473444088681,
+     "postgres/security/user_permission_audit": 1.0332571758920122,
+     "postgres/sports/participant_report_optimization": 1.1194964249711261,
+     "postgres/sports/baseball_player_analysis": 0.721986226525819,
+     "postgres/sports/team_roster_management": 0.9902991460052335,
+     "postgres/vectors/dba_vector_analysis": 0.9039629540331079,
+     "postgres/security/rls_business_access": 1.148506703716963
+    }
+   },
+   "flong vs flong-full": {
+    "per_success": [
+     -0.10385479005283105,
+     -0.2794425568549218,
+     0.11075341182003062,
+     0.3806
+    ],
+    "per_run": [
+     -0.13799365519367557,
+     -0.3054063665813327,
+     0.016298304351909376,
+     0.1194
+    ],
+    "geo": [
+     -0.05772760384039666,
+     -0.11886122672695665,
+     0.0022384215504287486
+    ],
+    "cheaper": [
+     30,
+     51,
+     0.2624375357110438
+    ],
+    "mcnemar": [
+     9,
+     13,
+     0.5234670639038086
+    ],
+    "per_task": {
+     "filesystem/desktop/music_report": 1.0996154410753318,
+     "filesystem/desktop_template/budget_computation": 1.0077343682169058,
+     "filesystem/desktop_template/file_arrangement": 1.1176337527014915,
+     "filesystem/desktop/timeline_extraction": 0.9667945483615237,
+     "filesystem/desktop_template/contact_information": 0.9619246040174825,
+     "filesystem/desktop/project_management": 0.8556511889957888,
+     "filesystem/file_context/duplicates_searching": 0.8232316354154557,
+     "filesystem/file_context/file_merging": 0.8812610621456745,
+     "filesystem/file_context/file_splitting": 0.7958394143031811,
+     "filesystem/file_context/pattern_matching": 1.082925316281342,
+     "filesystem/file_context/uppercase": 0.7226600358300129,
+     "filesystem/file_property/size_classification": 0.8754189383903265,
+     "filesystem/file_property/time_classification": 0.8633673536000583,
+     "filesystem/folder_structure/structure_analysis": 1.1322894255022125,
+     "filesystem/legal_document/dispute_review": 0.9581764000108651,
+     "filesystem/legal_document/individual_comments": 1.1068252474678018,
+     "filesystem/folder_structure/structure_mirror": 0.884745645260245,
+     "filesystem/legal_document/solution_tracing": 1.375606475016501,
+     "filesystem/papers/find_math_paper": 1.2258503856906933,
+     "filesystem/student_database/duplicate_name": 1.103861455974642,
+     "filesystem/papers/organize_legacy_papers": 0.8599885554524096,
+     "filesystem/papers/author_folders": 0.8622661139896882,
+     "filesystem/student_database/english_talent": 0.9379826094209872,
+     "filesystem/student_database/gradebased_score": 1.261861858548861,
+     "filesystem/threestudio/code_locating": 0.7194310400262215,
+     "filesystem/threestudio/output_analysis": 1.2164534376837453,
+     "filesystem/threestudio/requirements_completion": 1.089635452785857,
+     "filesystem/votenet/dataset_comparison": 0.9241337245350045,
+     "filesystem/votenet/requirements_writing": 1.0387582015940815,
+     "filesystem/votenet/debugging": 0.3295962733425269,
+     "postgres/chinook/employee_hierarchy_management": 0.9384863790676491,
+     "postgres/chinook/customer_data_migration": 0.7204148943762182,
+     "postgres/dvdrental/customer_analytics_optimization": 0.8361030824894509,
+     "postgres/chinook/sales_and_music_charts": 0.7794465140236672,
+     "postgres/dvdrental/customer_analysis_fix": 1.2103069572087366,
+     "postgres/dvdrental/film_inventory_management": 1.4922023189195914,
+     "postgres/employees/employee_demographics_report": 0.7790089929658979,
+     "postgres/employees/employee_performance_analysis": 1.0756175706310442,
+     "postgres/employees/employee_project_tracking": 0.9262772074792412,
+     "postgres/employees/employee_retention_analysis": 1.072878556235973,
+     "postgres/employees/executive_dashboard_automation": 1.0662310452295525,
+     "postgres/employees/management_structure_analysis": 0.8714773681754548,
+     "postgres/lego/consistency_enforcement": 1.0609530873096216,
+     "postgres/lego/database_security_policies": 0.7677909934102319,
+     "postgres/lego/transactional_inventory_transfer": 0.7794923362777001,
+     "postgres/security/user_permission_audit": 0.8960503815011435,
+     "postgres/sports/participant_report_optimization": 0.8624219709291486,
+     "postgres/sports/baseball_player_analysis": 0.8006880832455515,
+     "postgres/sports/team_roster_management": 1.4072195224088786,
+     "postgres/vectors/dba_vector_analysis": 0.7139524199844085,
+     "postgres/security/rls_business_access": 1.1250801417643004
+    }
+   }
+  },
+  "factorial": {
+   "brevity": [
+    -0.031805075367370206,
+    -0.06593257805272268,
+    0.005791284408528163
+   ],
+   "typing": [
+    -0.061281464650357775,
+    -0.09693022332195267,
+    -0.02514222100654162
+   ],
+   "interaction": [
+    -0.05283130885188514,
+    -0.17753742865866906,
+    0.054186020746086694
+   ]
+  }
+ },
+ "atlas-all|claude-haiku-5-5": {
+  "arms": {
+   "raw": {
+    "runs": 34,
+    "passed": 17,
+    "coverage": 0.613764705882353,
+    "usd_per_1000": 3.732535294117647,
+    "tokens": 78151.32352941176,
+    "output": 2665.5,
+    "turns": 7.911764705882353,
+    "median_s": 18.733,
+    "mean_s": 35.22432352941176,
+    "hit_limit": 0
+   },
+   "raw-compact": {
+    "runs": 34,
+    "passed": 19,
+    "coverage": 0.6861470588235294,
+    "usd_per_1000": 2.7284826470588235,
+    "tokens": 41827.08823529412,
+    "output": 2251.1470588235293,
+    "turns": 7.764705882352941,
+    "median_s": 19.528,
+    "mean_s": 37.243941176470585,
+    "hit_limit": 0
+   },
+   "flong-full": {
+    "runs": 34,
+    "passed": 16,
+    "coverage": 0.6224117647058823,
+    "usd_per_1000": 3.0193205882352943,
+    "tokens": 55246.117647058825,
+    "output": 2341.294117647059,
+    "turns": 8.058823529411764,
+    "median_s": 19.8435,
+    "mean_s": 41.20814705882353,
+    "hit_limit": 0
+   },
+   "flong": {
+    "runs": 34,
+    "passed": 16,
+    "coverage": 0.6190588235294118,
+    "usd_per_1000": 3.067572205882353,
+    "tokens": 49137.08823529412,
+    "output": 2555.1176470588234,
+    "turns": 7.676470588235294,
+    "median_s": 20.505,
+    "mean_s": 32.62229411764706,
+    "hit_limit": 0
+   }
+  },
+  "pairs": {
+   "flong vs raw": {
+    "per_success": [
+     -0.12678776972677452,
+     -0.43112809260531604,
+     0.4534795172279349,
+     0.5556
+    ],
+    "per_run": [
+     -0.17815319503696436,
+     -0.32185573169274706,
+     0.03466363779161252,
+     0.0932
+    ],
+    "geo": [
+     -0.10019816031799411,
+     -0.28246122457824796,
+     0.11837318980144063
+    ],
+    "cheaper": [
+     15,
+     25,
+     0.42435622215270996
+    ],
+    "mcnemar": [
+     4,
+     5,
+     1.0
+    ],
+    "per_task": {
+     "68993ef3cf3e953b8ab83fd3": 0.18747388535163925,
+     "688ba1b3e95696e72dd93e8a": 0.9896211026086497,
+     "68993ef3cf3e953b8ab83fe3": 0.49976383455786944,
+     "6896416f7b30e5d8ccd7c8b4": 0.8826977213407067,
+     "6897a6002b64a8c831efa2fb": 0.6451318287620161,
+     "686d2c79e1db37ea23ddd9fa": 1.0602305304696393,
+     "6897a6002b64a8c831efa32f": 1.0467419714979969,
+     "688fb11183792b921381bd14": 0.5662964910348148,
+     "689e0b1d9c8e2ac413c1f23b": 1.8668185104606547,
+     "6896416f7b30e5d8ccd7c8bf": 1.3767679204657703,
+     "6897a6002b64a8c831efa317": 0.4962241527532691,
+     "689e0b1d9c8e2ac413c1f202": 1.262491666049337,
+     "68a398aa2f58036e8d45ee0c": 0.7705473861185903,
+     "68993ef3cf3e953b8ab83fdf": 0.6870560541562389,
+     "68993ef3cf3e953b8ab83fbb": 1.3378891556308123,
+     "68a398aa2f58036e8d45ede3": 1.85945486905339,
+     "68993ef3cf3e953b8ab83fd8": 1.9905363109774918,
+     "6896416f7b30e5d8ccd7c909": 2.334862411428246,
+     "6890e7fd2516f66b0a628e68": 0.7788377745223225,
+     "689cd6f8522029b7ad7b2026": 0.6094590529301972,
+     "68a398aa2f58036e8d45ee09": 0.5997853164759599,
+     "6896416f7b30e5d8ccd7c8c6": 1.8603255310187135,
+     "6863f438a500a4b36aab0f24": 0.9793415966946555,
+     "68993ef3cf3e953b8ab83fc4": 0.49944218115867767,
+     "688ba1b3e95696e72dd93e8e": 0.8426736033908265
+    }
+   },
+   "raw-compact vs raw": {
+    "per_success": [
+     -0.34594752493947245,
+     -0.5479963222477029,
+     -0.0749714800386786,
+     0.0146
+    ],
+    "per_run": [
+     -0.2690001749323516,
+     -0.4426981537390665,
+     -0.02598321926645586,
+     0.0324
+    ],
+    "geo": [
+     -0.155773202427833,
+     -0.33266102694339394,
+     0.0562805145280072
+    ],
+    "cheaper": [
+     16,
+     25,
+     0.2295229434967041
+    ],
+    "mcnemar": [
+     3,
+     1,
+     0.625
+    ],
+    "per_task": {
+     "68993ef3cf3e953b8ab83fd3": 1.0259461667584244,
+     "688ba1b3e95696e72dd93e8a": 0.9671993598840011,
+     "68993ef3cf3e953b8ab83fe3": 0.7738606047208374,
+     "6896416f7b30e5d8ccd7c8b4": 0.9594280852995866,
+     "6897a6002b64a8c831efa2fb": 0.49338148408768023,
+     "686d2c79e1db37ea23ddd9fa": 0.6756582908302529,
+     "6897a6002b64a8c831efa32f": 0.5265370723057726,
+     "688fb11183792b921381bd14": 0.27985323192966394,
+     "689e0b1d9c8e2ac413c1f23b": 1.8514201893000592,
+     "6896416f7b30e5d8ccd7c8bf": 1.6465251571611306,
+     "6897a6002b64a8c831efa317": 0.4463044658612732,
+     "689e0b1d9c8e2ac413c1f202": 1.5196634935921183,
+     "68a398aa2f58036e8d45ee0c": 0.6475737381367186,
+     "68993ef3cf3e953b8ab83fdf": 0.8855727049756917,
+     "68993ef3cf3e953b8ab83fbb": 1.8509716118223813,
+     "68a398aa2f58036e8d45ede3": 2.216578436189354,
+     "68993ef3cf3e953b8ab83fd8": 0.6862382409211536,
+     "6896416f7b30e5d8ccd7c909": 2.0388548988361173,
+     "6890e7fd2516f66b0a628e68": 0.5849705232668706,
+     "689cd6f8522029b7ad7b2026": 0.25537157022262613,
+     "68a398aa2f58036e8d45ee09": 0.48964637964537205,
+     "6896416f7b30e5d8ccd7c8c6": 1.492811315361935,
+     "6863f438a500a4b36aab0f24": 1.198587231773957,
+     "68993ef3cf3e953b8ab83fc4": 0.5885365811215542,
+     "688ba1b3e95696e72dd93e8e": 0.7644457643431438
+    }
+   },
+   "flong-full vs raw": {
+    "per_success": [
+     -0.1405230300016863,
+     -0.4527373448517915,
+     0.352407433235409,
+     0.511
+    ],
+    "per_run": [
+     -0.19108049882511657,
+     -0.356560375902367,
+     0.04389565199713563,
+     0.1122
+    ],
+    "geo": [
+     -0.13653261050135457,
+     -0.30012128524173975,
+     0.09229173021764492
+    ],
+    "cheaper": [
+     17,
+     25,
+     0.10775214433670044
+    ],
+    "mcnemar": [
+     3,
+     4,
+     1.0
+    ],
+    "per_task": {
+     "68993ef3cf3e953b8ab83fd3": 0.3372566218453764,
+     "688ba1b3e95696e72dd93e8a": 0.9827380873440051,
+     "68993ef3cf3e953b8ab83fe3": 1.5374287899404508,
+     "6896416f7b30e5d8ccd7c8b4": 0.8300899777097118,
+     "6897a6002b64a8c831efa2fb": 0.8130603796763377,
+     "686d2c79e1db37ea23ddd9fa": 0.6469464851122237,
+     "6897a6002b64a8c831efa32f": 0.7942746437249623,
+     "688fb11183792b921381bd14": 0.43292492502041285,
+     "689e0b1d9c8e2ac413c1f23b": 1.5239488602389781,
+     "6896416f7b30e5d8ccd7c8bf": 1.0967548104279425,
+     "6897a6002b64a8c831efa317": 0.4632995490400133,
+     "689e0b1d9c8e2ac413c1f202": 1.114936754574413,
+     "68a398aa2f58036e8d45ee0c": 0.585292576844824,
+     "68993ef3cf3e953b8ab83fdf": 0.9168539803161362,
+     "68993ef3cf3e953b8ab83fbb": 0.7844465753855344,
+     "68a398aa2f58036e8d45ede3": 2.036737934333098,
+     "68993ef3cf3e953b8ab83fd8": 0.5371414968745316,
+     "6896416f7b30e5d8ccd7c909": 4.8067556415582935,
+     "6890e7fd2516f66b0a628e68": 0.594625433373806,
+     "689cd6f8522029b7ad7b2026": 0.5179857433830514,
+     "68a398aa2f58036e8d45ee09": 0.7848984005219869,
+     "6896416f7b30e5d8ccd7c8c6": 1.2041507461339427,
+     "6863f438a500a4b36aab0f24": 0.6107423697187792,
+     "68993ef3cf3e953b8ab83fc4": 0.5194443853648445,
+     "688ba1b3e95696e72dd93e8e": 1.8866806499913704
+    }
+   },
+   "flong vs raw-compact": {
+    "per_success": [
+     0.3350797735188089,
+     0.05327468685301562,
+     0.8737015518252218,
+     0.0156
+    ],
+    "per_run": [
+     0.12427770401583893,
+     -0.07184093869086328,
+     0.34635014054074076,
+     0.2216
+    ],
+    "geo": [
+     0.06582951674794257,
+     -0.14254734791501056,
+     0.2905383762245122
+    ],
+    "cheaper": [
+     10,
+     25,
+     0.42435622215270996
+    ],
+    "mcnemar": [
+     1,
+     4,
+     0.375
+    ],
+    "per_task": {
+     "68993ef3cf3e953b8ab83fd3": 0.18273267294714013,
+     "688ba1b3e95696e72dd93e8a": 1.0231821314763252,
+     "68993ef3cf3e953b8ab83fe3": 0.6458060166251186,
+     "6896416f7b30e5d8ccd7c8b4": 0.9200248928142223,
+     "6897a6002b64a8c831efa2fb": 1.3075720300994675,
+     "686d2c79e1db37ea23ddd9fa": 1.5691815594637666,
+     "6897a6002b64a8c831efa32f": 1.9879739272947698,
+     "688fb11183792b921381bd14": 2.023548154616786,
+     "689e0b1d9c8e2ac413c1f23b": 1.0083170321084252,
+     "6896416f7b30e5d8ccd7c8bf": 0.836165736355669,
+     "6897a6002b64a8c831efa317": 1.1118511928749388,
+     "689e0b1d9c8e2ac413c1f202": 0.8307705431977649,
+     "68a398aa2f58036e8d45ee0c": 1.1898990659128752,
+     "68993ef3cf3e953b8ab83fdf": 0.7758324644559795,
+     "68993ef3cf3e953b8ab83fbb": 0.7228037140524205,
+     "68a398aa2f58036e8d45ede3": 0.838885210960585,
+     "68993ef3cf3e953b8ab83fd8": 2.9006490636627134,
+     "6896416f7b30e5d8ccd7c909": 1.145183216697326,
+     "6890e7fd2516f66b0a628e68": 1.3314137098272338,
+     "689cd6f8522029b7ad7b2026": 2.386557957093215,
+     "68a398aa2f58036e8d45ee09": 1.2249356707392718,
+     "6896416f7b30e5d8ccd7c8c6": 1.2461893287348738,
+     "6863f438a500a4b36aab0f24": 0.8170799510730569,
+     "68993ef3cf3e953b8ab83fc4": 0.8486170565760036,
+     "688ba1b3e95696e72dd93e8e": 1.1023327522978699
+    }
+   },
+   "flong vs flong-full": {
+    "per_success": [
+     0.015980952084078126,
+     -0.2995191961156811,
+     0.45377931844110964,
+     0.8918
+    ],
+    "per_run": [
+     0.015980952084078126,
+     -0.18907305648617567,
+     0.22946548269552514,
+     0.8362
+    ],
+    "geo": [
+     0.042079701706462025,
+     -0.14291136317342068,
+     0.25766170045490355
+    ],
+    "cheaper": [
+     9,
+     25,
+     0.2295229434967041
+    ],
+    "mcnemar": [
+     2,
+     2,
+     1.0
+    ],
+    "per_task": {
+     "68993ef3cf3e953b8ab83fd3": 0.5558790345637491,
+     "688ba1b3e95696e72dd93e8a": 1.0070039162552933,
+     "68993ef3cf3e953b8ab83fe3": 0.32506470402263427,
+     "6896416f7b30e5d8ccd7c8b4": 1.0633759532624933,
+     "6897a6002b64a8c831efa2fb": 0.7934611560076629,
+     "686d2c79e1db37ea23ddd9fa": 1.6388226149582132,
+     "6897a6002b64a8c831efa32f": 1.3178589795955489,
+     "688fb11183792b921381bd14": 1.308070887829139,
+     "689e0b1d9c8e2ac413c1f23b": 1.2249876351939457,
+     "6896416f7b30e5d8ccd7c8bf": 1.2553105829812314,
+     "6897a6002b64a8c831efa317": 1.0710654775759607,
+     "689e0b1d9c8e2ac413c1f202": 1.1323437503244278,
+     "68a398aa2f58036e8d45ee0c": 1.3165165877763763,
+     "68993ef3cf3e953b8ab83fdf": 0.7493625690748905,
+     "68993ef3cf3e953b8ab83fbb": 1.7055197863197706,
+     "68a398aa2f58036e8d45ede3": 0.9129573509231286,
+     "68993ef3cf3e953b8ab83fd8": 3.7057950699393687,
+     "6896416f7b30e5d8ccd7c909": 0.4857460178007532,
+     "6890e7fd2516f66b0a628e68": 1.3097955970422022,
+     "689cd6f8522029b7ad7b2026": 1.176594260972741,
+     "68a398aa2f58036e8d45ee09": 0.7641566297970287,
+     "6896416f7b30e5d8ccd7c8c6": 1.544927441179181,
+     "6863f438a500a4b36aab0f24": 1.603526536312849,
+     "68993ef3cf3e953b8ab83fc4": 0.9614930784320294,
+     "688ba1b3e95696e72dd93e8e": 0.44664347588166603
+    }
+   }
+  },
+  "factorial": {
+   "brevity": [
+    -0.06204925002076711,
+    -0.18854558115391906,
+    0.08393202673190325
+   ],
+   "typing": [
+    -0.040672615591033634,
+    -0.17960124103217823,
+    0.10501456557366162
+   ],
+   "interaction": [
+    0.23435989559118675,
+    -0.09326013559233726,
+    0.6726906609137737
+   ]
+  }
+ },
+ "atlas|claude-haiku-5-5": {
+  "arms": {
+   "raw": {
+    "runs": 48,
+    "passed": 25,
+    "coverage": 0.6343541666666667,
+    "usd_per_1000": 2.828498541666667,
+    "tokens": 47359.770833333336,
+    "output": 2305,
+    "turns": 7.3125,
+    "median_s": 18.65,
+    "mean_s": 30.472166666666666,
+    "hit_limit": 0
+   },
+   "raw-compact": {
+    "runs": 48,
+    "passed": 26,
+    "coverage": 0.6585833333333333,
+    "usd_per_1000": 2.4912154166666665,
+    "tokens": 36499.9375,
+    "output": 2336.8541666666665,
+    "turns": 7.5,
+    "median_s": 17.941,
+    "mean_s": 37.05616666666667,
+    "hit_limit": 0
+   },
+   "flong-full": {
+    "runs": 48,
+    "passed": 26,
+    "coverage": 0.6499166666666667,
+    "usd_per_1000": 3.0710458333333333,
+    "tokens": 56248.270833333336,
+    "output": 2376.5625,
+    "turns": 8.020833333333334,
+    "median_s": 23.189,
+    "mean_s": 39.5278125,
+    "hit_limit": 0
+   },
+   "flong": {
+    "runs": 48,
+    "passed": 27,
+    "coverage": 0.6640625,
+    "usd_per_1000": 2.4994449999999997,
+    "tokens": 40633.583333333336,
+    "output": 2227.0208333333335,
+    "turns": 7.75,
+    "median_s": 21.578,
+    "mean_s": 37.491104166666666,
+    "hit_limit": 0
+   }
+  },
+  "pairs": {
+   "flong vs raw": {
+    "per_success": [
+     -0.1817917202947381,
+     -0.33638104157152804,
+     -0.024354161688580622,
+     0.023
+    ],
+    "per_run": [
+     -0.116335057918317,
+     -0.20668197410167943,
+     -0.012731801649288332,
+     0.029
+    ],
+    "geo": [
+     -0.1064056136224314,
+     -0.2067330351016945,
+     0.031540575598005605
+    ],
+    "cheaper": [
+     18,
+     25,
+     0.043285250663757324
+    ],
+    "mcnemar": [
+     4,
+     2,
+     0.6875
+    ],
+    "per_task": {
+     "68993ef3cf3e953b8ab83fd3": 0.8495109423719295,
+     "688ba1b3e95696e72dd93e8a": 1.111164251629388,
+     "68993ef3cf3e953b8ab83fe3": 1.0867908945853415,
+     "6896416f7b30e5d8ccd7c8b4": 0.8937724815543833,
+     "688fb11183792b921381bd14": 0.9755568563819782,
+     "6897a6002b64a8c831efa2fb": 0.5921568750731884,
+     "686d2c79e1db37ea23ddd9fa": 1.0048468543360363,
+     "6897a6002b64a8c831efa32f": 0.9580816591056384,
+     "6897a6002b64a8c831efa317": 0.8621886173716333,
+     "689e0b1d9c8e2ac413c1f23b": 0.9847903155156971,
+     "6896416f7b30e5d8ccd7c8bf": 0.7141003534051524,
+     "689e0b1d9c8e2ac413c1f202": 1.0442855807285982,
+     "68993ef3cf3e953b8ab83fdf": 0.694371457105927,
+     "68a398aa2f58036e8d45ee0c": 0.7892799594072915,
+     "68993ef3cf3e953b8ab83fbb": 0.9123797595704709,
+     "68a398aa2f58036e8d45ede3": 0.5986944089416126,
+     "68993ef3cf3e953b8ab83fd8": 1.0120752397686,
+     "6890e7fd2516f66b0a628e68": 0.4815704260842075,
+     "6896416f7b30e5d8ccd7c909": 3.313481337690739,
+     "689cd6f8522029b7ad7b2026": 1.0303642474217853,
+     "68a398aa2f58036e8d45ee09": 0.7590647749007965,
+     "6896416f7b30e5d8ccd7c8c6": 0.7194548003942465,
+     "68993ef3cf3e953b8ab83fc4": 0.9191142349665566,
+     "6863f438a500a4b36aab0f24": 0.9131771352608841,
+     "688ba1b3e95696e72dd93e8e": 0.8145460960598833
+    }
+   },
+   "raw-compact vs raw": {
+    "per_success": [
+     -0.15311978994654285,
+     -0.32426726062059796,
+     0.040858809678024466,
+     0.1098
+    ],
+    "per_run": [
+     -0.11924458154440454,
+     -0.23669931774004016,
+     0.008684338892365417,
+     0.0682
+    ],
+    "geo": [
+     -0.09362523113065913,
+     -0.22627389656559171,
+     0.05993921933287272
+    ],
+    "cheaper": [
+     14,
+     25,
+     0.6900379657745361
+    ],
+    "mcnemar": [
+     4,
+     3,
+     1.0
+    ],
+    "per_task": {
+     "68993ef3cf3e953b8ab83fd3": 1.0008657958008902,
+     "688ba1b3e95696e72dd93e8a": 1.5451930216402803,
+     "68993ef3cf3e953b8ab83fe3": 1.200922087606341,
+     "6896416f7b30e5d8ccd7c8b4": 0.6581269156637353,
+     "688fb11183792b921381bd14": 1.13479347933165,
+     "6897a6002b64a8c831efa2fb": 0.6350576587097936,
+     "686d2c79e1db37ea23ddd9fa": 0.8980232069254237,
+     "6897a6002b64a8c831efa32f": 0.8530701702704294,
+     "6897a6002b64a8c831efa317": 0.631853594496537,
+     "689e0b1d9c8e2ac413c1f23b": 0.8741554595972073,
+     "6896416f7b30e5d8ccd7c8bf": 0.9473550709615107,
+     "689e0b1d9c8e2ac413c1f202": 1.2481448471438807,
+     "68993ef3cf3e953b8ab83fdf": 0.611381845056588,
+     "68a398aa2f58036e8d45ee0c": 0.8154074013124062,
+     "68993ef3cf3e953b8ab83fbb": 1.1260581671098153,
+     "68a398aa2f58036e8d45ede3": 0.3652055873742798,
+     "68993ef3cf3e953b8ab83fd8": 1.055348176647476,
+     "6890e7fd2516f66b0a628e68": 0.40178098424398134,
+     "6896416f7b30e5d8ccd7c909": 2.688650269061602,
+     "689cd6f8522029b7ad7b2026": 0.8279721050285411,
+     "68a398aa2f58036e8d45ee09": 1.031096520026264,
+     "6896416f7b30e5d8ccd7c8c6": 0.9083544912722242,
+     "68993ef3cf3e953b8ab83fc4": 1.0521990111050659,
+     "6863f438a500a4b36aab0f24": 1.2766699900299103,
+     "688ba1b3e95696e72dd93e8e": 0.798132665183875
+    }
+   },
+   "flong-full vs raw": {
+    "per_success": [
+     0.04399158861063057,
+     -0.1558622396137791,
+     0.2750379619904568,
+     0.676
+    ],
+    "per_run": [
+     0.08575125215505586,
+     -0.02590702155323832,
+     0.2417064205774282,
+     0.1592
+    ],
+    "geo": [
+     0.11717570839779179,
+     -0.011969449993556314,
+     0.31335875723438056
+    ],
+    "cheaper": [
+     10,
+     25,
+     0.42435622215270996
+    ],
+    "mcnemar": [
+     4,
+     3,
+     1.0
+    ],
+    "per_task": {
+     "68993ef3cf3e953b8ab83fd3": 0.7382313195781,
+     "688ba1b3e95696e72dd93e8a": 1.3664583425498917,
+     "68993ef3cf3e953b8ab83fe3": 1.1522118075322532,
+     "6896416f7b30e5d8ccd7c8b4": 1.164411861394269,
+     "688fb11183792b921381bd14": 1.1145081858437698,
+     "6897a6002b64a8c831efa2fb": 0.7871834429554833,
+     "686d2c79e1db37ea23ddd9fa": 0.9186775382499819,
+     "6897a6002b64a8c831efa32f": 1.105554704530725,
+     "6897a6002b64a8c831efa317": 1.078446094006291,
+     "689e0b1d9c8e2ac413c1f23b": 0.7449244214333024,
+     "6896416f7b30e5d8ccd7c8bf": 1.3083990429525059,
+     "689e0b1d9c8e2ac413c1f202": 1.0414571971703697,
+     "68993ef3cf3e953b8ab83fdf": 0.969007137876724,
+     "68a398aa2f58036e8d45ee0c": 1.0821638930601554,
+     "68993ef3cf3e953b8ab83fbb": 1.3677524664045415,
+     "68a398aa2f58036e8d45ede3": 0.777854687460148,
+     "68993ef3cf3e953b8ab83fd8": 1.1868042196495663,
+     "6890e7fd2516f66b0a628e68": 0.9058474120027901,
+     "6896416f7b30e5d8ccd7c909": 5.280733223579134,
+     "689cd6f8522029b7ad7b2026": 1.2298964373306442,
+     "68a398aa2f58036e8d45ee09": 1.3989562933569328,
+     "6896416f7b30e5d8ccd7c8c6": 0.9726896303368227,
+     "68993ef3cf3e953b8ab83fc4": 1.2986406695042725,
+     "6863f438a500a4b36aab0f24": 0.9181621801262877,
+     "688ba1b3e95696e72dd93e8e": 0.9565434877759018
+    }
+   },
+   "flong vs raw-compact": {
+    "per_success": [
+     -0.033855945631773965,
+     -0.17417746373455634,
+     0.14231204403728892,
+     0.658
+    ],
+    "per_run": [
+     0.0033034410746963783,
+     -0.07939384827255891,
+     0.0917245669401312,
+     0.9348
+    ],
+    "geo": [
+     -0.014100549718208844,
+     -0.09534761907453093,
+     0.0769693660133084
+    ],
+    "cheaper": [
+     14,
+     25,
+     0.6900379657745361
+    ],
+    "mcnemar": [
+     2,
+     1,
+     1.0
+    ],
+    "per_task": {
+     "68993ef3cf3e953b8ab83fd3": 0.8487760756097703,
+     "688ba1b3e95696e72dd93e8a": 0.719110322184762,
+     "68993ef3cf3e953b8ab83fe3": 0.9049636989786041,
+     "6896416f7b30e5d8ccd7c8b4": 1.35805489835193,
+     "688fb11183792b921381bd14": 0.8596778833771092,
+     "6897a6002b64a8c831efa2fb": 0.9324458448012988,
+     "686d2c79e1db37ea23ddd9fa": 1.1189542169810358,
+     "6897a6002b64a8c831efa32f": 1.1230983012826712,
+     "6897a6002b64a8c831efa317": 1.3645385970441901,
+     "689e0b1d9c8e2ac413c1f23b": 1.1265619915815295,
+     "6896416f7b30e5d8ccd7c8bf": 0.7537832173953339,
+     "689e0b1d9c8e2ac413c1f202": 0.8366701854502129,
+     "68993ef3cf3e953b8ab83fdf": 1.1357410474654472,
+     "68a398aa2f58036e8d45ee0c": 0.9679578062903742,
+     "68993ef3cf3e953b8ab83fbb": 0.810242122671354,
+     "68a398aa2f58036e8d45ede3": 1.6393352939807093,
+     "68993ef3cf3e953b8ab83fd8": 0.9589965303997197,
+     "6890e7fd2516f66b0a628e68": 1.1985893931500105,
+     "6896416f7b30e5d8ccd7c909": 1.2323958142935476,
+     "689cd6f8522029b7ad7b2026": 1.2444431897693795,
+     "68a398aa2f58036e8d45ee09": 0.7361723758717192,
+     "6896416f7b30e5d8ccd7c8c6": 0.7920418815638723,
+     "68993ef3cf3e953b8ab83fc4": 0.8735174860136603,
+     "6863f438a500a4b36aab0f24": 0.7152804893921645,
+     "688ba1b3e95696e72dd93e8e": 1.0205647902811081
+    }
+   },
+   "flong vs flong-full": {
+    "per_success": [
+     -0.21626927972269072,
+     -0.32483114173339467,
+     -0.08559166442178334,
+     0.0038
+    ],
+    "per_run": [
+     -0.18612579048125566,
+     -0.2634113148998084,
+     -0.09883179407665466,
+     0.0
+    ],
+    "geo": [
+     -0.2001308481195626,
+     -0.2648330106211185,
+     -0.12599065211528027
+    ],
+    "cheaper": [
+     21,
+     25,
+     0.0009105205535888672
+    ],
+    "mcnemar": [
+     3,
+     2,
+     1.0
+    ],
+    "per_task": {
+     "68993ef3cf3e953b8ab83fd3": 1.1507381491988526,
+     "688ba1b3e95696e72dd93e8a": 0.8131709668923313,
+     "68993ef3cf3e953b8ab83fe3": 0.9432214524107101,
+     "6896416f7b30e5d8ccd7c8b4": 0.7675741815994371,
+     "688fb11183792b921381bd14": 0.875324980806135,
+     "6897a6002b64a8c831efa2fb": 0.7522476245815499,
+     "686d2c79e1db37ea23ddd9fa": 1.093797129567575,
+     "6897a6002b64a8c831efa32f": 0.8666071929134572,
+     "6897a6002b64a8c831efa317": 0.7994730772019505,
+     "689e0b1d9c8e2ac413c1f23b": 1.3220003092674433,
+     "6896416f7b30e5d8ccd7c8bf": 0.5457817760197443,
+     "689e0b1d9c8e2ac413c1f202": 1.0027157943369283,
+     "68993ef3cf3e953b8ab83fdf": 0.7165803325529931,
+     "68a398aa2f58036e8d45ee0c": 0.7293534412568105,
+     "68993ef3cf3e953b8ab83fbb": 0.6670649711704598,
+     "68a398aa2f58036e8d45ede3": 0.7696738460193258,
+     "68993ef3cf3e953b8ab83fd8": 0.852773543447158,
+     "6890e7fd2516f66b0a628e68": 0.5316242224719456,
+     "6896416f7b30e5d8ccd7c909": 0.6274661486203527,
+     "689cd6f8522029b7ad7b2026": 0.8377650476474899,
+     "68a398aa2f58036e8d45ee09": 0.5425936310557252,
+     "6896416f7b30e5d8ccd7c8c6": 0.7396550533237554,
+     "68993ef3cf3e953b8ab83fc4": 0.7077510019129528,
+     "6863f438a500a4b36aab0f24": 0.9945706270925708,
+     "688ba1b3e95696e72dd93e8e": 0.8515515566927516
+    }
+   }
+  },
+  "factorial": {
+   "brevity": [
+    -0.14854171114414105,
+    -0.2264441315808332,
+    -0.06774241322662233
+   ],
+   "typing": [
+    0.049486977898036466,
+    -0.024724800606554798,
+    0.15311683075910376
+   ],
+   "interaction": [
+    -0.11750726150702995,
+    -0.2562183933906984,
+    0.03416084182572576
+   ]
+  }
+ }
+}

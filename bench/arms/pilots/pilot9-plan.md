@@ -114,3 +114,49 @@ What this changes:
 - **Records of dropped cells.** The 600 Sonnet and Opus records on MCP-Atlas with all servers that ended in harness errors during the Docker failure remain in `runs.jsonl` as harness errors. They are not analysed.
 - **Judge failures.** A record is now a harness error when the judge could not grade a claim, for example when the account has no credit. MCP-Atlas counts such a claim as not fulfilled. One record had that happen when the credit ran out (Haiku, 689e0b1d9c8e2ac413c1f202, run 1, flong); it is marked and runs again. Pilots 1 to 8 had no such failures.
 - **Second judge.** It runs as planned, with `src/judge-second.mts` (seed 9, share 0.2). For each set and model, every arm gets the same number of answers: 20% of the smallest arm's.
+
+## Amendment 3: the run stops here (6 December 2026)
+
+The account stayed without credit, and the run ended with the Haiku episodes listed in amendment 2. No Sonnet or Opus episode ran, and the second judge did not run. The stop was set by the budget, not by any result: no analysis of this run's records had been run when it was decided.
+
+What was analysed, and how it departs from the plan:
+- **Complete groups only.** Only (task, run) groups in which all four arms were scored are analysed (`analysis/complete_groups.py`), so the arms see the same tasks and runs:
+
+  | Set | Complete groups | Tasks | Runs per task | Scored records left out |
+  | --- | --- | --- | --- | --- |
+  | MCPMark | 128 | 51 | 2 to 3 | 7 |
+  | MCP-Atlas, all servers | 34 | 25 | 1 to 2 | 6 |
+  | MCP-Atlas, each task's tools | 48 | 25 | 1 to 2 | 2 |
+
+- **Arm positions are not balanced.** Rotation within a task balances positions only over complete sets of runs.
+- **Sensitivity checks.** `analysis/sensitivity.py` was written after the plan but before any analysis. It was also run on pilot 7 (`results/pilot-v7*/sensitivity.json`).
+
+Outputs: `results/pilot-v9/analysis/` (compare, sensitivity, bridge, failures).
+
+## Outcomes (Haiku 5.5 only)
+
+Cost per successful run, flong against raw JSON (billed price, 95% intervals over tasks):
+
+| Set | Change | p | Brevity | Typing | Interaction |
+| --- | --- | --- | --- | --- | --- |
+| MCPMark | -3.0% (-13.1, +9.3) | 0.60 | -3.2% (-6.6, +0.6) | -6.1% (-9.7, -2.5) | -5.3% (-17.8, +5.4) |
+| MCP-Atlas, all servers | -12.7% (-43.1, +45.3) | 0.56 | -6.2% (-18.9, +8.4) | -4.1% (-18.0, +10.5) | +23.4% (-9.3, +67.3) |
+| MCP-Atlas, each task's tools | -18.2% (-33.6, -2.4) | 0.02 | -14.9% (-22.6, -6.8) | +4.9% (-2.5, +15.3) | -11.8% (-25.6, +3.4) |
+
+The brevity, typing and interaction columns are the 2x2 effects, each the geometric mean over tasks of the per-run cost ratio.
+
+Predictions:
+- **M1 (Haiku part): supported.** On MCPMark there is no detectable difference: -3.0%, p = 0.60. The Sonnet and Opus parts were not tested.
+- **M2 (Haiku part): not supported.** The point estimate is a saving (-12.7%), but the interval spans zero with 34 groups. The Sonnet and Opus parts were not tested.
+- **M3 (Haiku part): not supported.** Brevity with all servers is -6.2%, with an interval spanning zero. Brevity is a saving with each task's tools (-14.9%, interval excludes zero), which M3 did not predict.
+- **M4 (Haiku part): consistent but not established.** With all servers, the typing estimate (-4.1%) is smaller than the brevity estimate (-6.2%), but neither is distinguishable from zero. On MCPMark, typing (-6.1%, interval excludes zero) is larger than brevity (-3.2%).
+- **M5 (Haiku): supported.** On MCPMark, flong programs failed 1.04 times per episode and raw-compact programs 1.34 times.
+- **M6: supported.** No cell shows a detectable difference in success between flong and raw JSON: McNemar p = 0.24, 1.0 and 0.69.
+- **M7: supported.** The call limit refused a call in 1 of 855 scored episodes (0.12%).
+
+Sensitivity (`analysis/sensitivity.py`):
+- **Leave one task out.** No task changes the direction of any estimate. The ranges are -5.8 to -1.1% (MCPMark), -23.4 to -4.9% (all servers) and -21.3 to -13.8% (each task's tools).
+- **Flat price.** The flat price gives the same estimates.
+- **The call limit.** Removing the one episode it stopped changes nothing.
+- **The 9 runnable MCP-Atlas tasks.** The estimates are -31.7% (-65.8, +16.8) with all servers and -16.1% (-38.3, +12.9) with each task's tools.
+- **Pilot 7 on the 9 runnable tasks.** The MCP-Atlas savings shrink from -22.9% to -10.5% (Haiku) and from -32.5% to -10.4% (Sonnet). Both intervals then include zero. Opus is -11.7% (-19.3, -1.5) on these tasks, against -8.9% on all 25.
