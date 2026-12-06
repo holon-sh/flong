@@ -165,3 +165,52 @@ Changes to the analysis and estimates:
 - The Sonnet estimate falls to about $27.
 
 Before each set's gate, any Haiku episode that ended in a harness error runs again; there was one, on MCPMark.
+
+## Outcomes (6 December 2026, after all episodes and grading)
+
+Every planned episode was scored:
+- MCPMark: Haiku 765, Sonnet 408;
+- MCP-Atlas: Haiku 525, Sonnet 280.
+
+One harness error, a Postgres server that lost its connection, was run again. Agent spend was $33.13, including the smoke tests; Sonnet grading of every MCP-Atlas answer cost $6.36 batched. Outputs are in `results/pilot-v10/analysis/`.
+
+**Primary.** `flong-next` against `raw`, cost per successful run (billed), 95% intervals over tasks:
+
+| Set | Haiku | Sonnet |
+| --- | --- | --- |
+| MCPMark (confirmatory) | -11.6% (-20.5, -3.6), Holm p = 0.004 | +7.6% (-0.9, +18.2), p = 0.08 |
+| MCP-Atlas, all servers | -14.2% (-27.7, +2.8) | -4.7% (-18.2, +12.1) |
+
+Success did not differ in any cell (McNemar p from 0.39 to 1.0).
+
+**The ladder.** Cost per run, geometric mean over tasks. Haiku has five arms, Sonnet four.
+
+| Step | MCPMark Haiku | MCPMark Sonnet | Atlas Haiku | Atlas Sonnet |
+| --- | --- | --- | --- | --- |
+| raw → compact | -6.6% (-14.7, +0.3) | -4.0% (-8.4, +0.5) | -14.5% (-23.0, -5.2) | -8.4% (-18.7, +3.1) |
+| compact → names | -2.0% | -7.6% (-11.7, -3.0) | +6.5% | -11.1% (-19.3, -2.3) |
+| names → flong | +1.8% | n/a | -8.4% (-16.9, +0.9) | n/a |
+| flong → flong-next | -1.4% | n/a | +2.5% | n/a |
+| names → flong-next | +0.4% | +21.2% (+14.9, +27.9) | -6.1% | +20.5% (+6.9, +35.1) |
+
+**Added check (after the data): the shared prompt cache.**
+- **The artifact.** `raw-compact` and `raw-names` get identical instructions, so they share cached prompt prefixes across episodes. They paid less for the first request's prefix: Sonnet on MCPMark wrote 1,409 and 593 tokens of it on the first turn, against 1,990 for `raw` and 1,986 for `flong-next`.
+- **The fix.** `analysis/prefix_sensitivity.py` leaves the first request's prefix out.
+- **What changes.** compact → names becomes -1.5% (MCPMark Sonnet) and -4.5% (Atlas Sonnet), not detectable. `flong-next` against `raw` stays: MCPMark +8.4% (+2.6, +14.7) for Sonnet and -5.1% (-9.6, -0.4) for Haiku; Atlas -11.3% for Haiku and -1.6% for Sonnet.
+- **The primary comparison** is not affected, because `raw` and `flong-next` each have instructions of their own.
+
+**Sensitivity (as planned).** Leave one task out never changes a sign: MCPMark Sonnet +4.7 to +9.2%, Haiku -12.4 to -7.9%. The flat price gives the same estimates. On the 9 runnable MCP-Atlas tasks: Haiku -6.3%, Sonnet +11.3%, both intervals spanning zero.
+
+**Predictions:**
+- **N1: not met.** MCPMark with Haiku is met (-11.6%, p_H = 0.004). With Sonnet `flong-next` costs more, +7.6%.
+- **N2: met in direction in all four cells.** Intervals exclude zero on MCP-Atlas with Haiku (-14.5%), and nearly so on MCPMark with Sonnet.
+- **N3: not met.** Forgiving names lowered wrong-tool-name failures in 1 of 4 cells: MCP-Atlas with Haiku, 0.26 to 0.04 per episode, where wrong names are near spellings. On MCPMark the usual wrong name is a guess (`query`), not a near spelling.
+- **N4: not met.** With Sonnet, misread results rose from `raw-names` to `flong-next`: MCPMark 0.01 to 0.08, Atlas 0.03 to 0.11. They are programs reading `r.content[0].text` from a filesystem tool whose structured result flong returns (`{content: string}`). The raw arms now return the SDK's full result, in which that code works.
+- **N5: not met.** Runtime guesses stayed under 0.05 per episode for every flong arm and in most Haiku cells. Sonnet's raw arms did not: 0.22 to 0.31 per episode on MCPMark, mostly a probe added to a working program (`+ require?.name`) that makes it fail.
+- **N6: met (Haiku).** `flong-next` against `flong`: -2.3% per run on MCPMark and +1.3% on MCP-Atlas, neither detectable.
+- **N7: met.** No step changed success detectably.
+
+What the runs show, exploratory:
+- **Raw JSON's misreads came from our old baseline.** With the raw arms returning the SDK's full result, Sonnet's raw JSON misreads fell to zero (pilot 7: 0.20 per episode), and flong's Sonnet advantage on MCPMark went with them.
+- **flong still lowers wrong tool names** (Sonnet MCPMark 0.33 to 0.09), and Sonnet's runtime probes.
+- **Sonnet reads flong's index first, and pays for it.** It opened 34 of 102 MCPMark episodes by reading the 3,500-character index, against 4 of 102 with raw JSON, and that reading costs more than the failures flong prevents.

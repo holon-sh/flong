@@ -1,0 +1,290 @@
+{
+ "main run|atlas-all|haiku|flong": {
+  "episodes": 105,
+  "per_episode": {
+   "wrong tool name": 0.20952380952380953,
+   "bad arguments": 0.02857142857142857,
+   "misread result": 0.01904761904761905,
+   "runtime guess": 0.047619047619047616,
+   "outside workspace": 0.23809523809523808,
+   "wrong path": 0.0380952380952381,
+   "syntax": 0.0,
+   "tool failed": 0.5047619047619047,
+   "other": 0.19047619047619047
+  },
+  "name_error_episodes": 20,
+  "repeat_name_errors_per_affected_episode": 0.1
+ },
+ "main run|atlas-all|haiku|flong-next": {
+  "episodes": 105,
+  "per_episode": {
+   "wrong tool name": 0.19047619047619047,
+   "bad arguments": 0.05714285714285714,
+   "misread result": 0.047619047619047616,
+   "runtime guess": 0.0,
+   "outside workspace": 0.24761904761904763,
+   "wrong path": 0.01904761904761905,
+   "syntax": 0.0,
+   "tool failed": 0.6,
+   "other": 0.09523809523809523
+  },
+  "name_error_episodes": 17,
+  "repeat_name_errors_per_affected_episode": 0.17647058823529413
+ },
+ "main run|atlas-all|haiku|raw": {
+  "episodes": 105,
+  "per_episode": {
+   "wrong tool name": 0.19047619047619047,
+   "bad arguments": 0.09523809523809523,
+   "misread result": 0.009523809523809525,
+   "runtime guess": 0.09523809523809523,
+   "outside workspace": 0.18095238095238095,
+   "wrong path": 0.05714285714285714,
+   "syntax": 0.009523809523809525,
+   "tool failed": 0.5428571428571428,
+   "other": 0.20952380952380953
+  },
+  "name_error_episodes": 19,
+  "repeat_name_errors_per_affected_episode": 0.05263157894736842
+ },
+ "main run|atlas-all|haiku|raw-compact": {
+  "episodes": 105,
+  "per_episode": {
+   "wrong tool name": 0.2571428571428571,
+   "bad arguments": 0.02857142857142857,
+   "misread result": 0.06666666666666667,
+   "runtime guess": 0.01904761904761905,
+   "outside workspace": 0.1619047619047619,
+   "wrong path": 0.08571428571428572,
+   "syntax": 0.0,
+   "tool failed": 0.5714285714285714,
+   "other": 0.11428571428571428
+  },
+  "name_error_episodes": 23,
+  "repeat_name_errors_per_affected_episode": 0.17391304347826086
+ },
+ "main run|atlas-all|haiku|raw-names": {
+  "episodes": 105,
+  "per_episode": {
+   "wrong tool name": 0.0380952380952381,
+   "bad arguments": 0.06666666666666667,
+   "misread result": 0.047619047619047616,
+   "runtime guess": 0.01904761904761905,
+   "outside workspace": 0.23809523809523808,
+   "wrong path": 0.09523809523809523,
+   "syntax": 0.0,
+   "tool failed": 0.47619047619047616,
+   "other": 0.21904761904761905
+  },
+  "name_error_episodes": 4,
+  "repeat_name_errors_per_affected_episode": 0.0
+ },
+ "main run|atlas-all|sonnet|flong-next": {
+  "episodes": 70,
+  "per_episode": {
+   "wrong tool name": 0.11428571428571428,
+   "bad arguments": 0.014285714285714285,
+   "misread result": 0.11428571428571428,
+   "runtime guess": 0.014285714285714285,
+   "outside workspace": 0.0,
+   "wrong path": 0.0,
+   "syntax": 0.0,
+   "tool failed": 0.2857142857142857,
+   "other": 0.11428571428571428
+  },
+  "name_error_episodes": 7,
+  "repeat_name_errors_per_affected_episode": 0.14285714285714285
+ },
+ "main run|atlas-all|sonnet|raw": {
+  "episodes": 70,
+  "per_episode": {
+   "wrong tool name": 0.1,
+   "bad arguments": 0.0,
+   "misread result": 0.04285714285714286,
+   "runtime guess": 0.11428571428571428,
+   "outside workspace": 0.0,
+   "wrong path": 0.0,
+   "syntax": 0.0,
+   "tool failed": 0.2857142857142857,
+   "other": 0.12857142857142856
+  },
+  "name_error_episodes": 7,
+  "repeat_name_errors_per_affected_episode": 0.0
+ },
+ "main run|atlas-all|sonnet|raw-compact": {
+  "episodes": 70,
+  "per_episode": {
+   "wrong tool name": 0.04285714285714286,
+   "bad arguments": 0.014285714285714285,
+   "misread result": 0.02857142857142857,
+   "runtime guess": 0.04285714285714286,
+   "outside workspace": 0.0,
+   "wrong path": 0.014285714285714285,
+   "syntax": 0.014285714285714285,
+   "tool failed": 0.3142857142857143,
+   "other": 0.1
+  },
+  "name_error_episodes": 3,
+  "repeat_name_errors_per_affected_episode": 0.0
+ },
+ "main run|atlas-all|sonnet|raw-names": {
+  "episodes": 70,
+  "per_episode": {
+   "wrong tool name": 0.04285714285714286,
+   "bad arguments": 0.0,
+   "misread result": 0.02857142857142857,
+   "runtime guess": 0.05714285714285714,
+   "outside workspace": 0.014285714285714285,
+   "wrong path": 0.0,
+   "syntax": 0.0,
+   "tool failed": 0.37142857142857144,
+   "other": 0.11428571428571428
+  },
+  "name_error_episodes": 3,
+  "repeat_name_errors_per_affected_episode": 0.0
+ },
+ "main run|mcpmark|haiku|flong": {
+  "episodes": 153,
+  "per_episode": {
+   "wrong tool name": 0.1830065359477124,
+   "bad arguments": 0.013071895424836602,
+   "misread result": 0.0784313725490196,
+   "runtime guess": 0.026143790849673203,
+   "outside workspace": 0.45098039215686275,
+   "wrong path": 0.6209150326797386,
+   "syntax": 0.0392156862745098,
+   "tool failed": 0.013071895424836602,
+   "other": 0.0718954248366013
+  },
+  "name_error_episodes": 28,
+  "repeat_name_errors_per_affected_episode": 0.0
+ },
+ "main run|mcpmark|haiku|flong-next": {
+  "episodes": 153,
+  "per_episode": {
+   "wrong tool name": 0.1568627450980392,
+   "bad arguments": 0.0196078431372549,
+   "misread result": 0.05228758169934641,
+   "runtime guess": 0.05228758169934641,
+   "outside workspace": 0.43790849673202614,
+   "wrong path": 0.6993464052287581,
+   "syntax": 0.013071895424836602,
+   "tool failed": 0.006535947712418301,
+   "other": 0.12418300653594772
+  },
+  "name_error_episodes": 24,
+  "repeat_name_errors_per_affected_episode": 0.0
+ },
+ "main run|mcpmark|haiku|raw": {
+  "episodes": 153,
+  "per_episode": {
+   "wrong tool name": 0.28104575163398693,
+   "bad arguments": 0.0,
+   "misread result": 0.05228758169934641,
+   "runtime guess": 0.0718954248366013,
+   "outside workspace": 0.43790849673202614,
+   "wrong path": 0.7320261437908496,
+   "syntax": 0.032679738562091505,
+   "tool failed": 0.0,
+   "other": 0.11764705882352941
+  },
+  "name_error_episodes": 39,
+  "repeat_name_errors_per_affected_episode": 0.10256410256410256
+ },
+ "main run|mcpmark|haiku|raw-compact": {
+  "episodes": 153,
+  "per_episode": {
+   "wrong tool name": 0.22875816993464052,
+   "bad arguments": 0.0,
+   "misread result": 0.0718954248366013,
+   "runtime guess": 0.05228758169934641,
+   "outside workspace": 0.43137254901960786,
+   "wrong path": 0.673202614379085,
+   "syntax": 0.006535947712418301,
+   "tool failed": 0.0,
+   "other": 0.0718954248366013
+  },
+  "name_error_episodes": 35,
+  "repeat_name_errors_per_affected_episode": 0.0
+ },
+ "main run|mcpmark|haiku|raw-names": {
+  "episodes": 153,
+  "per_episode": {
+   "wrong tool name": 0.2679738562091503,
+   "bad arguments": 0.0,
+   "misread result": 0.032679738562091505,
+   "runtime guess": 0.0718954248366013,
+   "outside workspace": 0.43790849673202614,
+   "wrong path": 0.7189542483660131,
+   "syntax": 0.006535947712418301,
+   "tool failed": 0.006535947712418301,
+   "other": 0.11764705882352941
+  },
+  "name_error_episodes": 39,
+  "repeat_name_errors_per_affected_episode": 0.05128205128205128
+ },
+ "main run|mcpmark|sonnet|flong-next": {
+  "episodes": 102,
+  "per_episode": {
+   "wrong tool name": 0.08823529411764706,
+   "bad arguments": 0.0,
+   "misread result": 0.0784313725490196,
+   "runtime guess": 0.029411764705882353,
+   "outside workspace": 0.08823529411764706,
+   "wrong path": 0.3431372549019608,
+   "syntax": 0.0,
+   "tool failed": 0.00980392156862745,
+   "other": 0.00980392156862745
+  },
+  "name_error_episodes": 9,
+  "repeat_name_errors_per_affected_episode": 0.0
+ },
+ "main run|mcpmark|sonnet|raw": {
+  "episodes": 102,
+  "per_episode": {
+   "wrong tool name": 0.3333333333333333,
+   "bad arguments": 0.0,
+   "misread result": 0.0,
+   "runtime guess": 0.30392156862745096,
+   "outside workspace": 0.058823529411764705,
+   "wrong path": 0.39215686274509803,
+   "syntax": 0.0,
+   "tool failed": 0.0,
+   "other": 0.0
+  },
+  "name_error_episodes": 34,
+  "repeat_name_errors_per_affected_episode": 0.0
+ },
+ "main run|mcpmark|sonnet|raw-compact": {
+  "episodes": 102,
+  "per_episode": {
+   "wrong tool name": 0.2647058823529412,
+   "bad arguments": 0.0,
+   "misread result": 0.00980392156862745,
+   "runtime guess": 0.3137254901960784,
+   "outside workspace": 0.06862745098039216,
+   "wrong path": 0.4215686274509804,
+   "syntax": 0.0,
+   "tool failed": 0.0,
+   "other": 0.0392156862745098
+  },
+  "name_error_episodes": 27,
+  "repeat_name_errors_per_affected_episode": 0.0
+ },
+ "main run|mcpmark|sonnet|raw-names": {
+  "episodes": 102,
+  "per_episode": {
+   "wrong tool name": 0.24509803921568626,
+   "bad arguments": 0.0,
+   "misread result": 0.00980392156862745,
+   "runtime guess": 0.21568627450980393,
+   "outside workspace": 0.10784313725490197,
+   "wrong path": 0.49019607843137253,
+   "syntax": 0.0,
+   "tool failed": 0.0,
+   "other": 0.0196078431372549
+  },
+  "name_error_episodes": 25,
+  "repeat_name_errors_per_affected_episode": 0.0
+ }
+}

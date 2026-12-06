@@ -5,7 +5,7 @@ flong against raw JSON in cost per successful run, per set and model:
   - at the flat price (costUsd) instead of the billed one (costUsdTiered);
   - on the 9 MCP-Atlas tasks whose reference trajectory uses no tool broken in this network.
 
-    python analysis/sensitivity.py results/pilot-v9 [--cost costUsd] [--json out.json]
+    python analysis/sensitivity.py results/pilot-v9 [--cost costUsd] [--pair raw,flong-next] [--json out.json]
 
 --cost names the primary price (default costUsdTiered; pilots before 9 record only costUsd).
 """
@@ -14,6 +14,8 @@ import collections, json, math, random, sys
 root = sys.argv[1].rstrip("/")
 B = 10_000
 COST = sys.argv[sys.argv.index("--cost") + 1] if "--cost" in sys.argv else "costUsdTiered"
+# --pair a,b names the primary comparison (pilot 10: raw,flong-next); the default is pilots 7 and 9's raw,flong.
+PAIR = tuple(sys.argv[sys.argv.index("--pair") + 1].split(",")) if "--pair" in sys.argv else ("raw", "flong")
 RUNNABLE = {"688ba1b3e95696e72dd93e8a", "68993ef3cf3e953b8ab83fd3", "6897a6002b64a8c831efa2fb", "686d2c79e1db37ea23ddd9fa", "689e0b1d9c8e2ac413c1f23b",
             "6897a6002b64a8c831efa317", "689e0b1d9c8e2ac413c1f202", "689cd6f8522029b7ad7b2026", "6896416f7b30e5d8ccd7c8c6"}
 
@@ -21,7 +23,7 @@ def runs(bench):
     try: return [r for r in map(json.loads, open(f"{root}/{bench}/runs.jsonl")) if not r.get("harnessError")]
     except FileNotFoundError: return []
 
-def pairs(rs, a="raw", b="flong"):
+def pairs(rs, a=PAIR[0], b=PAIR[1]):
     by = collections.defaultdict(dict)
     for r in rs: by[(r["task"], r["rep"])][r["arm"]] = r
     out = collections.defaultdict(list)

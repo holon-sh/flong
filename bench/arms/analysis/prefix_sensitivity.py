@@ -1,0 +1,41 @@
+"""Cost per run without the first request's prompt prefix (an added sensitivity check, written after pilot 10's data
+showed it was needed). Arms whose instructions are identical (raw-compact and raw-names) share cached prompt prefixes
+across episodes, so they pay less to write the first request's prefix for a reason unrelated to the clients. This
+recomputes each episode's cost from its per-request usage (perTurn), leaving out the input side of its first request,
+and compares arms as the geometric mean over tasks of per-task cost ratios, with a 95% interval over tasks.
+
+    python analysis/prefix_sensitivity.py results/<run, complete groups> [--json out.json]
+"""
+import collections, json, math, os, random, statistics as st, sys
+
+root = sys.argv[1].rstrip("/")
+PRICE = {"claude-haiku-5-5": (0.1, 0.5, 0.01), "claude-sonnet-5-5": (2, 10, 0.1), "claude-opus-5-5": (4, 20, 0.2)}
+TIER = {"claude-haiku-5-5": (100_000, 5)}
+STEPS = (("raw", "flong-next"), ("raw", "raw-compact"), ("raw-compact", "raw-names"), ("raw-names", "flong"), ("flong", "flong-next"), ("raw-names", "flong-next"))
+
+def cost_without_prefix(r):
+    pin, pout, pread = PRICE[r["model"]]
+    above, factor = TIER.get(r["model"], (math.inf, 1))
+    def c(i, rd, w, o): return (i * pin + w * pin * 1.25 + rd * pread + o * pout) / 1e6 * (factor if i + rd + w > above else 1)
+    turns = r["perTurn"]
+    i, rd, w, o = turns[0]
+    return sum(c(*t) for t in turns) - c(i, rd, w, o) + c(0, 0, 0, o)  # keep the first request's output
+
+out = {}
+for bench in ("mcpmark", "atlas-all", "atlas"):
+    p = f"{root}/{bench}/runs.jsonl"
+    if not os.path.exists(p): continue
+    rs = [r for r in map(json.loads, open(p)) if not r.get("harnessError") and r.get("perTurn")]
+    for model in sorted({r["model"] for r in rs}):
+        per = collections.defaultdict(lambda: collections.defaultdict(list))
+        for r in rs:
+            if r["model"] == model: per[r["task"]][r["arm"]].append(cost_without_prefix(r))
+        cell = out[f"{bench}|{model}"] = {}
+        for a, b in STEPS:
+            ts = [t for t in per if per[t][a] and per[t][b]]
+            if len(ts) < 2: continue
+            lr = {t: math.log(st.mean(per[t][b])) - math.log(st.mean(per[t][a])) for t in ts}
+            rng = random.Random(7); xs = sorted(st.mean(lr[rng.choice(ts)] for _ in ts) for _ in range(10_000))
+            cell[f"{b} vs {a}"] = [math.exp(st.mean(lr.values())) - 1, math.exp(xs[250]) - 1, math.exp(xs[9749]) - 1]
+        print(f"{bench}|{model}: " + "; ".join(f"{k} {100*v[0]:+.1f}% [{100*v[1]:+.1f}, {100*v[2]:+.1f}]" for k, v in cell.items()))
+if "--json" in sys.argv: json.dump(out, open(sys.argv[sys.argv.index("--json") + 1], "w"), indent=1)

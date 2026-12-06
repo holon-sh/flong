@@ -8,6 +8,7 @@ import collections, json, os, sys
 
 src, dst = sys.argv[1].rstrip("/"), sys.argv[2].rstrip("/")
 for b in ("mcpmark", "atlas-all", "atlas"):
+    if not os.path.exists(f"{src}/{b}/runs.jsonl"): continue  # a run need not have every set
     latest = {}
     for r in map(json.loads, open(f"{src}/{b}/runs.jsonl")):
         if not r.get("harnessError"): latest[(r["model"], r["task"], r["rep"], r["arm"])] = r
