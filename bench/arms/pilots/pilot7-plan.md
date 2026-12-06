@@ -61,9 +61,9 @@ Pilot data are not confirmatory under PROTOCOL.md; the MCPMark cells are the clo
 Written on 2026-12-06, after pilot 7's Haiku and Sonnet runs and a sizing run of 10 Opus jobs per set (results/pilot-v7-opus-sizing). The sizing run measured cost only; its records are not part of this analysis.
 
 - Build, arms, tasks, settings and analysis: as above. Records go to results/pilot-v7-opus.
-- MCPMark, 51 tasks: native tools, raw JSON and flong, 3 runs each.
+- MCPMark, 51 tasks: raw JSON and flong 3 runs each; native tools 1 run (the first run of each task, done back to back with the other arms). Amended on 2026-12-06 before any Opus episode ran, to save about $30: both code-mode arms cost 51 to 66% less per run than native tools on MCPMark with Haiku and Sonnet, so two more native-tools runs would leave that comparison's direction unchanged. Comparisons with native tools on MCPMark pair the first run only, and their intervals will be wider than for Haiku and Sonnet.
 - MCP-Atlas held-out keyless set, all 19 servers, 25 tasks: raw JSON and flong 3 runs each; native tools 1 run (the first run of each task, done back to back with the other arms). In the Haiku and Sonnet cells above, both code-mode arms cost 68 to 90% less per run than native tools on this set. Two more native-tools runs would cost about $47 and leave that comparison unchanged. Comparisons with native tools on this set pair the first run only.
-- Expected spend: about $120 with the judge, from the sizing run.
+- Expected spend: about $90 with the judge, from the sizing run (about $120 before the MCPMark amendment).
 - These cells are a replication on a third model, not confirmatory.
 
 Predictions:
