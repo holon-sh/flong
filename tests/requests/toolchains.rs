@@ -223,7 +223,7 @@ fn generated_python_type_checks_against_the_official_client() {
 from mcp.client.session import ClientSession
 from mcp.types import CallToolResult
 
-from orders import TOOLS, Caller, Inputs, Orders, Outputs, ToolError
+from orders import TOOLS, Caller, Inputs, Orders, Outputs, ToolError, text
 from recursion import Inputs as Recursion
 from schemas import Inputs as Schemas
 from shapes import Inputs as ShapeInputs, Shapes
@@ -233,7 +233,8 @@ async def use(client: Client, session: ClientSession) -> float:
     minimal: Inputs.get_order = {"orderId": "1"}
     missing: Inputs.get_order = {"count": 1}  # type: ignore[typeddict-item]
     output: Outputs.get_order = await Orders(client).get_order(**minimal)
-    unstructured: CallToolResult = await Orders(session).then()
+    unstructured: Outputs.then = await Orders(session).then()
+    read: str = text(unstructured)
     await Orders(client).get_order(orderId=1)  # type: ignore[arg-type]
     await Orders(client).get_order()  # type: ignore[call-arg]
     await Orders(client).missing()  # type: ignore[attr-defined]
@@ -493,16 +494,16 @@ assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["ge
         "calls.py",
         r#"import asyncio
 import json
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult, ImageContent, TextContent
 from met_museum import MetMuseum
-from orders import TOOLS, Orders, ToolError
+from orders import TOOLS, Orders, ToolError, text
 from wikipedia import Wikipedia
 
 sent = []
 results = {
     "ok": CallToolResult(content=[], structured_content={"total": 2}),
     "failed": CallToolResult(content=[TextContent(type="text", text="no such order")], is_error=True),
-    "missing": CallToolResult(content=[TextContent(type="text", text="two")]),
+    "missing": CallToolResult(content=[TextContent(type="text", text="two"), ImageContent(type="image", data="", mime_type="image/png"), TextContent(type="text", text="three")]),
 }
 
 class Caller:
@@ -523,6 +524,7 @@ async def main():
         else:
             raise AssertionError(order)
     assert await orders.then() is results["missing"]
+    assert text(await orders.then()) == "two\nthree"
     try:
         orders.get_paper
     except AttributeError as error:
@@ -574,7 +576,7 @@ import (
 var results = map[string]*mcp.CallToolResult{
 	"ok":      {StructuredContent: json.RawMessage(`{"total":9007199254740993}`)},
 	"failed":  {IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "no such order"}}},
-	"missing": {Content: []mcp.Content{&mcp.TextContent{Text: "two"}}},
+	"missing": {Content: []mcp.Content{&mcp.TextContent{Text: "two"}, &mcp.ImageContent{MIMEType: "image/png"}, &mcp.TextContent{Text: "three"}}},
 	"null":    {StructuredContent: json.RawMessage("null")},
 }
 
@@ -610,6 +612,7 @@ func main() {
 	results[""] = results["missing"]
 	result, err := client.Then(ctx, orders.ThenInput{})
 	check(err == nil && result == results["missing"], "a tool without an output schema answers its result")
+	check(orders.Text(result) == "two\nthree", "Text joins the text blocks")
 	check(len(orders.Tools) == 2 && orders.Tools[0].OutputSchema != nil && orders.Tools[1].OutputSchema == nil, "the tools are listed")
 }
 "#,
