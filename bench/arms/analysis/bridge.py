@@ -21,15 +21,18 @@ for bench in ("mcpmark", "atlas-all", "atlas"):
         if not r.get("harnessError"): recs[(r["model"], r["task"].replace("/", "_"), r["rep"], r["arm"])] = r
     for model in sorted({k[0] for k in recs}):
         cell = res[f"{bench}|{model}"] = {}
-        for arm in ("raw", "flong"):
-            rows = []
-            for f in glob.glob(f"{root}/{bench}/transcripts/{model}__*__{arm}.json"):
-                _, task, rep, _ = f.rsplit("/", 1)[1][:-5].split("__")
-                r = recs.get((model, task, int(rep), arm))
-                if r: rows.append(ceiling.episode(f, r))
-            n = len(rows); cost = sum(r[0] for r in rows) / n * 1000; desc = sum(r[1] for r in rows) / n * 1000; guess = sum(r[2] for r in rows) / n * 1000
-            cell[arm] = {"n": n, "cost": cost, "desc": desc, "guess": guess, "else": cost - desc - guess}
-        raw, fl = cell["raw"], cell["flong"]
-        d = fl["cost"] - raw["cost"]
-        print(f"{bench:9} {model[7:-4]:6} raw ${raw['cost']:.2f} -> flong ${fl['cost']:.2f} per 1k runs: desc {fl['desc'] - raw['desc']:+.2f}  names {fl['guess'] - raw['guess']:+.2f}  else {fl['else'] - raw['else']:+.2f}" + (f"  (desc = {100 * (fl['desc'] - raw['desc']) / d:.0f}% of the change)" if d < 0 else ""))
+        for pair in (("raw", "flong"), ("raw-py", "flong-py")):
+            for arm in pair:
+                rows = []
+                for f in glob.glob(f"{root}/{bench}/transcripts/{model}__*__{arm}.json"):
+                    _, task, rep, _ = f.rsplit("/", 1)[1][:-5].split("__")
+                    r = recs.get((model, task, int(rep), arm))
+                    if r: rows.append(ceiling.episode(f, r))
+                if not rows: continue
+                n = len(rows); cost = sum(r[0] for r in rows) / n * 1000; desc = sum(r[1] for r in rows) / n * 1000; guess = sum(r[2] for r in rows) / n * 1000
+                cell[arm] = {"n": n, "cost": cost, "desc": desc, "guess": guess, "else": cost - desc - guess}
+            if not all(arm in cell for arm in pair): continue
+            raw, fl = (cell[arm] for arm in pair)
+            d = fl["cost"] - raw["cost"]
+            print(f"{bench:9} {model[7:-4]:6} {pair[0]} ${raw['cost']:.2f} -> {pair[1]} ${fl['cost']:.2f} per 1k runs: desc {fl['desc'] - raw['desc']:+.2f}  names {fl['guess'] - raw['guess']:+.2f}  else {fl['else'] - raw['else']:+.2f}" + (f"  (desc = {100 * (fl['desc'] - raw['desc']) / d:.0f}% of the change)" if d < 0 else ""))
 json.dump(res, open(out, "w"), indent=1)

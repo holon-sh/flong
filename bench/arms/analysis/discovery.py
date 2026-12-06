@@ -10,7 +10,7 @@
 """
 import glob, json, re, sys, collections, statistics as st
 
-DESC = re.compile(r"servers/([A-Za-z0-9_$]+)/(?:tools\.json|index\.d\.mts|client\.d\.mts)")
+DESC = re.compile(r"servers/([A-Za-z0-9_$]+)/(?:tools\.json|index\.d\.mts|client\.d\.mts|__init__\.pyi?)")
 CALL = re.compile(r"servers\.([A-Za-z0-9_$]+)\.(?:callTool\(\s*['\"]([\w-]+)['\"]|([A-Za-z_$][\w$]*)\s*(?:\?\.)?\()")
 GUESS = re.compile(r"Unknown tool|is not enabled for this task|no such tool; the tools are|servers\.(\w+)\.(\w+) is not a function|Tool .* not found")
 
@@ -45,7 +45,7 @@ def episode(path):
 
 keys = ["guess_fail", "reads_before", "reads_after", "reads_late", "no_read", "servers_called"]
 for d in sys.argv[1:]:
-    for arm in ("raw", "flong", "flong-next"):
+    for arm in ("raw", "flong", "flong-next", "raw-py", "flong-py"):
         es = [episode(f) for f in glob.glob(f"{d}/transcripts/*__{arm}.json")]
         if not es: continue
         print(f"{d.split('results/')[-1]:20} {arm:5} n={len(es):2} " + " ".join(f"{k}={st.mean(e[k] for e in es):.2f}" for k in keys)

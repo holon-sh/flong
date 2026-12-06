@@ -9,7 +9,7 @@ from math import comb
 
 root = sys.argv[1].rstrip("/")
 B = 10_000
-NAMES = {"tools": "native tools", "raw": "raw JSON", "flong": "flong"}
+NAMES = {"tools": "native tools", "raw": "raw JSON", "flong": "flong", "raw-py": "raw JSON, Python", "flong-py": "flong, Python"}
 
 def runs(bench):
     try: return [r for r in map(json.loads, open(f"{root}/{bench}/runs.jsonl")) if not r.get("harnessError")]
@@ -68,7 +68,7 @@ for bench in ("mcpmark", "atlas-all", "atlas"):
                 "hit_limit": sum(r["stop"] in ("max_turns", "max_tool_calls") for r in a)}
             cov = f"{s['coverage']:.3f}" if s["coverage"] is not None else "-"
             print(f"  {arm:6} runs {s['runs']:3} passed {s['passed']:3} cov {cov} $/1k {s['usd_per_1000']:.2f} tokens {s['tokens']:,.0f} out {s['output']:,.0f} turns {s['turns']:.1f} median_s {s['median_s']:.0f} limit {s['hit_limit']}")
-        for a, b in (("raw", "flong"), ("tools", "flong"), ("tools", "raw")):
+        for a, b in (("raw", "flong"), ("tools", "flong"), ("tools", "raw"), ("raw-py", "flong-py")):
             per = pairs(m, a, b)
             if len(per) < 2: continue
             ps, pr, g, (bm, cm, pm) = boot(per, per_success), boot(per, per_run), geo(per), mcnemar(per)

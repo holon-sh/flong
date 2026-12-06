@@ -12,7 +12,7 @@ import glob, json, re, sys, collections, statistics
 
 ARG = re.compile(r"invalid|validation|required|must be|expected|unknown (field|argument|key)|is not a function|not enabled", re.I)
 READ_TOOLS = {"read_file", "read_workspace_file"}
-DESC = re.compile(r"servers/[^/\s'\"]+/(tools\.json|index\.d\.mts|client\.d\.mts)")
+DESC = re.compile(r"servers/[^/\s'\"]+/(tools\.json|index\.d\.mts|client\.d\.mts|__init__\.pyi?)")
 
 def measures(t):
     uses, out = {}, collections.Counter()
