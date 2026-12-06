@@ -55,3 +55,21 @@ MCPMark is graded by each task's verify.py; MCP-Atlas by its claim judge (Claude
 - P7. Both code-mode arms cost at least 50% less than native tools per run on MCPMark and on MCP-Atlas with all servers.
 
 Pilot data are not confirmatory under PROTOCOL.md; the MCPMark cells are the closest to a fresh test this pilot offers.
+
+## Addendum: Claude Opus 5.5 (written before it runs)
+
+Written on 2026-12-06, after pilot 7's Haiku and Sonnet runs and a sizing run of 10 Opus jobs per set (results/pilot-v7-opus-sizing). The sizing run measured cost only; its records are not part of this analysis.
+
+- Build, arms, tasks, settings and analysis: as above. Records go to results/pilot-v7-opus.
+- MCPMark, 51 tasks: native tools, raw JSON and flong, 3 runs each.
+- MCP-Atlas held-out keyless set, all 19 servers, 25 tasks: raw JSON and flong 3 runs each; native tools 1 run (the first run of each task, done back to back with the other arms). In the Haiku and Sonnet cells above, both code-mode arms cost 68 to 90% less per run than native tools on this set. Two more native-tools runs would cost about $47 and leave that comparison unchanged. Comparisons with native tools on this set pair the first run only.
+- Expected spend: about $120 with the judge, from the sizing run.
+- These cells are a replication on a third model, not confirmatory.
+
+Predictions:
+
+- O1. MCPMark: flong costs less than raw JSON per successful run. The interval may include zero.
+- O2. MCP-Atlas, all servers: flong costs less than raw JSON per successful run (Haiku -23%, Sonnet -27% above). The 10-job sizing run showed flong 10% dearer per run on this set. The prediction follows the 449 Haiku and Sonnet episodes, not the 10 sizing jobs.
+- O3. Success: no detectable difference between flong and raw JSON in either set (McNemar p > 0.05).
+- O4. Both code-mode arms cost at least 50% less than native tools per run in both sets.
+- O5. flong programs read fewer description characters than raw JSON programs in both sets.
