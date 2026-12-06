@@ -107,20 +107,22 @@ fn generated_typescript_type_checks_against_the_official_client() {
     app.write(
         "orders.ts",
         r#"import { Client as Official } from "@modelcontextprotocol/sdk/client/index.js";
-import { client, tools, ToolError, type Caller, type Client, type Inputs, type Outputs, type Result, type Tool } from "./orders/index.mjs";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { client, text, tools, ToolError, type Caller, type Client, type ContentResult, type Inputs, type Outputs, type Result, type Tool } from "./orders/index.mjs";
 import { client as mysql } from "./mysql/index.mjs";
 import { client as empty } from "./empty/index.mjs";
 import { client as schemas } from "./schemas/index.mjs";
 declare const official: Official;
+declare const answered: CallToolResult;
 const caller: Caller = official;
 const orders = client(official);
 export const minimal: Inputs["get_order"] = { orderId: "1" };
 // @ts-expect-error
 export const missing: Inputs["get_order"] = { count: 1 };
 export const total: Promise<number> = orders.get_order({ orderId: "1" }).then(order => order.total);
-export const unstructured: Promise<Awaited<ReturnType<Official["callTool"]>>> = orders.then({});
-export const bare: Promise<Awaited<ReturnType<Official["callTool"]>>> = orders.then();
-export const loose: Promise<Result> = client(caller).then({});
+export const unstructured: Promise<ContentResult> = orders.then({});
+export const read: Promise<string> = client(caller).then().then(text);
+export const fits: Outputs["then"] = answered;
 export const quoted = [schemas(official)["runtime.run"]({ code: "1" }), schemas(official)["123"](), schemas(official).class()];
 export const output: Outputs["get_order"] = { total: 1 };
 export const listed: readonly Tool[] = tools;
@@ -221,7 +223,7 @@ fn generated_python_type_checks_against_the_official_client() {
 from mcp.client.session import ClientSession
 from mcp.types import CallToolResult
 
-from orders import TOOLS, Caller, Inputs, Orders, Outputs, ToolError
+from orders import TOOLS, Caller, Inputs, Orders, Outputs, ToolError, text
 from recursion import Inputs as Recursion
 from schemas import Inputs as Schemas
 from shapes import Inputs as ShapeInputs, Shapes
@@ -231,7 +233,8 @@ async def use(client: Client, session: ClientSession) -> float:
     minimal: Inputs.get_order = {"orderId": "1"}
     missing: Inputs.get_order = {"count": 1}  # type: ignore[typeddict-item]
     output: Outputs.get_order = await Orders(client).get_order(**minimal)
-    unstructured: CallToolResult = await Orders(session).then()
+    unstructured: Outputs.then = await Orders(session).then()
+    read: str = text(unstructured)
     await Orders(client).get_order(orderId=1)  # type: ignore[arg-type]
     await Orders(client).get_order()  # type: ignore[call-arg]
     await Orders(client).missing()  # type: ignore[attr-defined]
@@ -438,7 +441,7 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
         "calls.mjs",
         r#"import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { client, tools, ToolError } from "./orders/index.mjs";
+import { client, text, tools, ToolError } from "./orders/index.mjs";
 import { client as search } from "./search/index.mjs";
 import { client as metMuseum } from "./met_museum/index.mjs";
 import { client as wikipedia } from "./wikipedia/index.mjs";
@@ -446,7 +449,8 @@ const sent = [];
 const results = {
   ok: { content: [], structuredContent: { total: 2 } },
   failed: { isError: true, content: [{ type: "text", text: "no such order" }] },
-  missing: { content: [{ type: "text", text: "two" }] },
+  missing: { content: [{ type: "text", text: "two" }, { type: "image", data: "", mimeType: "image/png" }, { type: "text", text: "three" }] },
+  legacy: { toolResult: "two" },
 };
 const orders = client({ callTool: async params => (sent.push(params), results[params.arguments.orderId ?? "missing"]) });
 assert.deepEqual(await orders.get_order({ orderId: "ok" }), { total: 2 });
@@ -456,6 +460,8 @@ for (const orderId of ["failed", "missing"])
 await assert.rejects(orders.get_order({ orderId: "failed" }), /no such order/);
 assert.equal(await orders.then(), results.missing);
 assert.deepEqual(sent.at(-1), { name: "then", arguments: {} });
+assert.equal(text(await orders.then()), "two\nthree");
+await assert.rejects(orders.then({ orderId: "legacy" }), error => error instanceof ToolError && error.tool === "then" && error.result === results.legacy);
 const unknown = error => error instanceof ToolError && error.message === "get_paper: no such tool; the tools are get_order({count?, orderId}), then({})";
 assert.throws(() => orders.get_paper(), unknown);
 assert.throws(() => orders.get_paper?.(), unknown);
@@ -463,7 +469,7 @@ const papers = search({});
 assert.equal(await papers, papers);
 assert.throws(() => papers.get_paper(), { message: "get_paper: no such tool; the tools are search({query})" });
 const called = [];
-const record = { callTool: async ({ name }) => (called.push(name), {}) };
+const record = { callTool: async ({ name }) => (called.push(name), { content: [] }) };
 const clients = { met_museum: metMuseum(record), wikipedia: wikipedia(record) };
 for (const [server, key, tool] of JSON.parse(readFileSync("names.json", "utf8"))) {
   if (tool === null) assert.throws(() => clients[server][key], { message: new RegExp(`^${key}: no such tool;`) });
@@ -488,16 +494,16 @@ assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["ge
         "calls.py",
         r#"import asyncio
 import json
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult, ImageContent, TextContent
 from met_museum import MetMuseum
-from orders import TOOLS, Orders, ToolError
+from orders import TOOLS, Orders, ToolError, text
 from wikipedia import Wikipedia
 
 sent = []
 results = {
     "ok": CallToolResult(content=[], structured_content={"total": 2}),
     "failed": CallToolResult(content=[TextContent(type="text", text="no such order")], is_error=True),
-    "missing": CallToolResult(content=[TextContent(type="text", text="two")]),
+    "missing": CallToolResult(content=[TextContent(type="text", text="two"), ImageContent(type="image", data="", mime_type="image/png"), TextContent(type="text", text="three")]),
 }
 
 class Caller:
@@ -518,6 +524,7 @@ async def main():
         else:
             raise AssertionError(order)
     assert await orders.then() is results["missing"]
+    assert text(await orders.then()) == "two\nthree"
     try:
         orders.get_paper
     except AttributeError as error:
@@ -569,7 +576,7 @@ import (
 var results = map[string]*mcp.CallToolResult{
 	"ok":      {StructuredContent: json.RawMessage(`{"total":9007199254740993}`)},
 	"failed":  {IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "no such order"}}},
-	"missing": {Content: []mcp.Content{&mcp.TextContent{Text: "two"}}},
+	"missing": {Content: []mcp.Content{&mcp.TextContent{Text: "two"}, &mcp.ImageContent{MIMEType: "image/png"}, &mcp.TextContent{Text: "three"}}},
 	"null":    {StructuredContent: json.RawMessage("null")},
 }
 
@@ -605,6 +612,7 @@ func main() {
 	results[""] = results["missing"]
 	result, err := client.Then(ctx, orders.ThenInput{})
 	check(err == nil && result == results["missing"], "a tool without an output schema answers its result")
+	check(orders.Text(result) == "two\nthree", "Text joins the text blocks")
 	check(len(orders.Tools) == 2 && orders.Tools[0].OutputSchema != nil && orders.Tools[1].OutputSchema == nil, "the tools are listed")
 }
 "#,
@@ -660,7 +668,7 @@ fn calls(target: &str, tools: &str) -> BTreeSet<(String, String)> {
             r#"import { client } from "./tools/index.mjs";
 
 const called = [];
-const methods = client({ callTool: async ({ name }) => (called.push(name), {}) });
+const methods = client({ callTool: async ({ name }) => (called.push(name), { content: [] }) });
 const calls = [];
 for (const [method, call] of Object.entries(methods)) {
   await call();
