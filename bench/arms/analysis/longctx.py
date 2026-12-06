@@ -4,7 +4,7 @@ transcript: prompt_k = base + chars before turn k / 3.5, with base (system + too
 so that the turns' prompts sum to the recorded input + cache read + cache write tokens. Requests above 100K are
 repriced at 5x (input, cache and output alike). Records keep only per-episode totals, so this is an estimate.
 
-    cd bench/arms && python3 <this> results/pilot-v7
+    python analysis/longctx.py results/<run>
 """
 import json, glob, sys, collections, statistics as st
 root = sys.argv[1].rstrip("/")
