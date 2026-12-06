@@ -43,7 +43,7 @@ for d in sys.argv[1:]:
         r = json.loads(l)
         if not r.get("harnessError"): recs[(r["model"], r["task"].replace("/", "_"), r["rep"], r["arm"])] = r
     for model in sorted({k[0] for k in recs}):
-      for arm in ("raw", "flong", "flong-next", "raw-py", "flong-py"):
+      for arm in ("raw", "flong", "flong-next", "raw-py", "flong-py", "flong-next-py"):
         rows = []
         for f in glob.glob(f"{d}/transcripts/{model}__*__{arm}.json"):
             _, task, rep, _ = f.rsplit("/", 1)[1][:-5].split("__")

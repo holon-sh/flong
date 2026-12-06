@@ -93,3 +93,37 @@ What the transcripts show:
 - Across pilots (descriptive only), every Python arm cost more per run than its TypeScript counterpart in pilot 7: raw-py 6 to 25% more than raw JSON, flong-py 11 to 37% more than flong.
 
 Stage 2 follows the plan's rule: flong-py shows no saving per successful run in any cell, so stage 2 tests a compact Python index in flong. Its addendum is written before it runs.
+
+## Addendum: stage 2, a compact Python index (written before it runs)
+
+Written on 2026-12-06, after stage 1. Stage 1 showed no saving for flong-py and traced it to the length of its declarations. Stage 2 tests whether making them compact brings the TypeScript saving to Python.
+
+What is tested: flong PR #59 (head 1178f60; binary sha256 efb772525f5d), not merged. It makes `__init__.pyi` a compact index, keeping:
+- the named types;
+- each field's defaults and limits;
+- each tool as a method with a one-sentence summary and its result type.
+
+The full descriptions and per-field notes move to a new `client.pyi`, which `__init__.pyi` points to and re-exports. Runtime behaviour (`__init__.py`) and type checking are unchanged, and `src/python-check.mts` passes with it. Generated from the 20 servers' full tool lists (`fixtures/servers/`), the new `__init__.pyi` files total 53,808 characters: 0.41 times the JSON (130,585) and 1.41 times TypeScript's `index.d.mts` (38,060). Today's `__init__.pyi` totals 138,580, 1.06 times the JSON. Per server, the new file is 0.18 to 2.23 times the JSON.
+
+Arms, in the same jobs:
+- `raw-py`;
+- `flong-py`: today's flong main, as in stage 1;
+- `flong-next-py`: PR #59, built in its own worktree (`FLONG_PY_NEXT`).
+
+Arm order rotates within each task, so over three runs each arm holds each position once.
+
+Sets, models and runs: as stage 1 (MCPMark and MCP-Atlas with all servers on Haiku and Sonnet, MCP-Atlas with each task's tools on Haiku; 3 runs each). About 1,600 episodes, about $48 with the judge. Settings as stage 1, including the call limit.
+
+Analysis:
+- Primary: cost per successful run, flong-next-py against raw-py, per cell.
+- Second: flong-next-py against flong-py, which isolates the index.
+- The two are Holm-corrected within each cell.
+- Also reported, as in stage 1: flong-py against raw-py, the other cost measures, McNemar tests and the mechanism measures.
+
+Predictions:
+
+- R1. In every cell, flong-next-py episodes read fewer description characters than both raw-py and flong-py episodes.
+- R2. MCP-Atlas with all servers: flong-next-py costs less than raw-py per successful run with both models, and the interval excludes zero for at least one.
+- R3. In every cell, flong-next-py costs less than flong-py per run (direction only).
+- R4. Success: no detectable difference between flong-next-py and either other arm in any cell (McNemar p > 0.05).
+- R5. flong-next-py programs fail no more often than flong-py programs, within 0.2 per episode, in every cell. The compact index keeps the client's other effects.

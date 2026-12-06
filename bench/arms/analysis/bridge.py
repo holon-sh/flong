@@ -21,7 +21,7 @@ for bench in ("mcpmark", "atlas-all", "atlas"):
         if not r.get("harnessError"): recs[(r["model"], r["task"].replace("/", "_"), r["rep"], r["arm"])] = r
     for model in sorted({k[0] for k in recs}):
         cell = res[f"{bench}|{model}"] = {}
-        for pair in (("raw", "flong"), ("raw-py", "flong-py")):
+        for pair in (("raw", "flong"), ("raw-py", "flong-py"), ("raw-py", "flong-next-py")):
             for arm in pair:
                 rows = []
                 for f in glob.glob(f"{root}/{bench}/transcripts/{model}__*__{arm}.json"):

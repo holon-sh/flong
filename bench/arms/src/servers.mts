@@ -57,10 +57,10 @@ export async function connect(spec: ServerSpec): Promise<Connected> {
 export const typed = (arm: Arm) => arm.startsWith("flong");
 export const language = (arm: Arm): Language => (arm.endsWith("-py") ? "Python" : "TypeScript");
 
-// The flong build each flong arm uses: FLONG_NEXT is the build flong-next compares, and FLONG_PY the
-// build the Python arm runs (main, whose Python client has the docstrings of PR #54).
+// The flong build each flong arm uses: FLONG_NEXT is the build flong-next compares, FLONG_PY the build
+// the Python arm runs, and FLONG_PY_NEXT the build flong-next-py compares with it.
 export const flongBinary = (arm: string) => {
-  const variable = ({ "flong-next": "FLONG_NEXT", "flong-py": "FLONG_PY" } as Record<string, string>)[arm];
+  const variable = ({ "flong-next": "FLONG_NEXT", "flong-py": "FLONG_PY", "flong-next-py": "FLONG_PY_NEXT" } as Record<string, string>)[arm];
   if (!variable) return FLONG;
   if (!process.env[variable]) throw new Error(`the ${arm} arm needs ${variable}, the path of the flong build it uses`);
   return process.env[variable];

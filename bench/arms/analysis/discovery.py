@@ -45,7 +45,7 @@ def episode(path):
 
 keys = ["guess_fail", "reads_before", "reads_after", "reads_late", "no_read", "servers_called"]
 for d in sys.argv[1:]:
-    for arm in ("raw", "flong", "flong-next", "raw-py", "flong-py"):
+    for arm in ("raw", "flong", "flong-next", "raw-py", "flong-py", "flong-next-py"):
         es = [episode(f) for f in glob.glob(f"{d}/transcripts/*__{arm}.json")]
         if not es: continue
         print(f"{d.split('results/')[-1]:20} {arm:5} n={len(es):2} " + " ".join(f"{k}={st.mean(e[k] for e in es):.2f}" for k in keys)
