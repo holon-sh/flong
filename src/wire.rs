@@ -1,3 +1,4 @@
+use crate::hints::Hints;
 use crate::json::{Malformed, Object, Reader, Value};
 use crate::tools::Refusal;
 
@@ -9,7 +10,7 @@ pub struct Tool {
     pub description: Option<String>,
     pub input: Option<Value>,
     pub output: Option<Value>,
-    pub annotations: Option<Value>,
+    pub hints: Hints,
 }
 
 pub struct Generate {
@@ -65,7 +66,7 @@ fn tool(reader: &mut Reader, schema: fn(&mut Reader) -> Read<Value>) -> Read<Too
             "description" if reader.at(b'"') => tool.description = Some(reader.string()?),
             "inputSchema" => tool.input = Some(schema(reader)?),
             "outputSchema" => tool.output = Some(schema(reader)?),
-            "annotations" => tool.annotations = Some(annotations(reader)?),
+            "annotations" => tool.hints = hints(reader)?,
             _ => reader.skip()?,
         }
         Ok(())
@@ -73,15 +74,26 @@ fn tool(reader: &mut Reader, schema: fn(&mut Reader) -> Read<Value>) -> Read<Too
     Ok(tool)
 }
 
-/// Keeps the boolean members of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations), where its hints are.
-fn annotations(reader: &mut Reader) -> Read<Value> {
-    members(reader, |reader, _| {
-        if reader.at(b't') || reader.at(b'f') {
-            return Ok(Some(reader.value()?));
-        }
+/// Reads the hints of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations), each a boolean. A hint of another type is not given.
+fn hints(reader: &mut Reader) -> Read<Hints> {
+    let mut hints = Hints::default();
+    if !reader.at(b'{') {
         reader.skip()?;
-        Ok(Some(Value::Null))
-    })
+        return Ok(hints);
+    }
+    reader.object(|reader, key| {
+        let given = if reader.at(b't') {
+            Some(true)
+        } else if reader.at(b'f') {
+            Some(false)
+        } else {
+            None
+        };
+        reader.skip()?;
+        hints.give(&key, given);
+        Ok(())
+    })?;
+    Ok(hints)
 }
 
 /// Keeps a schema's [type](https://json-schema.org/draft/2020-12/json-schema-validation#section-6.1.1), and the [description](https://json-schema.org/draft/2020-12/json-schema-validation#section-9.1) of each of its [properties](https://json-schema.org/draft/2020-12/json-schema-core#section-10.3.2.1).

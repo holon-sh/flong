@@ -1,6 +1,7 @@
 mod findings;
 mod generate;
 mod golang;
+mod hints;
 mod json;
 mod names;
 mod python;

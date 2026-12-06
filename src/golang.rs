@@ -395,22 +395,17 @@ fn write_client(tools: &Tools, symbols: &[[String; 3]]) -> String {
             None => ("*mcp.CallToolResult", "call".to_string()),
         };
         let Doc {
-            description,
+            about,
             arguments,
             returns,
         } = doc(tool);
         let item = |path: &str, note: &str| format!("  - {path}: {note}");
         let lines = paragraphs([
-            description,
+            vec![format!("{method} calls the {} tool.", plain(name))],
+            about,
             section(&["Arguments:"], &arguments, item),
             section(&["Returns:"], &returns, item),
         ]);
-        let lead = vec![format!("{method} calls the {} tool.", plain(name))];
-        let lines = if lines.is_empty() {
-            lines
-        } else {
-            paragraphs([lead, lines])
-        };
         client.push('\n');
         for line in lines {
             let line = format!("// {line}");

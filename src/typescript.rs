@@ -198,14 +198,12 @@ fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) 
 }
 
 fn write_summary(out: &mut String, tool: &Tool) {
-    if let Some(sentence) = summary(tool) {
-        let _ = writeln!(out, "  /** {} */", sentence.replace("*/", "*\\/"));
-    }
+    let _ = writeln!(out, "  /** {} */", summary(tool).replace("*/", "*\\/"));
 }
 
 fn write_doc(out: &mut String, name: &str, tool: &Tool) {
     let Doc {
-        description,
+        about,
         arguments,
         returns,
     } = doc(tool);
@@ -221,10 +219,7 @@ fn write_doc(out: &mut String, name: &str, tool: &Tool) {
         &returns,
         field,
     );
-    let lines = paragraphs([description, [arguments, returns].concat()]);
-    if lines.is_empty() {
-        return;
-    }
+    let lines = paragraphs([about, [arguments, returns].concat()]);
     out.push_str("  /**\n");
     for line in &lines {
         let line = format!("   * {}", line.replace("*/", "*\\/"));

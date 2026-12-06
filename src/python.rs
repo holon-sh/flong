@@ -9,8 +9,7 @@ use crate::names::{
 use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
 use crate::share::{Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Scope, Type};
 use crate::tools::{
-    Doc, Refusal, Tool, Tools, description_lines, doc, encode_tools, paragraphs, plain, section,
-    summary,
+    Doc, Refusal, Tool, Tools, about, doc, encode_tools, paragraphs, plain, section, summary,
 };
 
 pub const KEYWORDS: [&str; 35] = [
@@ -548,9 +547,7 @@ fn write_method(
     };
     let overload = format!("    @{}overload\n", spelling.typing);
     let decorator = if arguments.len() > 1 { &overload } else { "" };
-    let summary = summary(tool).map_or(" ...".into(), |line| {
-        format!("\n        \"\"\"{}\"\"\"", escaped(&line))
-    });
+    let summary = format!("\n        \"\"\"{}\"\"\"", escaped(&summary(tool)));
     let declare = |(i, argument): (usize, &String)| {
         let body = if i == 0 { &summary } else { " ..." };
         format!("{decorator}{}{body}", signature(argument, declared))
@@ -566,7 +563,7 @@ fn write_method(
             (overloads.collect(), format!("{}object", spelling.builtins))
         }
     };
-    let docstring = docstring(&description_lines(tool), 8, 0);
+    let docstring = docstring(&about(tool), 8, 0);
     let defined = format!(
         "{overloads}{}{docstring}\n        return {result}",
         signature(&argument, &returned)
@@ -574,20 +571,19 @@ fn write_method(
     (defined, stub)
 }
 
-// A Docs member for the method: the tool's description, then a note on each
-// argument and each field of its result.
-fn write_doc(method: &str, tool: &Tool) -> Option<String> {
+// A Docs member for the method: the tool's description and hints, then a note
+// on each argument and each field of its result.
+fn write_doc(method: &str, tool: &Tool) -> String {
     let Doc {
-        description,
+        about,
         arguments,
         returns,
     } = doc(tool);
     let item = |path: &str, note: &str| format!("    {path}: {note}");
     let arguments = section(&["Args:"], &arguments, item);
     let returns = section(&["Returns:"], &returns, item);
-    let lines = paragraphs([description, arguments, returns]);
-    let docstring = docstring(&lines, 4, 4);
-    (!docstring.is_empty()).then(|| format!("    {method} = _Client.{method}{docstring}"))
+    let lines = paragraphs([about, arguments, returns]);
+    format!("    {method} = _Client.{method}{}", docstring(&lines, 4, 4))
 }
 
 fn declare_caller(spelling: Spelling) -> String {
@@ -669,7 +665,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         );
         body.push(defined);
         declared.push(stub);
-        docs.extend(write_doc(method, listed));
+        docs.push(write_doc(method, listed));
         let rendered = [input].into_iter().chain(output);
         for (i, (shape, rendered)) in tool.shapes().zip(rendered).enumerate() {
             exports[i].push(format!("    {method}: {alias} = {rendered}"));

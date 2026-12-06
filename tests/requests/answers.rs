@@ -115,10 +115,9 @@ fn a_request_that_breaks_a_rule_is_refused() {
 
 #[test]
 fn a_tool_is_read_as_tools_list_returns_it() {
-    let trimmed =
-        r#"{"name": "read", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}"#;
+    let trimmed = r#"{"name": "read", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}"#;
     let listed = format!(
-        r#"{trimmed}, "title": "Read", "icons": [{{"src": "https://example.com/i.png"}}], "annotations": {{"readOnlyHint": true}}, "_meta": {{"a": [1, {{"b": null}}]}}, "unspecified": "x"}}"#
+        r#"{trimmed}, "title": "Read", "icons": [{{"src": "https://example.com/i.png"}}], "_meta": {{"a": [1, {{"b": null}}]}}, "unspecified": "x"}}"#
     );
     let listed = format!("[{listed}]");
     assert_eq!(run(&check(&listed)), Ok("[]".into()));
@@ -712,7 +711,7 @@ fn clients_document_descriptions_and_limits_their_types_cannot_show() {
         "{index}"
     );
     for entry in [
-        "  /** Lists orders. */
+        "  /** Lists orders. (hints: destructive, open-world) */
   t: {
     /** @minimum 0 */
     after?: (number | null);
@@ -807,9 +806,11 @@ Attributes:
 "#,
         "class WOutput(TypedDict):\n    total: NotRequired[float]\n",
         r#"    async def t(self, /, **arguments: Unpack[TInput]) -> _CallToolResult:
-        """Lists orders."""
+        """Lists orders. (hints: destructive, open-world)"""
 "#,
-        "    async def w(self, /, **arguments: Unpack[WInput]) -> WOutput: ...\n",
+        r#"    async def w(self, /, **arguments: Unpack[WInput]) -> WOutput:
+        """(hints: destructive, open-world)"""
+"#,
     ] {
         assert!(stub.contains(entry), "{stub}");
     }
@@ -820,10 +821,14 @@ Attributes:
     Lists orders.
     Newest first.
 
+    Hints: destructive, open-world
+
     Args:
 "#,
         r#"    w = _Client.w
     """
+    Hints: destructive, open-world
+
     Args:
         from: Departure airport. (minLength 3)
 
@@ -833,5 +838,64 @@ Attributes:
 "#,
     ] {
         assert!(client.contains(entry), "{client}");
+    }
+}
+
+#[test]
+fn clients_document_what_each_tools_hints_say_it_does() {
+    // A hint a tool leaves out, or gives as anything but a boolean, takes the
+    // spec's default. Destructive and idempotent mean nothing of a read-only
+    // tool.
+    for (annotations, hints) in [
+        ("", "destructive, open-world"),
+        (
+            r#", "annotations": {"readOnlyHint": true, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}"#,
+            "read-only, closed-world",
+        ),
+        (
+            r#", "annotations": {"destructiveHint": false, "idempotentHint": true}"#,
+            "additive, idempotent, open-world",
+        ),
+        (
+            r#", "annotations": {"readOnlyHint": "yes", "openWorldHint": null}"#,
+            "destructive, open-world",
+        ),
+    ] {
+        let tools = format!(
+            r#"[{{"name": "t", "description": "Reads an order.", "inputSchema": {{}}{annotations}}}]"#
+        );
+        let index = &files(&generate("typescript", "x", &tools))["index.d.mts"];
+        let entry = format!("  /** Reads an order. (hints: {hints}) */\n  t: ");
+        assert!(index.contains(&entry), "{annotations}: {index}");
+    }
+    let tools = r#"[{"name": "t", "inputSchema": {}, "annotations": {"readOnlyHint": true}}]"#;
+    for (target, file, line) in [
+        (
+            "typescript",
+            "index.d.mts",
+            "  /** (hints: read-only, open-world) */",
+        ),
+        (
+            "typescript",
+            "client.d.mts",
+            "   * Hints: read-only, open-world",
+        ),
+        (
+            "python",
+            "__init__.pyi",
+            r#"        """(hints: read-only, open-world)""""#,
+        ),
+        (
+            "python",
+            "client.pyi",
+            r#"    """Hints: read-only, open-world""""#,
+        ),
+        ("go", "client.go", "// Hints: read-only, open-world"),
+    ] {
+        let text = &files(&generate(target, "x", tools))[file];
+        assert!(
+            text.lines().any(|each| each == line),
+            "{target} {file}: {text}"
+        );
     }
 }

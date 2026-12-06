@@ -1,20 +1,13 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
+use crate::hints;
 use crate::json::{Object, Value, encode};
 use crate::tools::{Refusal, Tool, decode_tool, plain};
 use crate::wire;
 
 /// Each finding links to a section of the [MCP schema](https://modelcontextprotocol.io/specification/2025-11-25/schema).
 const SCHEMA: &str = "https://modelcontextprotocol.io/specification/2025-11-25/schema";
-
-/// The hints of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations).
-const HINTS: [&str; 4] = [
-    "readOnlyHint",
-    "destructiveHint",
-    "idempotentHint",
-    "openWorldHint",
-];
 
 pub fn check(listed: Vec<wire::Tool>) -> Result<String, Refusal> {
     let tools: Vec<(String, Tool)> = listed
@@ -61,8 +54,8 @@ pub fn check(listed: Vec<wire::Tool>) -> Result<String, Refusal> {
                 "has no outputSchema".into(),
             );
         }
-        if !hinted(&tool.annotations) {
-            let [read_only, destructive, idempotent, open_world] = HINTS;
+        if !tool.hints.any() {
+            let [read_only, destructive, idempotent, open_world] = hints::names();
             let missing =
                 format!("declares no {read_only}, {destructive}, {idempotent} or {open_world}");
             finding("behavior-hints", "toolannotations", missing);
@@ -87,12 +80,4 @@ fn undescribed(input: &Value) -> Vec<&str> {
     };
     let undescribed = properties.iter().filter(|(_, schema)| !described(schema));
     undescribed.map(|(name, _)| name.as_str()).collect()
-}
-
-fn hinted(annotations: &Option<Value>) -> bool {
-    let Some(Value::Object(annotations)) = annotations else {
-        return false;
-    };
-    let hint = |hint: &&str| matches!(annotations.get(*hint), Some(Value::Bool(_)));
-    HINTS.iter().any(hint)
 }

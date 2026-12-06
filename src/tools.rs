@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::hints::Hints;
 use crate::json::{Object, Reader, Value, encode, quoted};
 use crate::schema::{DEPTH_LIMIT, locate};
 use crate::wire;
@@ -17,7 +18,7 @@ pub struct Tool {
     pub description: Option<String>,
     pub input: Value,
     pub output: Option<Value>,
-    pub annotations: Option<Value>,
+    pub hints: Hints,
 }
 
 pub type Tools = BTreeMap<String, Tool>;
@@ -48,7 +49,7 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
         description: listed.description,
         input,
         output: listed.output,
-        annotations: listed.annotations,
+        hints: listed.hints,
     };
     Ok((name, tool))
 }
@@ -120,18 +121,21 @@ impl Note {
 pub type Notes = Vec<Note>;
 
 pub struct Doc {
-    pub description: Vec<String>,
+    pub about: Vec<String>,
     pub arguments: Notes,
     pub returns: Notes,
 }
 
-pub fn description_lines(tool: &Tool) -> Vec<String> {
+// The description, then what the tool's hints say it does.
+pub fn about(tool: &Tool) -> Vec<String> {
     let lines = tool.description.iter().flat_map(|text| text.trim().lines());
-    lines.map(plain).collect()
+    let hints = format!("Hints: {}", tool.hints.behavior());
+    paragraphs([lines.map(plain).collect(), vec![hints]])
 }
 
-// The description's first paragraph, cut after its first sentence.
-pub fn summary(tool: &Tool) -> Option<String> {
+// The description's first paragraph, cut after its first sentence, then what
+// the tool's hints say it does.
+pub fn summary(tool: &Tool) -> String {
     let lines = tool
         .description
         .as_deref()
@@ -143,13 +147,16 @@ pub fn summary(tool: &Tool) -> Option<String> {
         .take_while(|line| !line.is_empty())
         .collect();
     let paragraph = plain(&paragraph.join(" "));
-    let sentence = paragraph.split_inclusive(". ").next()?;
-    Some(sentence.trim_end().into())
+    let hints = format!("(hints: {})", tool.hints.behavior());
+    match paragraph.split_inclusive(". ").next() {
+        Some(sentence) => format!("{} {hints}", sentence.trim_end()),
+        None => hints,
+    }
 }
 
 pub fn doc(tool: &Tool) -> Doc {
     Doc {
-        description: description_lines(tool),
+        about: about(tool),
         arguments: notes(&tool.input),
         returns: tool.output.as_ref().map(notes).unwrap_or_default(),
     }
