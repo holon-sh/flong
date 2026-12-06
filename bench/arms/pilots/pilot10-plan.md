@@ -1,22 +1,108 @@
-# Pilot 10: the improved flong (draft; to be completed and committed before any episode)
+# Pilot 10: why flong's client saves, one step at a time (written before any episode)
 
-## Harness
+## Question
 
-The harness stays as pilots 7 and 9 ran it, so pilot 10 is comparable with them. The failure analysis (`analysis/why_fail.py`, `analysis/fail_taxonomy.py`) found harness-caused failures in every code-mode arm. These quirks stay, and the report states them as known properties of the harness:
+Pilots 7 and 9 found that flong's client costs less than raw JSON per successful run, and that shorter descriptions explain only part of the saving. This run asks what explains the rest. It adds flong's features to raw JSON one at a time, and it measures each feature's effect on cost and on the failures that the traces of pilots 7 and 9 showed (`analysis/why_fail.py`, `analysis/fail_taxonomy.py`).
 
-- **Workspace reads.** The instructions say programs can read the workspace but not how, so agents guess Bun, Deno or `require`. The sandbox allows `await import("node:fs")`.
-- **The runtime.** The instructions do not say that programs have no network and no child processes.
-- **State.** The instructions do not say that each program starts fresh. Programs that used a variable from an earlier program failed 19 to 28 times per arm in pilots 7 and 9.
+## Arms: a ladder from raw JSON to flong
 
-An instruction fix for these three was written and then reverted before any episode (commits 892daf3 and the revert after it). No episode ran with it.
+| Arm | What the agent gets | Added at this step |
+| --- | --- | --- |
+| `raw` | `callTool(name, args)`; `tools.json` is the server's tools/list result | (baseline: the MCP SDK's client) |
+| `raw-compact` | as `raw`; `tools.json` lists one line per tool: name, first sentence, argument types and limits | shorter description |
+| `raw-names` | as `raw-compact`, and `callTool` resolves near spellings and names the tools when a name is unknown | forgiving names |
+| `flong` | flong's client at 41b74be (binary sha256 fcc006a5d24f, the build of pilots 7 and 9): `servers.<s>.<tool>(args)`, `index.d.mts` | typed client (declarations, named methods) |
+| `flong-next` | flong's client at main e453404 (binary sha256 f71abc43d7d2) | MCP behaviour hints, and a declared result type for tools without an output schema |
 
-Two harness changes since pilot 9 change nothing an agent sees:
-- Each record names the harness commit (`harness`, marked `+changes` when the source differs from that commit).
-- The episode spend guard and the batched judge (pilot 9, amendment 4).
+Notes on the arms:
+- **`raw-names` uses flong's own runtime, not a copy.** Names resolve exactly as in flong, and the unknown-name error has flong's exact text. The runtime file sits outside the workspace, so the agent sees only `tools.json`, as in `raw-compact`.
+- **The result each arm returns:**
+  - The raw arms return the MCP SDK's result as it is: its content blocks, and its structured content when the tool gives one.
+  - flong's client returns a tool's structured content when the tool declares an output schema, and the MCP result otherwise.
+  - An error result throws in every arm.
+- **Index length.** Over the 20 servers of `fixtures/servers`, `flong-next`'s index is 52,026 characters against `flong`'s 38,060, which is 37% longer. About 45% of that growth is the hint tags. For servers that declare no hints, flong writes the MCP spec's defaults; for example, 93 Postgres and other tools are tagged `@destructiveHint` and `@openWorldHint`.
 
-**Undecided.** On MCP-Atlas, a tool name the server does not have reaches only the raw JSON arm's adapter, which reports "Tool <server>_<name> is not enabled for this task", as if the tool existed. flong's client stops unknown names before they reach the adapter. Pilot 9's code now says "Unknown tool: <name>" for a name the server lacks (commit 892daf3) and keeps "not enabled" for a real tool outside the task's set. Neither message lists the tools. Keep or revert this before the run.
+## Harness changes since pilot 9 (made before any pilot 10 episode)
 
-## Still to fix before the run
+Every change applies to every arm alike, unless it is part of an arm's client as described above. None of them touches a task, a grader, a limit or the judge.
 
-- The flong build: main with the tool hints (PR #64) and typed results for tools without an output schema (in progress).
-- The arms, sets, models, runs, predictions, budget and stopping rule.
+1. **The raw arms return the SDK's full result** (`src/sandbox-child.mjs`). Pilots before 10 returned a tool's structured content alone when it had any. The instruction for the raw arms says so: "A call returns the tool's MCP result (its content blocks, and its structured content if it has any)". The flong arms keep their sentence.
+2. **Three sandbox facts in the instructions, the same for every arm** (`src/agent.mts`). Each was checked in the sandbox:
+   - how programs read the workspace (`const fs = await import("node:fs")`);
+   - that programs run in Node.js with no network and no child processes;
+   - that each program starts fresh.
+
+   Pilots before 10 said only "and programs can too", and agents guessed Bun, Deno or `require` and reused variables from earlier programs.
+3. **Unknown names on MCP-Atlas go to the server** (`src/bench-atlas.mts`). A name the server does not have now goes to the server, which answers in its own words. A real tool outside the task's set still gets "not enabled for this task". Before, every unknown name got "not enabled", a message of our own that only the raw arms saw.
+4. **Arm order rotates across tasks** (`src/run.mts`): position = (task index + run) mod 5. Each arm holds each position about equally often within a run.
+5. **Records carry the harness commit** (`harness`).
+
+Absolute costs and failure counts are therefore not comparable with earlier pilots. Comparisons within pilot 10 are unaffected.
+
+## Sets, models, runs
+
+| Set | Tasks | Haiku 5.5 | Sonnet 5.5 |
+| --- | --- | --- | --- |
+| MCPMark, Filesystem and PostgreSQL | 51 (as pilots 7 and 9) | x 3 | x 2 |
+| MCP-Atlas, all 19 keyless servers | 35: the 10 pilot and 25 held-out keyless tasks | x 3 | x 2 |
+
+All five arms run in every cell, giving 2,150 episodes. Every task has been seen by earlier pilots, and flong's changes since 41b74be were informed by their traces. These cells are replications on seen tasks, not tests on unseen ones.
+
+Opus is not part of this run. That was decided before any pilot 10 episode, for cost; a later run may add it.
+
+## Stages and gates
+
+| Stage | What | Estimate |
+| --- | --- | --- |
+| 0. Smoke test | 3 MCPMark and 3 MCP-Atlas tasks, Haiku, 1 run. Not analysed (`results/pilot-v10-smoke`). | ~$0.30 |
+| 1. Haiku | Every task, x 3 | ~$7 agents |
+| 2. Sonnet | Every task, x 2 | ~$34 agents |
+| Judges | Sonnet 5.5 batched on every MCP-Atlas answer (~$7); Opus 5.5 batched on a 20% sample (seed 10, ~$3) | ~$10 |
+| Gemini 3.1 Pro | Cross-family judge on every MCP-Atlas answer, only if Gemini credit is available | ~$10 |
+
+Each stage starts only when the previous one passes its gate. A gate looks only at the following, never at which arm is cheaper or passes more:
+1. The pipeline works:
+   - every arm's workspace and instructions are as described (`/tmp` check script output kept in the stage log);
+   - harness errors are under 2% of episodes;
+   - MCP-Atlas answers grade in a batch.
+2. The mean cost per episode is within 30% of the estimate for its model and set.
+
+A spend guard stops new jobs once agent spend since this plan reaches $60 (`BUDGET_USD=60`, `BUDGET_SINCE` set to this plan's commit time). The number of runs is fixed. No run is added or removed on the basis of results.
+
+## Measures and analysis
+
+Code, fixed at this plan's commit:
+- `analysis/complete_groups.py` (only (task, run) groups in which all five arms finished);
+- `analysis/compare.py --cost costUsdTiered`;
+- `analysis/sensitivity.py`;
+- `analysis/why_fail.py` with `analysis/fail_taxonomy.py`;
+- `analysis/discovery.py`.
+
+What is reported:
+- **Primary.** Cost per successful run (billed), `flong-next` against `raw`, per set and model. The confirmatory cells are MCPMark with Haiku and with Sonnet, Holm-corrected across the two.
+- **The ladder.** Each step (raw → compact → names → flong → flong-next) as the geometric mean over tasks of the per-task cost-per-run ratio, with 95% intervals over tasks, and as cost per successful run.
+- **Behaviour, per arm and episode.** Failed calls by kind:
+  - wrong tool name;
+  - misread result;
+  - loading from code;
+  - bad arguments;
+  - wrong path;
+  - tool failed.
+
+  Also: successful description reads before the first call, turns, and description characters read.
+- **Success.** McNemar tests for each step.
+- **Sensitivity:**
+  - leave one task out;
+  - flat price;
+  - the 9 runnable MCP-Atlas tasks;
+  - Sonnet and Haiku judged by Gemini, where it runs.
+
+## Predictions
+
+- N1. MCPMark: `flong-next` costs less than `raw` per successful run with Haiku and with Sonnet, both intervals excluding zero after Holm correction.
+- N2. The shorter description (`raw` → `raw-compact`) saves cost per run in every cell.
+- N3. Forgiving names (`raw-compact` → `raw-names`) lower wrong-tool-name failures per episode in every cell.
+- N4. The typed client (`raw-names` → `flong`) lowers misread-result failures per episode with Sonnet in both sets.
+- N5. With the instruction fix, failed attempts to load files from code stay under 0.05 per episode in every arm and cell. In pilots 7 and 9 they were 0.02 to 0.36.
+- N6. `flong-next` against `flong`: no detectable difference in cost per run in any cell. The longer index and the clearer result types may offset each other; the direction is not predicted.
+- N7. No step shows a detectable difference in success (McNemar p > 0.05) in any cell.

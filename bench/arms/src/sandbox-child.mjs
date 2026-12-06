@@ -39,15 +39,14 @@ const callTool = (server) => (params) => new Promise((resolve, reject) => {
   process.send({ type: "call", id, server, name: params.name, arguments: params.arguments ?? {} });
 });
 
-// The same result handling for both code-mode arms, so only the API description and call syntax
-// differ: an error result throws, a structured result returns its structuredContent, anything else
-// returns the raw result.
+// The raw arms' result: the MCP SDK's CallToolResult as it is (content blocks, and structuredContent when the
+// tool gives one). An error result throws, as it does in flong's client, so error handling is the same in every arm.
 const unwrap = (name, result) => {
   if (result.isError) {
     const text = (result.content ?? []).filter((p) => p.type === "text").map((p) => p.text).join("\n");
     throw new Error(`${name}: ${text || "the tool failed"}`);
   }
-  return result.structuredContent ?? result;
+  return result;
 };
 
 async function run({ code, arm, servers, maxOutput }) {
@@ -60,6 +59,19 @@ async function run({ code, arm, servers, maxOutput }) {
     if (arm === "flong") {
       const { client } = await import(s.client);
       clients[s.name] = client({ callTool: call });
+    } else if (arm === "raw-names") {
+      // callTool with flong's name resolution and unknown-name error, and the raw arms' result: the name goes through
+      // flong's client (which resolves it or throws its "no such tool; the tools are ..." error), and the call's full
+      // MCP result comes back rather than what flong's client would return.
+      const { client } = await import(s.client);
+      clients[s.name] = {
+        callTool: async (name, args = {}) => {
+          let full;
+          const method = client({ callTool: async (params) => (full = await call(params)) })[name];
+          try { await method(args); } catch (error) { if (full === undefined || full.isError) throw error; }
+          return full;
+        },
+      };
     } else {
       clients[s.name] = { callTool: async (name, args = {}) => unwrap(name, await call({ name, arguments: args })) };
     }

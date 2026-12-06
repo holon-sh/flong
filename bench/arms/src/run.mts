@@ -81,10 +81,11 @@ const jobs: { model: string; task: BenchTask; rep: number; taskIndex: number }[]
 for (let rep = 0; rep < Number(opt.reps); rep++) for (const model of opt.models!.split(",")) for (const [taskIndex, task] of tasks.entries()) jobs.push({ model, task, rep, taskIndex });
 console.log(`${adapter.name}: ${jobs.length} (model, task, run) jobs × ${arms.length} arms; ${done.size} episodes already done`);
 
+// Arm order rotates across tasks and runs together, so each arm holds each position about equally often over the
+// tasks of one run, whatever the number of runs (pilot 10; earlier pilots rotated by run and reversed odd tasks).
 const armOrder = (taskIndex: number, rep: number): Arm[] => {
-  const base = taskIndex % 2 ? [...arms].reverse() : arms;
-  const k = rep % base.length;
-  return [...base.slice(k), ...base.slice(0, k)];
+  const k = (taskIndex + rep) % arms.length;
+  return [...arms.slice(k), ...arms.slice(0, k)];
 };
 
 let finished = 0;

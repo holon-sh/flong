@@ -63,7 +63,7 @@ export const language = (arm: Arm): Language => (arm.endsWith("-py") ? "Python" 
 // The flong build each flong arm uses: FLONG_NEXT is the build flong-next compares, FLONG_PY the build
 // the Python arm runs, and FLONG_PY_NEXT the build flong-next-py compares with it.
 export const flongBinary = (arm: string) => {
-  const variable = ({ "flong-next": "FLONG_NEXT", "flong-py": "FLONG_PY", "flong-next-py": "FLONG_PY_NEXT" } as Record<string, string>)[arm];
+  const variable = ({ "flong-next": "FLONG_NEXT", "raw-names": "FLONG_NEXT", "flong-py": "FLONG_PY", "flong-next-py": "FLONG_PY_NEXT" } as Record<string, string>)[arm];
   if (!variable) return FLONG;
   if (!process.env[variable]) throw new Error(`the ${arm} arm needs ${variable}, the path of the flong build it uses`);
   return process.env[variable];
@@ -107,11 +107,20 @@ export const compactTools = (tools: Tool[]) =>
 
 export function writeWorkspace(dir: string, arm: Arm, servers: Pick<Connected, "name" | "tools">[]) {
   fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(`${dir}.runtime`, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   for (const s of servers) {
     const d = path.join(dir, "servers", s.name);
     fs.mkdirSync(d, { recursive: true });
-    if (arm.startsWith("raw")) fs.writeFileSync(path.join(d, "tools.json"), arm === "raw-compact" ? compactTools(s.tools) : JSON.stringify(s.tools));
+    if (arm.startsWith("raw")) fs.writeFileSync(path.join(d, "tools.json"), arm === "raw-compact" || arm === "raw-names" ? compactTools(s.tools) : JSON.stringify(s.tools));
+    if (arm === "raw-names") {
+      // flong's runtime, outside the workspace: the raw-names client uses it only to resolve tool names and to word
+      // the unknown-name error; the agent sees only tools.json, as in raw-compact.
+      const runtime = path.join(`${dir}.runtime`, "servers", s.name);
+      fs.mkdirSync(runtime, { recursive: true });
+      fs.writeFileSync(path.join(runtime, "index.mjs"), flongClient(s.name, s.tools, flongBinary(arm))["index.mjs"]);
+      continue;
+    }
     if (!typed(arm)) continue;
     const files = flongClient(s.name, s.tools, flongBinary(arm), language(arm));
     if (arm === "flong-full") {

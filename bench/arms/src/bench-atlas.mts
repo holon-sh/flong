@@ -59,7 +59,9 @@ async function atlasServer(container: string, server: string, enabled: Set<strin
       callTool: (async (params: { name: string; arguments?: Record<string, unknown> }) => {
         // A name the server does not have is unknown, in the words MCPMark's servers use; a real tool outside the
         // task's set is not enabled. Neither lists the tools: that is part of what flong's client adds.
-        if (!tools.some((t) => t.name === params.name)) throw new Error(conn.tools.some((t) => t.name === params.name) ? `Tool ${server}_${params.name} is not enabled for this task` : `Unknown tool: ${params.name}`);
+        // A real tool outside the task's set is not enabled (MCP-Atlas's rule). A name the server does not have goes
+        // to the server, which answers in its own words, as a raw MCP client would see.
+        if (!tools.some((t) => t.name === params.name) && conn.tools.some((t) => t.name === params.name)) throw new Error(`Tool ${server}_${params.name} is not enabled for this task`);
         const args = { ...(params.arguments ?? {}) };
         if (server === "met-museum" && params.name === "get-museum-object") args.returnImage = false;
         // MCP-Atlas's 60-second limit is applied by the harness (agent.mts), without cancelling.

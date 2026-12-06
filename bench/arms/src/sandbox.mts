@@ -31,7 +31,7 @@ function startNode(workspace: string): Sandbox {
     cwd: workspace,
     // Programs may read the workspace (in both code-mode arms) and this package's modules; nothing else.
     execArgv: ["--permission", `--allow-fs-read=${modules}/*`, `--allow-fs-read=${path.resolve(here, "../node_modules")}/*`, `--allow-fs-read=${here}/*`,
-      `--allow-fs-read=${fs.realpathSync(workspace)}/*`, `--allow-fs-read=${path.resolve(workspace)}/*`],
+      `--allow-fs-read=${fs.realpathSync(workspace)}/*`, `--allow-fs-read=${path.resolve(workspace)}/*`, `--allow-fs-read=${path.resolve(workspace)}.runtime/*`],
     stdio: ["ignore", "ignore", "pipe", "ipc"],
   });
   return {
@@ -39,7 +39,8 @@ function startNode(workspace: string): Sandbox {
     send: (message) => { if (child.connected) child.send(message); },
     listen: (receive) => child.on("message", receive),
     stop: () => child.kill("SIGKILL"),
-    client: (server) => path.join(workspace, "servers", server, "index.mjs"),
+    // flong's runtime: in the workspace for the flong arms, beside it for raw-names (writeWorkspace in servers.mts).
+    client: (server) => [path.join(workspace, "servers", server, "index.mjs"), path.join(`${path.resolve(workspace)}.runtime`, "servers", server, "index.mjs")].find((f) => fs.existsSync(f))!,
   };
 }
 
@@ -99,7 +100,7 @@ export const pythonRuntime = () => pythonReady ??= (async () => {
 const isObject = (x: unknown) => typeof x === "object" && x !== null && !Array.isArray(x);
 
 export async function runProgram(opts: {
-  code: string; arm: "raw" | "flong"; language: Language; servers: string[];
+  code: string; arm: "raw" | "raw-names" | "flong"; language: Language; servers: string[];
   workspace: string; relay: Relay; timeoutMs?: number; maxOutput?: number;
 }): Promise<ProgramResult> {
   const timeoutMs = opts.timeoutMs ?? 120_000;
