@@ -1,6 +1,8 @@
 mod findings;
+mod osc;
 mod project;
 mod server;
+mod shell;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -53,20 +55,23 @@ fn servers<'a>(words: &[&'a str]) -> Result<Vec<Server<'a>>, Failure> {
     Ok(servers?)
 }
 
+type Work<'a> = Box<dyn FnOnce() -> Result<String, Failure> + 'a>;
+
 fn command(words: &[String]) -> Option<Result<(), Failure>> {
     let (verb, rest) = words.split_first()?;
     let (dir, words) = parse(rest)?;
     let here = dir.unwrap_or(Path::new("."));
-    match (verb.as_str(), dir, words.is_empty()) {
+    let work: Work = match (verb.as_str(), dir, words.is_empty()) {
         ("generate", _, false) => {
-            Some(servers(&words).and_then(|servers| project::generate(here, &servers)))
+            Box::new(|| servers(&words).and_then(|servers| project::generate(here, &servers)))
         }
-        ("check", _, true) => Some(project::check(here)),
+        ("check", _, true) => Box::new(|| project::check(here)),
         ("check", None, false) => {
-            Some(servers(&words).and_then(|servers| findings::check(&servers)))
+            Box::new(|| servers(&words).and_then(|servers| findings::check(&servers)))
         }
-        _ => None,
-    }
+        _ => return None,
+    };
+    Some(shell::session(work))
 }
 
 fn main() -> ExitCode {
@@ -77,7 +82,7 @@ fn main() -> ExitCode {
     match command(&words) {
         Some(Ok(())) => ExitCode::SUCCESS,
         Some(Err(Failure { code, message })) => {
-            eprintln!("flong: {message}");
+            shell::error(&message);
             ExitCode::from(code)
         }
         None => {
