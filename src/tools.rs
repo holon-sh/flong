@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::hints::Hints;
 use crate::json::{Object, Reader, Value, encode, quoted};
 use crate::schema::{DEPTH_LIMIT, locate};
 use crate::wire;
@@ -17,7 +18,7 @@ pub struct Tool {
     pub description: Option<String>,
     pub input: Value,
     pub output: Option<Value>,
-    pub annotations: Option<Value>,
+    pub hints: Hints,
 }
 
 pub type Tools = BTreeMap<String, Tool>;
@@ -48,7 +49,7 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
         description: listed.description,
         input,
         output: listed.output,
-        annotations: listed.annotations,
+        hints: listed.hints,
     };
     Ok((name, tool))
 }
@@ -121,6 +122,7 @@ pub type Notes = Vec<Note>;
 
 pub struct Doc {
     pub description: Vec<String>,
+    pub hints: Vec<&'static str>,
     pub arguments: Notes,
     pub returns: Notes,
 }
@@ -128,6 +130,12 @@ pub struct Doc {
 pub fn description_lines(tool: &Tool) -> Vec<String> {
     let lines = tool.description.iter().flat_map(|text| text.trim().lines());
     lines.map(plain).collect()
+}
+
+// The hints that hold, as a line of text, for a target with no tags for them.
+pub fn hint_line(hints: &[&str]) -> Vec<String> {
+    let line = (!hints.is_empty()).then(|| format!("Hints: {}", hints.join(", ")));
+    line.into_iter().collect()
 }
 
 // The description's first paragraph, cut after its first sentence.
@@ -147,9 +155,20 @@ pub fn summary(tool: &Tool) -> Option<String> {
     Some(sentence.trim_end().into())
 }
 
+// The summary, then the hints that hold, for a target with no tags for them.
+pub fn noted_summary(tool: &Tool) -> Option<String> {
+    let note = Note {
+        path: String::new(),
+        description: summary(tool).unwrap_or_default(),
+        facts: tool.hints.held().into_iter().map(String::from).collect(),
+    };
+    Some(note.text()).filter(|text| !text.is_empty())
+}
+
 pub fn doc(tool: &Tool) -> Doc {
     Doc {
         description: description_lines(tool),
+        hints: tool.hints.held(),
         arguments: notes(&tool.input),
         returns: tool.output.as_ref().map(notes).unwrap_or_default(),
     }

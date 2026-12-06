@@ -1,6 +1,7 @@
 use std::fmt::Write;
 
 use crate::generate::Files;
+use crate::hints::legend;
 use crate::json::quoted;
 use crate::names::Allocator;
 use crate::schema::{Literal, LiteralKind};
@@ -167,17 +168,28 @@ fn write_object(out: &mut String, fields: &[Field], item: Option<&Type>, scope: 
 }
 
 fn write_tags(out: &mut String, tags: &[String]) {
-    let tags: Vec<String> = tags
+    write_comment(out, &tagged(tags));
+}
+
+fn tagged(tags: &[impl AsRef<str>]) -> Vec<String> {
+    tags.iter()
+        .map(|tag| format!("@{}", tag.as_ref()))
+        .collect()
+}
+
+// A doc comment on one line if it has one, else with each on a line of its own.
+fn write_comment(out: &mut String, lines: &[String]) {
+    let lines: Vec<String> = lines
         .iter()
-        .map(|tag| format!("@{}", tag.replace("*/", "*\\/")))
+        .map(|line| line.replace("*/", "*\\/"))
         .collect();
-    match tags.as_slice() {
+    match lines.as_slice() {
         [] => {}
-        [tag] => {
-            let _ = writeln!(out, "/** {tag} */");
+        [line] => {
+            let _ = writeln!(out, "/** {line} */");
         }
-        tags => {
-            let _ = writeln!(out, "/**\n * {}\n */", tags.join("\n * "));
+        lines => {
+            let _ = writeln!(out, "/**\n * {}\n */", lines.join("\n * "));
         }
     }
 }
@@ -198,14 +210,19 @@ fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) 
 }
 
 fn write_summary(out: &mut String, tool: &Tool) {
-    if let Some(sentence) = summary(tool) {
-        let _ = writeln!(out, "  /** {} */", sentence.replace("*/", "*\\/"));
+    // Each hint that holds for the tool is a TSDoc modifier tag.
+    let lines = [Vec::from_iter(summary(tool)), tagged(&tool.hints.held())].concat();
+    let mut comment = String::new();
+    write_comment(&mut comment, &lines);
+    for line in comment.lines() {
+        let _ = writeln!(out, "  {line}");
     }
 }
 
 fn write_doc(out: &mut String, name: &str, tool: &Tool) {
     let Doc {
         description,
+        hints,
         arguments,
         returns,
     } = doc(tool);
@@ -221,7 +238,8 @@ fn write_doc(out: &mut String, name: &str, tool: &Tool) {
         &returns,
         field,
     );
-    let lines = paragraphs([description, [arguments, returns].concat()]);
+    let tags = [arguments, returns, tagged(&hints)].concat();
+    let lines = paragraphs([description, tags]);
     if lines.is_empty() {
         return;
     }
@@ -266,7 +284,10 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
         format!(
             "import type {{ {imported} }} from \"./index.mjs\";\n{CLIENT_TYPES}{input_types}{output_types}{docs}}}\n"
         ),
-        format!("{INDEX}{inputs}{outputs}{types}"),
+        format!(
+            "{INDEX}// Each tool's doc tags {}\n{inputs}{outputs}{types}",
+            legend("@")
+        ),
     ]
 }
 
