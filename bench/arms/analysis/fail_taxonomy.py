@@ -7,8 +7,9 @@ Categories, in the order they are tested:
   wrong tool name     the name is not a tool of the server (or not enabled for the task)
   bad arguments       the server rejected the arguments (schema validation)
   misread result      the program read a result as the wrong shape (missing property, not a function, bad JSON)
-  sandbox             the program reached for a runtime the sandbox lacks (Bun, Deno, require, fs, the harness's
-                      own tools) - mostly to load a description file or a task file from code
+  runtime guess       the program reached for a runtime the sandbox lacks (Bun, Deno, require, the harness's own tools)
+  outside workspace   the program read a file outside the workspace (the sandbox refuses it); pilots 7 and 9 counted
+                      these two together as "sandbox"
   wrong path          a path outside the server's allowed directories, a missing workspace file, a missing parent
   syntax              the program did not parse
   tool failed         the tool itself failed (HTTP error, timeout, a broken server in this network)
@@ -21,7 +22,9 @@ CATS = [
     ("wrong tool name", re.compile(r"Unknown tool|no such tool|is not enabled for this task|servers\.[\w$]+\.[\w$]+ is not a function|Tool .* not found")),
     ("bad arguments", re.compile(r"-32602|[Ii]nvalid arguments|[Vv]alidation|invalid_type|[Rr]equired (property|parameter|argument)|must have required|Expected .* received|is required")),
     ("misread result", re.compile(r"Cannot read properties of (undefined|null)|is not a function|is not iterable|Unexpected token|is not valid JSON|JSON\.parse|Cannot convert undefined")),
-    ("sandbox", re.compile(r"(Bun|Deno|require|read_workspace_file|list_workspace|readFile|fs|read_tools|read) is not defined|Access to this API has been restricted|Cannot find (module|package)")),
+    # Pilot 10, amendment 2: two kinds that pilots 7 and 9 counted together as "sandbox".
+    ("runtime guess", re.compile(r"(Bun|Deno|require|read_workspace_file|list_workspace|readFile|fs|read_tools|read) is not defined|Cannot find (module|package)")),
+    ("outside workspace", re.compile(r"Access to this API has been restricted")),
     ("wrong path", re.compile(r"path outside allowed directories|no such file or directory|Parent directory does not exist|ENOENT|not a directory|does not exist")),
     ("syntax", re.compile(r"SyntaxError")),
     ("tool failed", re.compile(r"Error executing tool|HTTP error|timed out|[Tt]imeout|MCP error|ECONNRESET|fetch failed|The assistant can tell the user|robots|status code|rate limit|429|503|500")),
@@ -54,13 +57,13 @@ for r in rows:
     counts[k + (category(r),)] += 1
     if category(r) == "wrong tool name": names[k][(r["task"], r["rep"])] += 1
 
-order = ["wrong tool name", "bad arguments", "misread result", "sandbox", "wrong path", "syntax", "tool failed", "other"]
+order = ["wrong tool name", "bad arguments", "misread result", "runtime guess", "outside workspace", "wrong path", "syntax", "tool failed", "other"]
 out = {}
 for k in sorted(eps):
     n = eps[k]
     rate = {c: counts[k + (c,)] / n for c in order}
     eps_with = len(names[k]); repeats = sum(v - 1 for v in names[k].values())
     out["|".join(k)] = {"episodes": n, "per_episode": rate, "name_error_episodes": eps_with, "repeat_name_errors_per_affected_episode": repeats / eps_with if eps_with else 0}
-    print(f"{' | '.join(k):42s} n={n:4d}  " + "  ".join(f"{c.split()[0]} {rate[c]:.2f}" for c in order)
+    print(f"{' | '.join(k):42s} n={n:4d}  " + "  ".join(f"{c} {rate[c]:.2f}" for c in order)
           + f"  | name-error episodes {eps_with}, repeats/affected {out['|'.join(k)]['repeat_name_errors_per_affected_episode']:.2f}")
 if "--json" in sys.argv: json.dump(out, open(sys.argv[sys.argv.index("--json") + 1], "w"), indent=1)
