@@ -73,3 +73,51 @@ Predictions:
 - O3. Success: no detectable difference between flong and raw JSON in either set (McNemar p > 0.05).
 - O4. Both code-mode arms cost at least 50% less than native tools per run in both sets.
 - O5. flong programs read fewer description characters than raw JSON programs in both sets.
+
+## Outcome of the Haiku and Sonnet runs (added after they ran)
+
+1,593 scored episodes; spend $76.57 ($65.49 agent, $11.09 judge). 307 records ended in a harness error and were run again: 302 when an API key ran out of credit, 5 when an MCP server closed its connection at setup. Every scored record carries flong c098135. Per-task tools = `atlas`; all 19 servers = `atlas-all`.
+
+flong against raw JSON, cost per successful run unless stated:
+
+| | MCPMark, Haiku | MCPMark, Sonnet | Atlas all, Haiku | Atlas all, Sonnet | Atlas per-task, Haiku |
+| --- | --- | --- | --- | --- | --- |
+| Per success | +1.3% [-8.5%, +12.7%] | -10.1% [-16.5%, -3.2%] | -22.9% [-31.4%, -12.0%] | -32.5% [-46.8%, -13.9%] | -8.3% [-22.0%, +8.7%] |
+| Holm-adjusted p | 0.83 | 0.006 | 0.0004 | 0.0002 | 0.31 |
+| Per run | +2.9% [-4.0%, +11.0%] | -6.2% [-10.2%, -2.4%] | -24.9% [-32.3%, -15.5%] | -29.5% [-44.4%, -9.4%] | -5.7% [-16.7%, +7.3%] |
+| Geometric mean of per-task ratios | -0.5% [-4.8%, +4.3%] | -8.3% [-11.8%, -4.7%] | -21.5% [-29.9%, -11.3%] | -18.6% [-28.9%, -7.7%] | -6.0% [-14.6%, +4.0%] |
+| Tasks where flong is cheaper | 29 of 51 | 41 of 51 | 18 of 25 | 16 of 25 | 15 of 25 |
+| Passes: tools / raw / flong | 115 / 127 / 129 of 153 | 133 / 138 / 144 of 153 | 46 / 40 / 39 of 75 | 49 / 45 / 47 of 75 | 36 / 35 / 36 of 75 |
+| McNemar p, flong vs raw | 0.82 | 0.15 | 1.00 | 0.69 | 1.00 |
+| Description characters read per episode: raw / flong | 5,793 / 1,834 | 2,549 / 1,312 | 11,024 / 2,798 | 3,973 / 1,003 | 7,182 / 2,386 |
+| Cost per run vs native tools: raw / flong | -52.1% / -50.7% | -63.3% / -65.5% | -68.1% / -76.1% | -85.6% / -89.8% | -65.0% / -67.0% |
+
+95% intervals resample whole tasks (10,000 draws). Description characters are read with the workspace tool or by programs that open a description file (analysis/mechanism.py, per model).
+
+- P1 fails. On MCPMark with Haiku, flong and raw JSON cost the same: +1.3% per successful run, the geometric mean -0.5%, flong cheaper on 29 of 51 tasks.
+- P2 holds: -22.9% [-31.4%, -12.0%] on MCP-Atlas with all servers (pilot 6: -19.5% per run for the earlier build, -21.4% for its successor).
+- P3 holds on MCP-Atlas with all servers (Sonnet -32.5%). On MCPMark, flong is cheaper with Sonnet (-10.1%, Holm p = 0.006) and level with Haiku, so as written the directions differ there.
+- P3's Sonnet figure leans on one task (`68993ef3cf3e953b8ab83fbb`). Raw JSON's three runs there cost $0.08, $0.24 and $0.37, flong's $0.06 to $0.09. The dearest raw run took 44 turns and 44 minutes: after the Met Museum's search failed, its programs called `get-museum-object` 418,309 times, scanning object numbers. Without that task, flong against raw JSON with Sonnet is -22.6% [-33.4%, -11.1%].
+- P4 holds. No cell shows a success difference between flong and raw JSON (McNemar p from 0.15 to 1.00). flong passed as many runs or more in four of five cells.
+- P5 fails for Haiku and holds for Sonnet. analysis/discovery.py counts tool-name errors in flong programs at 0.33 per episode with per-task tools and 0.35 with all servers for Haiku, and 0.17 for Sonnet with all servers. The same script now gives 0.53 and 0.80 for pilot 6's flong-next; the plan quoted 0.51 and 0.76. The remaining misses are names chosen by meaning that spell no tool: `search`, `search_collection`, `search_articles`, `fetch_content`, `whois`. Each error lists the server's tools, and Haiku read no description after a miss (0.00 per episode in both conditions).
+- P6 holds. flong programs met seven schema validation errors in 531 episodes: a required argument left out (`path` twice, `q`, `title`, `latitude`), a number given as null, and an object given for a path string. None concerns a default or a limit. Fetch output was cut at its length limit 5 and 10 times for flong, 9 and 13 times for raw JSON.
+- P7 holds for the point estimates in every cell. On MCPMark with Haiku the intervals reach -33.5% (flong) and -34.9% (raw JSON), so 50% is not assured there.
+
+Why MCPMark with Haiku shows no saving:
+
+- MCPMark tasks use one server. Its description is a small part of an episode: with raw JSON, 5,800 characters, roughly 1,500 to 2,000 tokens, of the 19,000 tokens written to the cache.
+- Output is half the cost of a Haiku MCPMark episode (50% raw, 51% flong), and flong did not change it (6,567 against 6,280 output tokens).
+- Characters re-read by later turns: on the median task flong re-read 14,400 fewer than raw JSON and fewer on 33 of 51 tasks. The mean went the other way (+9,500) because of a few long searches. In one run of `filesystem/votenet/debugging`, Haiku with flong read every file of a 50-file codebase over 35 turns and never found the bug; a raw JSON run of the same task searched for 18 turns. These searches follow the task, not the client.
+- With Sonnet on MCPMark, flong episodes took fewer turns (5.1 against 5.8; PostgreSQL 4.7 against 5.7), and output and cache writes fell with them.
+
+Other observations:
+
+- Reading before calling (analysis/discovery.py): with raw JSON, Sonnet read `tools.json` before its first call in 5% of MCPMark episodes and read it after a failure instead (0.35 per episode); with flong it read the index first in 47% and almost never after a failure. Haiku on MCPMark: 33% against 54%. With all MCP-Atlas servers the arms read before calling at similar rates.
+- Failed programs: with Sonnet on MCPMark, raw JSON programs failed 1.22 times per episode and flong programs 0.66 times. Raw JSON programs called a PostgreSQL tool `query`, which does not exist, 53 times in 153 episodes (flong 11); tried to load `tools.json` from code with `require`, `Deno` or `Bun` 28 times (flong 3); and failed on "Cannot read properties of undefined" 29 times (flong 12).
+- Haiku's long-prompt tier: Haiku 5.5 costs five times as much for prompts above 100K tokens, which the harness does not apply. analysis/longctx.py estimates that 5 to 8% of Haiku's native-tools requests cross it, against 2 of 4,930 code-mode requests (one flong MCPMark episode, +1.9% for that arm). Priced at that tier, native tools would cost 1.9 to 3.9 times as much on Haiku; flong against raw JSON is unchanged.
+- Program calls are not limited: the benchmarks' limits count the model's own tool uses. The 418,309-call run above is the only one over 1,212.
+
+- Native tools passed more runs than either code-mode arm on MCP-Atlas with all servers (Haiku 46 against 40 and 39; Sonnet 49 against 45 and 47), and fewer on MCPMark (Haiku 115 against 127 and 129; Sonnet 133 against 138 and 144). McNemar p for flong against native tools: 0.020 and 0.027 on MCPMark (flong passes more), 0.12 and 0.50 on MCP-Atlas.
+- No episode hit the turn or tool-call limit.
+
+Pilot data are not confirmatory. MCPMark's 51 tasks were fresh for this build, and they confirm a saving with Sonnet only. The 25 MCP-Atlas tasks shaped PRs #49 and #50 and are now spent; a confirmatory run needs new held-out tasks and the sample sizes in PROTOCOL.md.
