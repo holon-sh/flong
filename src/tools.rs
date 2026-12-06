@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::iter;
 
 use crate::hints::Hints;
 use crate::json::{Object, Reader, Value, encode, quoted};
@@ -132,12 +133,6 @@ pub fn description_lines(tool: &Tool) -> Vec<String> {
     lines.map(plain).collect()
 }
 
-// The hints that hold, as a line of text, for a target with no tags for them.
-pub fn hint_line(hints: &[&str]) -> Vec<String> {
-    let line = (!hints.is_empty()).then(|| format!("Hints: {}", hints.join(", ")));
-    line.into_iter().collect()
-}
-
 // The description's first paragraph, cut after its first sentence.
 pub fn summary(tool: &Tool) -> Option<String> {
     let lines = tool
@@ -153,16 +148,6 @@ pub fn summary(tool: &Tool) -> Option<String> {
     let paragraph = plain(&paragraph.join(" "));
     let sentence = paragraph.split_inclusive(". ").next()?;
     Some(sentence.trim_end().into())
-}
-
-// The summary, then the hints that hold, for a target with no tags for them.
-pub fn noted_summary(tool: &Tool) -> Option<String> {
-    let note = Note {
-        path: String::new(),
-        description: summary(tool).unwrap_or_default(),
-        facts: tool.hints.held().into_iter().map(String::from).collect(),
-    };
-    Some(note.text()).filter(|text| !text.is_empty())
 }
 
 pub fn doc(tool: &Tool) -> Doc {
@@ -183,6 +168,16 @@ pub fn section(lead: &[&str], notes: &Notes, item: impl Fn(&str, &str) -> String
         .map(|line| line.to_string())
         .chain(items)
         .collect()
+}
+
+// The hints that hold, a section of their own for a target with no tags for
+// them.
+pub fn hint_section(hints: &[&str], item: impl Fn(&str) -> String) -> Vec<String> {
+    if hints.is_empty() {
+        return Vec::new();
+    }
+    let items = hints.iter().map(|hint| item(hint));
+    iter::once("Hints:".to_string()).chain(items).collect()
 }
 
 pub fn paragraphs<const N: usize>(blocks: [Vec<String>; N]) -> Vec<String> {

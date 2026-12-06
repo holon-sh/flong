@@ -11,7 +11,7 @@ use crate::schema::{self, Kind as Schema, LiteralKind, Parsed};
 use crate::share::{
     Catalog, Declaration, DeclarationId, Declarations, Field, Merged, Rest, Scope, Type,
 };
-use crate::tools::{Doc, Refusal, Tools, doc, hint_line, paragraphs, plain, section};
+use crate::tools::{Doc, Refusal, Tools, doc, hint_section, paragraphs, plain, section};
 
 const RAW_MESSAGE: &str = "json.RawMessage";
 
@@ -393,7 +393,7 @@ fn write_client(tools: &Tools, symbols: &[[String; 3]]) -> String {
     }
     imports.push("\"strings\"");
     let mut client = format!(
-        "\nimport (\n\t{}\n\n\t\"github.com/modelcontextprotocol/go-sdk/mcp\"\n)\n\n{CALLER}\n// Client calls the server's tools. Each method's doc names {}\n{CLIENT}",
+        "\nimport (\n\t{}\n\n\t\"github.com/modelcontextprotocol/go-sdk/mcp\"\n)\n\n{CALLER}\n// Client calls the server's tools. Each method's doc lists under Hints {}\n{CLIENT}",
         imports.join("\n\t"),
         legend("")
     );
@@ -418,9 +418,9 @@ fn write_client(tools: &Tools, symbols: &[[String; 3]]) -> String {
         let item = |path: &str, note: &str| format!("  - {path}: {note}");
         let lines = paragraphs([
             description,
-            hint_line(&hints),
             section(&["Arguments:"], &arguments, item),
             section(&["Returns:"], &returns, item),
+            hint_section(&hints, |hint| format!("  - {hint}")),
         ]);
         let lead = vec![format!("{method} calls the {} tool.", plain(name))];
         let lines = if lines.is_empty() {
