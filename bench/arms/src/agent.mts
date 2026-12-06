@@ -59,12 +59,7 @@ export function environment(arm: Arm, servers: Connected[]): string {
     `You can use the MCP servers ${names} by running ${language(arm)} programs with the execute tool. A program's body runs inside an async function where \`servers\` holds one client per server.`,
     call,
     `A call returns the tool's structured result, or the raw MCP result if the tool has none, and ${python ? "raises" : "throws"} if the tool reports an error. Only what a program returns or prints comes back to you.`,
-    // Harness facts, the same for every arm (pilots/pilot10-plan.md): how programs read the workspace, what
-    // the runtime lacks, and that programs share no state. Pilots before 10 said only "and programs can too".
-    `The workspace holds only these files and is separate from anything the servers manage; read_workspace_file and list_workspace read it, and so can programs, ${python ? "with open()" : "with Node's fs module (`const fs = await import(\"node:fs\")`)"}.`,
-    python
-      ? "Programs run in Python with no network, and each starts fresh: nothing a program defines is kept for the next."
-      : "Programs run in Node.js (not Bun or Deno) with no network and no child processes, and each starts fresh: nothing a program defines is kept for the next.",
+    "The workspace holds only these files and is separate from anything the servers manage; read_workspace_file and list_workspace read it, and programs can too.",
   ].join(" ");
 }
 

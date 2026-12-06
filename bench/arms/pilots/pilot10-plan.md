@@ -1,22 +1,20 @@
 # Pilot 10: the improved flong (draft; to be completed and committed before any episode)
 
-## Harness changes (made 6 December 2026, before any pilot 10 episode)
+## Harness
 
-The failure analysis of pilots 7 and 9 (`analysis/why_fail.py`, `analysis/fail_taxonomy.py`) found failures that came from the harness, not from either client, in every code-mode arm. These changes fix them. Every code-mode arm gets the same change, and the native-tools arm is unchanged. None of them touches a task, a grader, a limit or the judge.
+The harness stays as pilots 7 and 9 ran it, so pilot 10 is comparable with them. The failure analysis (`analysis/why_fail.py`, `analysis/fail_taxonomy.py`) found harness-caused failures in every code-mode arm. These quirks stay, and the report states them as known properties of the harness:
 
-1. **The environment paragraph** (`src/agent.mts`, `environment()`) now states three facts about the sandbox. Each was checked in the sandbox before it was written.
-   - **How programs read the workspace.** "…and so can programs, with Node's fs module (`const fs = await import("node:fs")`)". Pilots before 10 said only "and programs can too", and agents guessed Bun, Deno or `require`, which Node does not have.
-   - **What the runtime lacks.** "Programs run in Node.js (not Bun or Deno) with no network and no child processes". Programs had reached for `fetch` and `child_process`.
-   - **That programs share no state.** "…each starts fresh: nothing a program defines is kept for the next." Programs had used variables from an earlier program and failed with `ReferenceError`: 19 to 28 times per arm in pilots 7 and 9.
+- **Workspace reads.** The instructions say programs can read the workspace but not how, so agents guess Bun, Deno or `require`. The sandbox allows `await import("node:fs")`.
+- **The runtime.** The instructions do not say that programs have no network and no child processes.
+- **State.** The instructions do not say that each program starts fresh. Programs that used a variable from an earlier program failed 19 to 28 times per arm in pilots 7 and 9.
 
-   The Python arms get the Python form of the same facts (`open()`, no network, each starts fresh).
-2. **Unknown tool names on MCP-Atlas** (`src/bench-atlas.mts`).
-   - A real tool outside the task's set keeps "Tool <server>_<name> is not enabled for this task".
-   - A name the server does not have now gets "Unknown tool: <name>", the words MCPMark's servers use. Before, every unknown name got "not enabled", which misled when the tool did not exist.
-   - Neither message lists the tools, because listing them is part of what flong's client adds.
-3. **Records name the harness.** Every record carries `harness`, the bench/arms commit, marked `+changes` when the source differs from it.
+An instruction fix for these three was written and then reverted before any episode (commits 892daf3 and the revert after it). No episode ran with it.
 
-Because these change what every arm is told, absolute costs and failure counts from pilot 10 are not comparable with earlier pilots. Comparisons within pilot 10 are unaffected.
+Two harness changes since pilot 9 change nothing an agent sees:
+- Each record names the harness commit (`harness`, marked `+changes` when the source differs from that commit).
+- The episode spend guard and the batched judge (pilot 9, amendment 4).
+
+**Undecided.** On MCP-Atlas, a tool name the server does not have reaches only the raw JSON arm's adapter, which reports "Tool <server>_<name> is not enabled for this task", as if the tool existed. flong's client stops unknown names before they reach the adapter. Pilot 9's code now says "Unknown tool: <name>" for a name the server lacks (commit 892daf3) and keeps "not enabled" for a real tool outside the task's set. Neither message lists the tools. Keep or revert this before the run.
 
 ## Still to fix before the run
 
