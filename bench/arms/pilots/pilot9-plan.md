@@ -231,3 +231,50 @@ MCP-Atlas runs no Sonnet or Opus.
 **Judges.** Unchanged: the Sonnet judge, the Opus second judge on the 20% sample, and Gemini 3.1 Pro on the sample and then the rest. They apply to the Haiku MCP-Atlas answers, the only MCP-Atlas answers this run has.
 
 **Analysis correction (from the review).** `analysis/compare.py` counted only turn and tool-call limits in its limit column, not episodes stopped by the per-turn output-token limit (`max_tokens`). It now counts all three. Across every run, five scored episodes stopped that way, all in the native-tools arm (two in pilot 7, three in pilot 2). No code-mode episode reached any limit, so no comparison in this run changes. `analysis/paper.py` had the same omission and is fixed the same way.
+
+## Final outcomes (all runs up to amendment 6's stopping point)
+
+Complete groups:
+- MCPMark: Haiku 255 (51 tasks x 5 runs), Sonnet 51 and Opus 51 (1 run each);
+- MCP-Atlas: 125 Haiku groups on each set (25 tasks x 5 runs).
+
+No harness error remains. Outputs: `analysis/compare.py --cost costUsdTiered` and `analysis/sensitivity.py`, run on `analysis/complete_groups.py` output.
+
+**Primary.** flong against raw JSON, cost per successful run (billed):
+
+| Set | Model | Change | Holm-corrected p |
+| --- | --- | --- | --- |
+| MCPMark | Haiku | -10.4% (-16.2, -3.7) | 0.006 |
+| MCPMark | Sonnet, 1 run | -9.5% (-19.5, +4.1) | 0.15 |
+| MCPMark | Opus, 1 run | -15.2% (-19.3, -10.7) | < 0.001 |
+| MCP-Atlas, all servers | Haiku | -22.5% (-36.6, -7.7) | |
+| MCP-Atlas, each task's tools | Haiku | -11.7% (-21.3, -4.2) | |
+
+**The 2x2.** Cost per run, geometric mean over tasks:
+
+| Set | Model | Brevity | Typing | Interaction |
+| --- | --- | --- | --- | --- |
+| MCPMark | Haiku | -4.2% (-6.9, -1.3) | -5.9% (-9.2, -2.9) | -0.6% |
+| MCPMark | Sonnet | -6.9% (-13.7, -0.2) | -2.7% (-7.8, +3.0) | |
+| MCPMark | Opus | -13.7% (-17.2, -10.0) | -5.2% (-8.1, -2.2) | -7.9% (-14.3, -1.2) |
+| All servers | Haiku | -13.5% (-20.1, -6.6) | -9.4% (-15.1, -3.4) | +23.5% (+6.8, +44.8) |
+| Each task's tools | Haiku | -12.4% (-19.1, -5.2) | +5.9% (-1.2, +14.3) | |
+
+**Sensitivity:**
+- Leave one task out changes no sign.
+- The flat price gives the same estimates.
+- On the 9 runnable tasks: all servers -21.3% (-34.2, -7.8); each task's tools -10.8% (-20.8, -0.8).
+- Haiku MCPMark by run: no difference in runs 1 and 2, -9% to -25% in runs 3 to 5. The swing comes from pass counts and a few costly episodes; turns, tokens and cache use did not change between the periods before and after the credit stop.
+
+**Judges.**
+- **Gemini 3.1 Pro** (cross-family, `results/pilot-v9/judge-gemini.jsonl`) graded all 1,000 MCP-Atlas answers for $10.02. On the pre-registered 20% sample it agreed with the Sonnet judge on 196 of 200 pass/fail calls (98%, kappa 0.96). flong against raw JSON had the same direction under both judges in both sets.
+- **The Opus 5.5 second judge's batch** was still queued at the time of writing.
+
+**Predictions:**
+- **M1.** Opus met (-15.2%, p_H < 0.001). Sonnet not met (-9.5%, 1 run, p_H = 0.15). Haiku not met: the prediction was no difference, and flong cost 10.4% less (p_H = 0.006).
+- **M2 (Haiku): met,** -22.5% (-36.6, -7.7).
+- **M3 (Haiku): met,** brevity -13.5% (-20.1, -6.6).
+- **M4 (Haiku): met,** typing -9.4% against brevity -13.5%.
+- **M5: met for Haiku and Sonnet, not for Opus.** On the registered measure, failed calls per episode, flong against compact JSON were 1.27 / 1.51 for Haiku, 0.67 / 0.86 for Sonnet and 0.12 / 0.04 for Opus.
+- **M6: met,** McNemar p from 0.58 to 1.0.
+- **M7: met,** 3 of 2,463 scored episodes (0.12%).
