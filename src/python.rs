@@ -21,7 +21,7 @@ pub const KEYWORDS: [&str; 35] = [
     "with", "yield",
 ];
 
-const MODULE_NAMES: [&str; 3] = ["Caller", "TOOLS", "ToolError"];
+const MODULE_NAMES: [&str; 4] = ["Caller", "TOOLS", "ToolError", "text"];
 
 const BUILTINS: [&str; 7] = ["bool", "dict", "float", "int", "list", "object", "str"];
 const TYPING: [&str; 10] = [
@@ -120,9 +120,12 @@ class ToolError(Exception):
         self.result = result
         super().__init__(f\"{tool}: {message}\")
 
+def text(result: _CallToolResult) -> _builtins.str:
+    return \"\\n\".join(block.text for block in result.content if isinstance(block, _TextContent))
+
 def _complete(tool: _builtins.str, result: _CallToolResult) -> _CallToolResult:
     if result.is_error:
-        raise ToolError(tool, result, \" \".join(part.text for part in result.content if isinstance(part, _TextContent)) or \"tool failed\")
+        raise ToolError(tool, result, text(result) or \"tool failed\")
     return result
 
 def _structured(tool: _builtins.str, result: _CallToolResult) -> _typing.Any:
@@ -602,7 +605,14 @@ fn declare_caller(spelling: Spelling) -> String {
 class ToolError(Exception):
     tool: {b}str
     result: _CallToolResult
-    def __init__(self, tool: {b}str, result: _CallToolResult, message: {b}str) -> None: ..."
+    def __init__(self, tool: {b}str, result: _CallToolResult, message: {b}str) -> None: ...
+
+def text(result: _CallToolResult) -> {b}str:
+    \"\"\"Joins the text blocks of a tool's result with newlines.
+
+    A tool without an output schema declares no format for its text, so
+    parsing it is up to the program.
+    \"\"\""
     )
 }
 
@@ -687,6 +697,9 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
             if !types.is_empty() {
                 exports[i + 2].push(block(&format!("    class {method}:"), &types, "        "));
             }
+        }
+        if tool.output.is_none() {
+            exports[1].push(format!("    {method}: {alias} = _CallToolResult"));
         }
     }
     let types = emitter.shapes;

@@ -85,12 +85,23 @@ func (e *Error) Error() string {
 	if e.Result.NeedsInput() {
 		message = e.Tool + ": input required"
 	}
-	for _, content := range e.Result.Content {
-		if text, ok := content.(*mcp.TextContent); ok {
-			message += ": " + text.Text
-		}
+	if text := Text(e.Result); text != "" {
+		message += ": " + text
 	}
 	return message
+}
+
+// Text joins the text blocks of a tool's result with newlines. A tool without
+// an output schema declares no format for its text, so parsing it is up to
+// the program.
+func Text(result *mcp.CallToolResult) string {
+	var texts []string
+	for _, content := range result.Content {
+		if text, ok := content.(*mcp.TextContent); ok {
+			texts = append(texts, text.Text)
+		}
+	}
+	return strings.Join(texts, "\n")
 }
 "#;
 
@@ -380,6 +391,7 @@ fn write_client(tools: &Tools, symbols: &[[String; 3]]) -> String {
     if structured {
         imports.push("\"fmt\"");
     }
+    imports.push("\"strings\"");
     let mut client = format!(
         "\nimport (\n\t{}\n\n\t\"github.com/modelcontextprotocol/go-sdk/mcp\"\n)\n\n{CALLER}\n// Client calls the server's tools. Each method's doc names {}\n{CLIENT}",
         imports.join("\n\t"),
