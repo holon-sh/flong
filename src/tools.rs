@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use crate::json::{Object, Reader, Value, encode, quoted};
@@ -108,7 +107,7 @@ pub struct Note {
     facts: Vec<String>,
 }
 
-pub fn note(description: &str, facts: &[String]) -> String {
+fn note(description: &str, facts: &[String]) -> String {
     if facts.is_empty() {
         return description.into();
     }
@@ -133,6 +132,23 @@ pub struct Doc {
 pub fn description_lines(tool: &Tool) -> Vec<String> {
     let lines = tool.description.iter().flat_map(|text| text.trim().lines());
     lines.map(plain).collect()
+}
+
+// The description's first paragraph, cut after its first sentence.
+pub fn summary(tool: &Tool) -> Option<String> {
+    let lines = tool
+        .description
+        .as_deref()
+        .unwrap_or_default()
+        .trim()
+        .lines();
+    let paragraph: Vec<&str> = lines
+        .map(str::trim)
+        .take_while(|line| !line.is_empty())
+        .collect();
+    let paragraph = plain(&paragraph.join(" "));
+    let sentence = paragraph.split_inclusive(". ").next()?;
+    Some(sentence.trim_end().into())
 }
 
 pub fn doc(tool: &Tool) -> Doc {
@@ -239,56 +255,19 @@ const IMPLIED: [&str; 3] = [
     "minimum -9007199254740991",
 ];
 
-/// What a field records beside its type.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Docs {
-    None,
-    Tags,
-    All,
+pub fn tags(root: &Value, schema: &Value) -> Vec<String> {
+    let mut tags = Vec::new();
+    collect_tags(root, schema, "", 0, &mut Vec::new(), &mut tags);
+    tags
 }
 
-#[derive(Clone, Default, PartialEq)]
-pub struct Described {
-    pub description: String,
-    pub tags: Vec<String>,
-}
-
-impl Described {
-    pub fn note(&self) -> Option<String> {
-        let text = note(&self.description, &self.tags);
-        (!text.is_empty()).then_some(text)
-    }
-
-    // What a field's key records of its docs. TYPED keeps "description" out
-    // of every tag, so a description cannot read as one, and a field without
-    // one keys as it did before descriptions were recorded.
-    pub fn keyed(&self) -> Vec<Cow<'_, str>> {
-        let tags = self.tags.iter().map(|tag| Cow::Borrowed(tag.as_str()));
-        let described = !self.description.is_empty();
-        let description =
-            described.then(|| Cow::Owned(format!("description {}", self.description)));
-        tags.chain(description).collect()
-    }
-}
-
-// A property's description and tags, gathered through references, its
-// branches and its items. A description of the items is not the property's.
-pub fn describe(root: &Value, schema: &Value, docs: Docs) -> Described {
-    let mut described = Described::default();
-    if docs != Docs::None {
-        collect(root, schema, docs, "", 0, &mut Vec::new(), &mut described);
-    }
-    described
-}
-
-fn collect<'v>(
+fn collect_tags<'v>(
     root: &'v Value,
     schema: &'v Value,
-    docs: Docs,
     items: &str,
     depth: usize,
     followed: &mut Vec<&'v str>,
-    described: &mut Described,
+    tags: &mut Vec<String>,
 ) {
     let Value::Object(schema) = schema else {
         return;
@@ -296,10 +275,6 @@ fn collect<'v>(
     if depth > DEPTH_LIMIT {
         return;
     }
-    if docs == Docs::All && items.is_empty() {
-        join(&mut described.description, &description(schema));
-    }
-    let tags = &mut described.tags;
     for (key, value) in keywords(schema) {
         let tag = plain(&format!("{items}{key} {}", tag_value(value)));
         if !IMPLIED.contains(&tag.as_str()) && !tags.contains(&tag) {
@@ -307,14 +282,14 @@ fn collect<'v>(
         }
     }
     if let Some(target) = referenced(root, schema, followed) {
-        collect(root, target, docs, items, depth + 1, followed, described);
+        collect_tags(root, target, items, depth + 1, followed, tags);
     }
     for branch in branches(schema) {
-        collect(root, branch, docs, items, depth + 1, followed, described);
+        collect_tags(root, branch, items, depth + 1, followed, tags);
     }
     if let Some(value) = schema.get("items") {
         let items = format!("{items}items.");
-        collect(root, value, docs, &items, depth + 1, followed, described);
+        collect_tags(root, value, &items, depth + 1, followed, tags);
     }
 }
 
