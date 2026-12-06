@@ -139,3 +139,9 @@ The "loading from code" failures are now reported as two kinds:
 N5 applies to (a). Kind (b) is reported per arm without a prediction. In the repeat smoke test there were no runtime guesses, and 11 reads outside the workspace, 1 to 3 in each arm.
 
 **Operational note (21:10 UTC, during stage 1).** To save time, stage 2 starts on each set as soon as that set's stage 1 ends and passes the gate. The gate checks are the same: harness errors under 2%, and cost per episode within 30% of the estimate. Their outcomes go to the stage log. Nothing about the order of results is looked at.
+
+**Interim look (recorded before it was taken).** At the author's request, interim results of stage 1 (Haiku) were looked at during the run:
+- MCPMark, close to complete;
+- MCP-Atlas, cost per run only, since its answers were not yet graded.
+
+Nothing in the plan changes because of it: the stages, runs, budget, analysis and predictions stay as written, and stage 2 continues as scheduled. The final analysis uses every run.
