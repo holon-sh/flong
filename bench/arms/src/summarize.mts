@@ -26,9 +26,9 @@ const cells = [...groups(usable, (r) => `${r.bench}|${r.model}|${r.arm}`)].map((
     score: rs.some((r: any) => r.score != null) ? mean(rs.map((r: any) => r.score ?? 0)) : null,
   };
 });
-console.log("bench     model             arm    runs pass  $/run    $/success  tokens/run  out/run  turns calls errs progs reads  s/run  hit-limit  score");
+console.log("bench     model             arm        runs pass  $/run    $/success  tokens/run  out/run  turns calls errs progs reads  s/run  hit-limit  score");
 for (const c of cells.sort((a, b) => (a.bench + a.model + a.arm).localeCompare(b.bench + b.model + b.arm)))
-  console.log([c.bench.padEnd(9), c.model.padEnd(17), c.arm.padEnd(6), String(c.runs).padStart(4), String(c.passed).padStart(4), ("$" + c.costPerRun.toFixed(4)).padStart(8), (c.costPerSuccess == null ? "-" : "$" + c.costPerSuccess.toFixed(4)).padStart(10), Math.round(c.tokensPerRun).toString().padStart(11), Math.round(c.outputPerRun).toString().padStart(8), c.turns.toFixed(1).padStart(6), c.toolCalls.toFixed(1).padStart(5), c.toolErrors.toFixed(1).padStart(4), c.programs.toFixed(1).padStart(5), c.reads.toFixed(1).padStart(5), c.seconds.toFixed(0).padStart(6), String(c.maxTurnsHit).padStart(9), c.score == null ? "" : c.score.toFixed(3).padStart(6)].join(" "));
+  console.log([c.bench.padEnd(9), c.model.padEnd(17), c.arm.padEnd(10), String(c.runs).padStart(4), String(c.passed).padStart(4), ("$" + c.costPerRun.toFixed(4)).padStart(8), (c.costPerSuccess == null ? "-" : "$" + c.costPerSuccess.toFixed(4)).padStart(10), Math.round(c.tokensPerRun).toString().padStart(11), Math.round(c.outputPerRun).toString().padStart(8), c.turns.toFixed(1).padStart(6), c.toolCalls.toFixed(1).padStart(5), c.toolErrors.toFixed(1).padStart(4), c.programs.toFixed(1).padStart(5), c.reads.toFixed(1).padStart(5), c.seconds.toFixed(0).padStart(6), String(c.maxTurnsHit).padStart(9), c.score == null ? "" : c.score.toFixed(3).padStart(6)].join(" "));
 const harness = runs.filter((r) => r.harnessError);
 if (harness.length) console.log(`\n${harness.length} runs ended in a harness error (excluded):`, harness.map((r) => `${r.task}/${r.arm}: ${String(r.harnessError).split("\n")[0]}`).join("; "));
 
@@ -38,7 +38,7 @@ const random = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return s
 const comparisons: any[] = [];
 for (const [k, rs] of groups(usable, (r) => `${r.bench}|${r.model}`)) {
   const byKey = groups(rs, (r) => `${r.task}|${r.rep}`);
-  const order = ["tools", "raw", "flong", "flong-next"].filter((a) => rs.some((r: any) => r.arm === a));
+  const order = ["tools", "raw", "flong", "flong-next", "raw-py", "flong-py"].filter((a) => rs.some((r: any) => r.arm === a));
   for (const [a, b] of order.flatMap((a, i) => order.slice(i + 1).map((b) => [a, b]))) {
     const pairs = [...byKey.values()].map((g) => [g.find((r: any) => r.arm === a), g.find((r: any) => r.arm === b)]).filter(([x, y]) => x && y);
     if (pairs.length < 2) continue;
