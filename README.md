@@ -2,7 +2,7 @@
 
 <h1 align="center">flong</h1>
 
-<p align="center"><code>flong</code> generates type-safe clients for <a href="https://modelcontextprotocol.io/docs/learn/server-concepts">MCP servers</a>, in Python, TypeScript and Go.</p>
+<p align="center"><code>flong</code> generates type-safe, <a href="#check-a-server-against-the-mcp-specification">spec-checked</a> clients for <a href="https://modelcontextprotocol.io/docs/learn/server-concepts">MCP servers</a>, in Python, TypeScript and Go.</p>
 
 <p align="center">
 <a href="https://github.com/holon-sh/flong/actions/workflows/ci.yml"><img src="https://github.com/holon-sh/flong/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
@@ -11,7 +11,7 @@
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
 </p>
 
-<p align="center"><a href="https://flong.holon.tools">Try it in your browser</a> · <a href="https://flong.holon.tools/docs/">Docs</a> · <a href="https://flong.holon.tools/docs/library/">Library</a></p>
+<p align="center"><a href="https://flong.holon.tools">Try it in your browser</a> · <a href="https://flong.holon.tools/docs/">Docs</a> · <a href="https://flong.holon.tools/docs/library/">Library</a> · <a href="https://flong.holon.tools/docs/reference/">Reference</a></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/typecheck-dark.gif">
@@ -95,7 +95,18 @@ flong check -s NAME=SERVER [-s NAME=SERVER]...
 flong run
 ```
 
-`generate` writes a client for each `SERVER` to `DIR/clients/NAME`, in each language whose manifest depends on the official MCP SDK. `check` type-checks `DIR` with `tsc`, `mypy` and `go vet`. `check -s` prints each tool of each `SERVER` that has a parameter without a description, no behavior hints, no output schema, or another tool's description, with a link to the MCP specification's section on it. `run` answers one request from stdin, such as those in [examples/](examples). A server at a URL gets the token in `NAME_MCP_TOKEN`, if it's set.
+### Check a server against the MCP specification
+
+`check -s` prints what each tool leaves out that the [MCP specification](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool) asks for, with a link to its section:
+
+```sh
+flong check -s huggingface=https://huggingface.co/mcp
+```
+
+```
+huggingface: hub_repo_details: has no outputSchema; see https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-outputschema
+huggingface: hf_fs: parameter operations has no description; see https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema
+```
 
 ### A server you're writing
 
@@ -108,6 +119,8 @@ flong check -s bar="python bar/server.py"
 
 ## Library
 
+### Python
+
 ```python
 from flong import check, generate
 
@@ -115,12 +128,11 @@ files = generate("go", "orders", tools)  # {"client.go": ..., "types.go": ...}
 findings = check(tools)  # [Finding(rule="output-schema", tool="get_order", message="get_order: has no outputSchema", spec="https://modelcontextprotocol.io/..."), ...]
 ```
 
-TypeScript imports the same `check` and `generate` from `@holon-sh/flong`. Go and C link `libflong` from each [release](https://github.com/holon-sh/flong/releases), and Rust calls `flong::run`.
+### TypeScript
 
-## Docs
+```ts
+import { check, generate } from "@holon-sh/flong";
 
-[Quickstart](https://flong.holon.tools/docs/) · [Library](https://flong.holon.tools/docs/library/) · [Reference](https://flong.holon.tools/docs/reference/)
-
-## License
-
-[MIT](LICENSE).
+const files = generate("go", "orders", tools); // { "client.go": ..., "types.go": ... }
+const findings = check(tools); // [{ rule: "output-schema", tool: "get_order", message: "get_order: has no outputSchema", spec: "https://modelcontextprotocol.io/..." }, ...]
+```
