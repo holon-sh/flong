@@ -22,6 +22,9 @@ import { language, typed, type Connected } from "./servers.mts";
 export type Arm = "tools" | "raw" | "flong" | "flong-next" | "raw-py" | "flong-py";
 export const ARMS: Arm[] = ["tools", "raw", "flong"];
 
+// The most MCP calls one episode may make, in any arm (MAX_SERVER_CALLS overrides it, for tests).
+const MAX_SERVER_CALLS = Number(process.env.MAX_SERVER_CALLS ?? 5_000);
+
 // $ per million tokens: input, output, cache read. Cache writes cost 1.25x input.
 const PRICE: Record<string, { in: number; out: number; read: number }> = {
   "claude-haiku-5-5": { in: 0.1, out: 0.5, read: 0.01 },
@@ -32,7 +35,7 @@ const PRICE: Record<string, { in: number; out: number; read: number }> = {
 export interface Episode {
   model: string; arm: Arm; turns: number; stop: string; error?: string; finalText: string;
   lastText: string;  // the last assistant text, whether or not the episode ended with an answer
-  toolCalls: number; toolErrors: number; programs: number; programErrors: number; reads: number;
+  toolCalls: number; refusedCalls: number; toolErrors: number; programs: number; programErrors: number; reads: number;
   inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number;
   costUsd: number; seconds: number; messages: Anthropic.MessageParam[];
 }
@@ -101,7 +104,7 @@ export async function runEpisode(opts: {
 }): Promise<Episode> {
   const started = Date.now();
   const ep: Episode = {
-    model: opts.model, arm: opts.arm, turns: 0, stop: "max_turns", finalText: "", lastText: "", toolCalls: 0, toolErrors: 0, programs: 0, programErrors: 0, reads: 0,
+    model: opts.model, arm: opts.arm, turns: 0, stop: "max_turns", finalText: "", lastText: "", toolCalls: 0, refusedCalls: 0, toolErrors: 0, programs: 0, programErrors: 0, reads: 0,
     inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0, costUsd: 0, seconds: 0, messages: [],
   };
   const native = nativeTools(opts.servers);
@@ -114,6 +117,13 @@ export async function runEpisode(opts: {
   // stops and is recorded as one, with the server's last stderr, and a resume runs it again.
   let dropped: string | undefined;
   const call = async (server: Connected, name: string, args: Record<string, unknown>) => {
+    // An episode makes at most MAX_SERVER_CALLS MCP calls. The benchmarks limit the model's own tool
+    // uses, not the calls its programs make, and some servers call public APIs. A refused call is a
+    // tool error, so every client raises it as it raises any other.
+    if (ep.toolCalls >= MAX_SERVER_CALLS) {
+      ep.refusedCalls++;
+      return { isError: true, content: [{ type: "text", text: `this episode has made ${MAX_SERVER_CALLS} tool calls, the most it may make; no more are made` }] } as CallToolResult;
+    }
     ep.toolCalls++;
     if (dropped) throw new Error(dropped);
     // The benchmark's tool timeout, applied as its own runner applies it: the caller stops waiting,

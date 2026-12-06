@@ -51,7 +51,7 @@ What is each benchmark's own and where the harness deviates is listed at the top
 
 - Claude Haiku 5.5 and Claude Sonnet 5.5.
 - Adaptive thinking, `effort: medium`, `max_tokens` 16,000, prompt caching on (identical for every arm).
-- The limits are the benchmark's own: MCPMark 100 turns; MCP-Atlas 256 turns and 100 tool calls, counted as the model's tool calls in every arm. Output per turn: 32,768 tokens (MCPMark's own; MCP-Atlas sets none). Each tool call: 60 seconds, after which the caller stops waiting without cancelling the request, as both benchmarks' runners do.
+- The limits are the benchmark's own: MCPMark 100 turns; MCP-Atlas 256 turns and 100 tool calls, counted as the model's tool calls in every arm. Output per turn: 32,768 tokens (MCPMark's own; MCP-Atlas sets none). Each tool call: 60 seconds, after which the caller stops waiting without cancelling the request, as both benchmarks' runners do. From pilot 8, an episode makes at most 5,000 MCP calls in any arm; a call past that comes back as a tool error and is counted (`refusedCalls`). The benchmarks limit only the model's own tool uses, and some servers call public APIs.
 
 ## Measures
 
