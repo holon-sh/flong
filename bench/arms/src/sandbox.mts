@@ -12,6 +12,7 @@ import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { runtimeDir } from "./servers.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const modules = fs.realpathSync(path.resolve(here, "../node_modules"));  // the permission model checks real paths
@@ -31,7 +32,9 @@ function startNode(workspace: string): Sandbox {
     cwd: workspace,
     // Programs may read the workspace (in both code-mode arms) and this package's modules; nothing else.
     execArgv: ["--permission", `--allow-fs-read=${modules}/*`, `--allow-fs-read=${path.resolve(here, "../node_modules")}/*`, `--allow-fs-read=${here}/*`,
-      `--allow-fs-read=${fs.realpathSync(workspace)}/*`, `--allow-fs-read=${path.resolve(workspace)}/*`, `--allow-fs-read=${path.resolve(workspace)}.runtime/*`],
+      // The workspace folder itself too, so a program can list it (pilot 10's smoke test: `dir/*` covers only what is inside).
+      `--allow-fs-read=${fs.realpathSync(workspace)}`, `--allow-fs-read=${path.resolve(workspace)}`,
+      `--allow-fs-read=${fs.realpathSync(workspace)}/*`, `--allow-fs-read=${path.resolve(workspace)}/*`, `--allow-fs-read=${runtimeDir(workspace)}/*`],
     stdio: ["ignore", "ignore", "pipe", "ipc"],
   });
   return {
@@ -40,7 +43,7 @@ function startNode(workspace: string): Sandbox {
     listen: (receive) => child.on("message", receive),
     stop: () => child.kill("SIGKILL"),
     // flong's runtime: in the workspace for the flong arms, beside it for raw-names (writeWorkspace in servers.mts).
-    client: (server) => [path.join(workspace, "servers", server, "index.mjs"), path.join(`${path.resolve(workspace)}.runtime`, "servers", server, "index.mjs")].find((f) => fs.existsSync(f))!,
+    client: (server) => [path.join(workspace, "servers", server, "index.mjs"), path.join(runtimeDir(workspace), "servers", server, "index.mjs")].find((f) => fs.existsSync(f))!,
   };
 }
 

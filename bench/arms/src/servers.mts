@@ -105,9 +105,12 @@ const summary = (description = "") => {
 export const compactTools = (tools: Tool[]) =>
   "[\n" + tools.map((t) => JSON.stringify({ name: t.name, summary: summary(t.description), arguments: shape(t.inputSchema as Schema), ...(t.outputSchema ? { result: shape(t.outputSchema as Schema) } : {}) })).join(",\n") + "\n]\n";
 
+// Where raw-names keeps flong's runtime: beside the workspace, under a name that is not a prefix of the workspace's
+// own path (Node's permission model refuses the workspace folder when one grant is a plain prefix of another).
+export const runtimeDir = (workspace: string) => path.join(path.dirname(path.resolve(workspace)), `runtime-${path.basename(path.resolve(workspace))}`);
 export function writeWorkspace(dir: string, arm: Arm, servers: Pick<Connected, "name" | "tools">[]) {
   fs.rmSync(dir, { recursive: true, force: true });
-  fs.rmSync(`${dir}.runtime`, { recursive: true, force: true });
+  fs.rmSync(runtimeDir(dir), { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   for (const s of servers) {
     const d = path.join(dir, "servers", s.name);
@@ -116,7 +119,7 @@ export function writeWorkspace(dir: string, arm: Arm, servers: Pick<Connected, "
     if (arm === "raw-names") {
       // flong's runtime, outside the workspace: the raw-names client uses it only to resolve tool names and to word
       // the unknown-name error; the agent sees only tools.json, as in raw-compact.
-      const runtime = path.join(`${dir}.runtime`, "servers", s.name);
+      const runtime = path.join(runtimeDir(dir), "servers", s.name);
       fs.mkdirSync(runtime, { recursive: true });
       fs.writeFileSync(path.join(runtime, "index.mjs"), flongClient(s.name, s.tools, flongBinary(arm))["index.mjs"]);
       continue;

@@ -106,3 +106,17 @@ What is reported:
 - N5. With the instruction fix, failed attempts to load files from code stay under 0.05 per episode in every arm and cell. In pilots 7 and 9 they were 0.02 to 0.36.
 - N6. `flong-next` against `flong`: no detectable difference in cost per run in any cell. The longer index and the clearer result types may offset each other; the direction is not predicted.
 - N7. No step shows a detectable difference in success (McNemar p > 0.05) in any cell.
+
+## Amendment 1: a sandbox fix from the smoke test (before stage 1)
+
+The smoke test (stage 0, `results/pilot-v10-smoke`, not analysed) found that programs could not list the workspace folder, `fs.readdirSync(".")`, in any arm. They could read files inside it.
+
+**Cause.** This plan's own change for `raw-names`. Its copy of flong's runtime sat beside the workspace as `<workspace>.runtime`, and its read grant was a plain prefix match of the workspace's (`slot0` and `slot0.runtime`). With that grant present, Node 22's permission model refused the workspace folder itself. Checked directly with `node --permission`: the workspace grant alone works, and adding the prefix-sharing grant breaks it.
+
+**Fix.**
+- The runtime moves to `<parent>/runtime-<slot>`, a name that is not a prefix of the workspace's (`runtimeDir` in `src/servers.mts`).
+- The workspace folder itself is also granted.
+
+A check in the sandbox now lists the workspace, reads its files, and still refuses paths outside it. The `raw-names` client still resolves names and words unknown-name errors as before.
+
+The smoke test runs again on the fixed harness (`results/pilot-v10-smoke2`, also not analysed) before stage 1 starts.
