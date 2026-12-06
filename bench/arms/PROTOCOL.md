@@ -50,7 +50,7 @@ What is each benchmark's own and where the harness deviates is listed at the top
 ## Models and settings
 
 - Claude Haiku 5.5 and Claude Sonnet 5.5.
-- Adaptive thinking, `effort: medium`, `max_tokens` 16,000, prompt caching on (identical for every arm).
+- Adaptive thinking, `effort: medium`, prompt caching on (identical for every arm). Output per turn is set in the limits below (32,768 tokens); the 16,000 first written here was replaced in pilot 2.
 - The limits are the benchmark's own: MCPMark 100 turns; MCP-Atlas 256 turns and 100 tool calls, counted as the model's tool calls in every arm. Output per turn: 32,768 tokens (MCPMark's own; MCP-Atlas sets none). Each tool call: 60 seconds, after which the caller stops waiting without cancelling the request, as both benchmarks' runners do. From pilot 8, an episode makes at most 5,000 MCP calls in any arm; a call past that comes back as a tool error and is counted (`refusedCalls`). The benchmarks limit only the model's own tool uses, and some servers call public APIs.
 
 ## Measures
@@ -108,3 +108,11 @@ Pilot data are never part of the confirmatory analysis. Pilots 1 to 3 ran flong 
 | 2 | MCPMark, all 51 tasks; MCP-Atlas, 10 tasks; Haiku | The pilot widened from 10 hand-picked tasks (29 of 30 passed) to all 51 (73 to 86% passed); arm order balanced within each task (the three costliest tools-arm episodes all ran last, by task, not position); network removed inside the program process; the harness's workspace tools renamed read_workspace_file and list_workspace (8 of 20 code-mode episodes aimed read_file at a server path); output limit per turn is the benchmark's own (3 tools-arm episodes stopped at 16,000); a dropped server connection is a harness error, rerun |
 | 3 | MCP-Atlas, 10 tasks x 3 runs, Haiku; Sonnet samples | Variance split above; position effect gone (mean log-cost deviation by position 0.043, -0.037, -0.007) |
 | 4 | Both benchmarks, 10 tasks each, Haiku and Sonnet, flong at main | The dropped-connection check caught a second postgres-mcp crash: the MCP client's 60-second timeout sent the server a cancellation, which postgres-mcp 0.3.0 does not survive. The benchmarks' runners stop waiting after 60 seconds without telling the server (the Python MCP client sends no cancellation), and the harness now does the same; the rerun timed out once and passed. No other harness faults in 120 episodes |
+
+## Amendment for the main run (pilot 9), written before it runs
+
+- **Arms.** Native tools are not run again: pilots 6 and 7 found code mode 51 to 90% cheaper per run in every cell, and those results stay in the report. Two ablation arms join `raw` and `flong` in the same jobs. `raw-compact` lists each tool on one line with the facts flong's index states, as JSON, called with `callTool`. `flong-full` gives flong's client with its index and full documentation in one file. Together the four arms cross description length with typing (`pilots/pilot9-plan.md`).
+- **Primary comparison.** One: `flong` against `raw`, cost per successful run, per benchmark and model. MCPMark's cells are confirmatory, Holm-corrected across models; MCP-Atlas's tasks shaped flong's index, so its cells are a replication.
+- **Models.** Claude Opus 5.5 joins Haiku 5.5 and Sonnet 5.5 (3 runs per task, as Sonnet).
+- **Cost.** Records keep each request's token usage. The primary measure prices each request as billed, including Haiku 5.5's fivefold price for prompts above 100,000 tokens (`costUsdTiered`); the flat price of earlier pilots is a sensitivity analysis.
+

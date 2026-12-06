@@ -3,6 +3,9 @@
 //   raw:   servers/<name>/tools.json      the tools/list result, exactly as served (compact JSON)
 //   flong: servers/<name>/index.d.mts     flong's declarations, with each tool's documentation
 //          servers/<name>/index.mjs       flong's client, which the program runs against
+//   raw-compact: servers/<name>/tools.json  one line per tool: its name, its description's first sentence,
+//                and its arguments (and result) with their types and facts, as JSON
+//   flong-full:  servers/<name>/index.d.mts flong's index followed by client.d.mts's full documentation
 //   raw-py:   the same tools.json
 //   flong-py: servers/<name>/__init__.pyi flong's Python declarations, with each tool's documentation
 //             servers/<name>/__init__.py  flong's Python client, which the program runs against
@@ -72,14 +75,52 @@ export function flongClient(name: string, tools: Tool[], binary = FLONG, target:
   return JSON.parse(execFileSync(binary, ["run"], { input: request, maxBuffer: 64 << 20 }).toString());
 }
 
+// The raw-compact arm's listing: what flong's index states about each tool, untyped. A tool's summary is its
+// description's first paragraph cut after the first sentence, and an argument's facts are the scalar schema
+// keywords flong states as tags (src/tools.rs: summary, facts, TYPED), so the two arms carry the same facts.
+const TYPED = new Set(["additionalProperties", "allOf", "anyOf", "const", "description", "enum", "items", "oneOf", "prefixItems", "properties", "propertyNames", "required", "title", "type", "unevaluatedItems", "unevaluatedProperties"]);
+const scalar = (v: unknown) => v === null || typeof v !== "object";
+type Schema = Record<string, any>;
+function shape(schema: Schema): unknown {
+  if (!schema || typeof schema !== "object") return "any";
+  const facts = Object.entries(schema).filter(([k, v]) => !k.startsWith("$") && !TYPED.has(k) && (Array.isArray(v) ? v.every(scalar) : scalar(v))).map(([k, v]) => `${k} ${JSON.stringify(v)}`);
+  const withFacts = (type: string) => (facts.length ? `${type} (${facts.join(", ")})` : type);
+  if ("const" in schema) return withFacts(JSON.stringify(schema.const));
+  if (Array.isArray(schema.enum)) return withFacts(schema.enum.map((v: unknown) => JSON.stringify(v)).join(" | "));
+  const union = schema.anyOf ?? schema.oneOf;
+  if (Array.isArray(union)) return union.map(shape);
+  if (schema.properties) {
+    const required = new Set<string>(schema.required ?? []);
+    return Object.fromEntries(Object.entries(schema.properties as Record<string, Schema>).map(([k, v]) => [required.has(k) ? k : `${k}?`, shape(v)]));
+  }
+  if (schema.type === "array" || schema.items) return facts.length ? { [withFacts("array")]: shape(schema.items ?? {}) } : [shape(schema.items ?? {})];
+  return withFacts([schema.type ?? "any"].flat().join(" | "));
+}
+const summary = (description = "") => {
+  const lines = description.trim().split("\n").map((line) => line.trim());
+  const blank = lines.indexOf("");
+  const paragraph = (blank < 0 ? lines : lines.slice(0, blank)).join(" ");
+  return (paragraph.match(/^.*?\. /)?.[0] ?? paragraph).trimEnd();
+};
+export const compactTools = (tools: Tool[]) =>
+  "[\n" + tools.map((t) => JSON.stringify({ name: t.name, summary: summary(t.description), arguments: shape(t.inputSchema as Schema), ...(t.outputSchema ? { result: shape(t.outputSchema as Schema) } : {}) })).join(",\n") + "\n]\n";
+
 export function writeWorkspace(dir: string, arm: Arm, servers: Pick<Connected, "name" | "tools">[]) {
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   for (const s of servers) {
     const d = path.join(dir, "servers", s.name);
     fs.mkdirSync(d, { recursive: true });
-    if (arm.startsWith("raw")) fs.writeFileSync(path.join(d, "tools.json"), JSON.stringify(s.tools));
-    if (typed(arm)) for (const [file, text] of Object.entries(flongClient(s.name, s.tools, flongBinary(arm), language(arm)))) {
+    if (arm.startsWith("raw")) fs.writeFileSync(path.join(d, "tools.json"), arm === "raw-compact" ? compactTools(s.tools) : JSON.stringify(s.tools));
+    if (!typed(arm)) continue;
+    const files = flongClient(s.name, s.tools, flongBinary(arm), language(arm));
+    if (arm === "flong-full") {
+      // One file with the types and the full documentation: the index, then client.d.mts without its header and import.
+      const docs = files["client.d.mts"].split("\n").filter((line) => !line.startsWith("//") && !line.startsWith("import ")).join("\n");
+      files["index.d.mts"] = `${files["index.d.mts"].replace(" Full docs: client.d.mts.", "").trimEnd()}\n${docs.trimStart()}`;
+      delete files["client.d.mts"];
+    }
+    for (const [file, text] of Object.entries(files)) {
       fs.mkdirSync(path.dirname(path.join(d, file)), { recursive: true });
       fs.writeFileSync(path.join(d, file), text);
     }
