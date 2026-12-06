@@ -1,0 +1,1 @@
+[{"name":"calculate","description":"Calculates/evaluates the given expression.","inputSchema":{"type":"object","properties":{"expression":{"title":"Expression","type":"string"}},"required":["expression"],"title":"calculateArguments"},"outputSchema":{"type":"object","properties":{"result":{"title":"Result","type":"string"}},"required":["result"],"title":"calculateOutput"}}]
