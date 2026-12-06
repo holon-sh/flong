@@ -19,7 +19,7 @@ import { batchGeminiJudge, geminiCost } from "./judge-gemini.mts";
 const { values: opt } = parseArgs({ options: {
   runs: { type: "string" }, share: { type: "string", default: "0.2" }, seed: { type: "string", default: "9" },
   judge: { type: "string", default: "claude-opus-5-5" }, out: { type: "string", default: "results/pilot-v9/judge-second.jsonl" },
-  "then-all": { type: "boolean", default: false }, cap: { type: "string", default: "Infinity" },
+  "then-all": { type: "boolean", default: false }, cap: { type: "string", default: "Infinity" }, "resume-batch": { type: "string", default: "" },
 } });
 
 // mulberry32: a small seeded generator, so the sample is the same on every run.
@@ -57,7 +57,7 @@ const tasks = new Map((await adapter.tasks([...new Set(queue.map((r) => r.task))
 // Graded in batches (half price); an answer whose claims could not all be graded is left for a resume.
 const todo = queue.filter((r) => !done.has(key(r)));
 const items = todo.map((r) => ({ claims: (tasks.get(r.task) as any).claims, response: r.lastText ?? r.finalText ?? "" }));
-const graded = !todo.length ? [] : opt.judge!.startsWith("gemini") ? await batchGeminiJudge(items, { model: opt.judge, capUsd: Number(opt.cap) }) : await batchJudge(items, opt.judge);
+const graded = !todo.length ? [] : opt.judge!.startsWith("gemini") ? await batchGeminiJudge(items, { model: opt.judge, capUsd: Number(opt.cap) }) : await batchJudge(items, opt.judge, console.log, opt["resume-batch"] || undefined);
 let failed = 0;
 for (const [i, r] of todo.entries()) {
   const g = graded[i];

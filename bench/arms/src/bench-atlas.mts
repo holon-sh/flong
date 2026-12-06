@@ -125,7 +125,9 @@ const emptyResponse = (response: string) => !response.trim() || response.startsW
 // The judge through the Message Batches API: the same requests at half the price. Each answer's claims go in one
 // batch; a claim whose request fails is sent again, up to three times in all. An answer with a claim still ungraded
 // comes back null, so its record stays ungraded rather than scored as not fulfilled.
-export async function batchJudge(items: { claims: string[]; response: string }[], model = JUDGE, log = console.log) {
+// With resume, the first batch is not sent: the results of that earlier batch, sent for the same items in the same
+// order, are collected instead (a judge run that stopped while its batch was still queued).
+export async function batchJudge(items: { claims: string[]; response: string }[], model = JUDGE, log = console.log, resume?: string) {
   anthropic ??= new Anthropic({ maxRetries: 8, timeout: 600_000 });
   const price = judgePrice(model);
   const res = items.map((it) => emptyResponse(it.response)
@@ -136,7 +138,8 @@ export async function batchJudge(items: { claims: string[]; response: string }[]
     const failed: [number, number][] = [];
     for (let k = 0; k < todo.length; k += 5_000) {
       const chunk = todo.slice(k, k + 5_000);
-      const batch = await anthropic.messages.batches.create({ requests: chunk.map(([i, j]) => ({ custom_id: `i${i}-c${j}`, params: judgeParams(items[i].claims[j], items[i].response.slice(0, 500_000), model) })) } as any);
+      const batch = resume && attempt === 0 && k === 0 ? await anthropic.messages.batches.retrieve(resume)
+        : await anthropic.messages.batches.create({ requests: chunk.map(([i, j]) => ({ custom_id: `i${i}-c${j}`, params: judgeParams(items[i].claims[j], items[i].response.slice(0, 500_000), model) })) } as any);
       log(`batch ${batch.id}: ${chunk.length} claims (attempt ${attempt + 1})`);
       let b = batch;
       while (b.processing_status !== "ended") { await new Promise((r) => setTimeout(r, 30_000)); b = await anthropic.messages.batches.retrieve(batch.id); }
