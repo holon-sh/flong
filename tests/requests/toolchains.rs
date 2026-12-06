@@ -107,20 +107,22 @@ fn generated_typescript_type_checks_against_the_official_client() {
     app.write(
         "orders.ts",
         r#"import { Client as Official } from "@modelcontextprotocol/sdk/client/index.js";
-import { client, tools, ToolError, type Caller, type Client, type Inputs, type Outputs, type Result, type Tool } from "./orders/index.mjs";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { client, text, tools, ToolError, type Caller, type Client, type ContentResult, type Inputs, type Outputs, type Result, type Tool } from "./orders/index.mjs";
 import { client as mysql } from "./mysql/index.mjs";
 import { client as empty } from "./empty/index.mjs";
 import { client as schemas } from "./schemas/index.mjs";
 declare const official: Official;
+declare const answered: CallToolResult;
 const caller: Caller = official;
 const orders = client(official);
 export const minimal: Inputs["get_order"] = { orderId: "1" };
 // @ts-expect-error
 export const missing: Inputs["get_order"] = { count: 1 };
 export const total: Promise<number> = orders.get_order({ orderId: "1" }).then(order => order.total);
-export const unstructured: Promise<Awaited<ReturnType<Official["callTool"]>>> = orders.then({});
-export const bare: Promise<Awaited<ReturnType<Official["callTool"]>>> = orders.then();
-export const loose: Promise<Result> = client(caller).then({});
+export const unstructured: Promise<ContentResult> = orders.then({});
+export const read: Promise<string> = client(caller).then().then(text);
+export const fits: Outputs["then"] = answered;
 export const quoted = [schemas(official)["runtime.run"]({ code: "1" }), schemas(official)["123"](), schemas(official).class()];
 export const output: Outputs["get_order"] = { total: 1 };
 export const listed: readonly Tool[] = tools;
@@ -438,7 +440,7 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
         "calls.mjs",
         r#"import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { client, tools, ToolError } from "./orders/index.mjs";
+import { client, text, tools, ToolError } from "./orders/index.mjs";
 import { client as search } from "./search/index.mjs";
 import { client as metMuseum } from "./met_museum/index.mjs";
 import { client as wikipedia } from "./wikipedia/index.mjs";
@@ -446,7 +448,8 @@ const sent = [];
 const results = {
   ok: { content: [], structuredContent: { total: 2 } },
   failed: { isError: true, content: [{ type: "text", text: "no such order" }] },
-  missing: { content: [{ type: "text", text: "two" }] },
+  missing: { content: [{ type: "text", text: "two" }, { type: "image", data: "", mimeType: "image/png" }, { type: "text", text: "three" }] },
+  legacy: { toolResult: "two" },
 };
 const orders = client({ callTool: async params => (sent.push(params), results[params.arguments.orderId ?? "missing"]) });
 assert.deepEqual(await orders.get_order({ orderId: "ok" }), { total: 2 });
@@ -456,6 +459,8 @@ for (const orderId of ["failed", "missing"])
 await assert.rejects(orders.get_order({ orderId: "failed" }), /no such order/);
 assert.equal(await orders.then(), results.missing);
 assert.deepEqual(sent.at(-1), { name: "then", arguments: {} });
+assert.equal(text(await orders.then()), "two\nthree");
+await assert.rejects(orders.then({ orderId: "legacy" }), error => error instanceof ToolError && error.tool === "then" && error.result === results.legacy);
 const unknown = error => error instanceof ToolError && error.message === "get_paper: no such tool; the tools are get_order({count?, orderId}), then({})";
 assert.throws(() => orders.get_paper(), unknown);
 assert.throws(() => orders.get_paper?.(), unknown);
@@ -463,7 +468,7 @@ const papers = search({});
 assert.equal(await papers, papers);
 assert.throws(() => papers.get_paper(), { message: "get_paper: no such tool; the tools are search({query})" });
 const called = [];
-const record = { callTool: async ({ name }) => (called.push(name), {}) };
+const record = { callTool: async ({ name }) => (called.push(name), { content: [] }) };
 const clients = { met_museum: metMuseum(record), wikipedia: wikipedia(record) };
 for (const [server, key, tool] of JSON.parse(readFileSync("names.json", "utf8"))) {
   if (tool === null) assert.throws(() => clients[server][key], { message: new RegExp(`^${key}: no such tool;`) });
@@ -660,7 +665,7 @@ fn calls(target: &str, tools: &str) -> BTreeSet<(String, String)> {
             r#"import { client } from "./tools/index.mjs";
 
 const called = [];
-const methods = client({ callTool: async ({ name }) => (called.push(name), {}) });
+const methods = client({ callTool: async ({ name }) => (called.push(name), { content: [] }) });
 const calls = [];
 for (const [method, call] of Object.entries(methods)) {
   await call();

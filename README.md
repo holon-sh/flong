@@ -83,7 +83,7 @@ const huggingface = client(mcp);
 await huggingface.hub_repo_details({ repo_ids: ["openai/gpt-oss-120b"] });
 
 await huggingface.hub_search({ query: "llama" });
-// error TS2339: Property 'hub_search' does not exist on type 'Client<…>'.
+// error TS2339: Property 'hub_search' does not exist on type 'Client'.
 ```
 
 ## Usage

@@ -8,9 +8,11 @@ use crate::schema::{Literal, LiteralKind};
 use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Scope, Type};
 use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, section, summary};
 
-const INDEX: &str = "// client(caller).<tool>(Inputs[tool]) resolves to Outputs[tool] (or callTool's result if absent) and throws ToolError if the tool fails. Full docs: client.d.mts.
+const INDEX: &str = "// client(caller).<tool>(Inputs[tool]) resolves to Outputs[tool] and throws ToolError if the tool fails. Full docs: client.d.mts.
 export * from \"./client.mjs\";
 ";
+
+const IMPORT_CONTENT_RESULT: &str = "import type { ContentResult } from \"./client.mjs\";\n";
 
 const CLIENT: &str = r#"export class ToolError extends Error {
   constructor(tool, result, reason) {
@@ -20,7 +22,7 @@ const CLIENT: &str = r#"export class ToolError extends Error {
     this.result = result;
   }
 }
-const text = result => Array.isArray(result.content) ? result.content.filter(part => part.type === "text").map(part => part.text).join("\n") : "";
+export const text = result => result.content.filter(block => block.type === "text").map(block => block.text).join("\n");
 const words = name => name.split(/[^A-Za-z0-9\u0080-\uFFFF]+|(?<=[a-z0-9])(?=[A-Z])/).map(word => word.toLowerCase());
 const spelled = name => words(name).join("");
 const serverWords = words(server);
@@ -38,10 +40,14 @@ const named = (key, names) => {
 export function client(caller) {
   const call = async (tool, structured, input) => {
     const result = await caller.callTool({ name: tool, arguments: input });
-    if (result.isError) throw new ToolError(tool, result, text(result) || "the tool failed");
-    if (!structured) return result;
-    if (typeof result.structuredContent !== "object" || result.structuredContent === null) throw new ToolError(tool, result, "the tool declares an output schema and its result has no structured content");
-    return result.structuredContent;
+    const content = Array.isArray(result.content);
+    if (result.isError) throw new ToolError(tool, result, (content && text(result)) || "the tool failed");
+    if (structured) {
+      if (typeof result.structuredContent !== "object" || result.structuredContent === null) throw new ToolError(tool, result, "the tool declares an output schema and its result has no structured content");
+      return result.structuredContent;
+    }
+    if (!content) throw new ToolError(tool, result, "the tool declares no output schema and its result has no content");
+    return result;
   };
   return new Proxy(Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, input)])), {
     get(methods, key) {
@@ -57,10 +63,21 @@ export function client(caller) {
 const CLIENT_TYPES: &str = "export interface Tool { readonly name: string; readonly inputSchema: { readonly [key: string]: unknown }; readonly outputSchema?: { readonly [key: string]: unknown } }
 export declare const tools: readonly Tool[];
 export interface Result { readonly [key: string]: unknown }
-export interface Caller<R extends Result = Result> { callTool(params: { name: string; arguments?: Record<string, unknown> }): Promise<R> }
+/** What a tool without an output schema resolves to: the MCP content blocks of its result. The tool declares no format for their text, so text(result) joins it for you to parse. */
+export interface ContentResult {
+  content: Array<
+    | { type: \"text\"; text: string }
+    | { type: \"image\" | \"audio\"; data: string; mimeType: string }
+    | { type: \"resource_link\"; uri: string; name: string; title?: string | undefined; description?: string | undefined; mimeType?: string | undefined; size?: number | undefined }
+    | { type: \"resource\"; resource: { uri: string; mimeType?: string | undefined; text: string } | { uri: string; mimeType?: string | undefined; blob: string } }
+  >;
+}
+export interface Caller { callTool(params: { name: string; arguments?: Record<string, unknown> }): Promise<Result> }
 export declare class ToolError extends Error { readonly tool: string; readonly result: Result | undefined }
-export type Client<R extends Result = Result> = { readonly [T in keyof Inputs]: (...input: {} extends Inputs[T] ? [input?: Inputs[T]] : [input: Inputs[T]]) => Promise<T extends keyof Outputs ? Outputs[T] : R> };
-export declare function client<R extends Result>(caller: Caller<R>): Client<R>;
+export type Client = { readonly [T in keyof Inputs]: (...input: {} extends Inputs[T] ? [input?: Inputs[T]] : [input: Inputs[T]]) => Promise<Outputs[T]> };
+export declare function client(caller: Caller): Client;
+/** The text of a result's text blocks, joined by newlines: text(await client(caller).<tool>(input)). */
+export declare function text(result: ContentResult): string;
 ";
 
 fn write_type(out: &mut String, value: &Type, scope: &Scope) {
@@ -277,15 +294,20 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
             write_object(&mut exports[index + 2], &shape.named, None, scope);
             exports[index + 2].push_str(";\n");
         }
+        if tool.output.is_none() {
+            let _ = writeln!(exports[1], "  {}: ContentResult;", key(name));
+        }
     }
     let [inputs, outputs, input_types, output_types] = exports.map(|export| export + "}\n");
     let imported = imported.join(", ");
+    let untyped = catalog.tools.values().any(|tool| tool.output.is_none());
+    let content_result = if untyped { IMPORT_CONTENT_RESULT } else { "" };
     [
         format!(
             "import type {{ {imported} }} from \"./index.mjs\";\n{CLIENT_TYPES}{input_types}{output_types}{docs}}}\n"
         ),
         format!(
-            "{INDEX}// Each tool's doc tags {}\n{inputs}{outputs}{types}",
+            "{INDEX}{content_result}// Each tool's doc tags {}\n{inputs}{outputs}{types}",
             legend("@")
         ),
     ]
