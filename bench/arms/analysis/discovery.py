@@ -17,6 +17,7 @@ GUESS = re.compile(r"Unknown tool|is not enabled for this task|no such tool; the
 def episode(path):
     t = json.load(open(path)); uses = {}; out = collections.Counter()
     read, called, failed_on = set(), set(), set()
+    read_ok, pending = set(), {}  # reads counted only when they succeed (the *_ok measures)
     for m in t["messages"]:
         if m["role"] == "assistant":
             for b in m["content"]:
@@ -27,6 +28,8 @@ def episode(path):
                     if s in read: continue
                     out["reads_after" if s in failed_on else "reads_before" if s not in called else "reads_late"] += 1
                     read.add(s)
+                for s in DESC.findall(src):
+                    pending.setdefault(b["id"], []).append((s, "reads_after" if s in failed_on else "reads_before" if s not in called else "reads_late"))
                 for s, *_ in CALL.findall(b["input"].get("code", "")):
                     if s not in read: out["calls_unread"] += 0
                     called.add(s)
@@ -34,6 +37,9 @@ def episode(path):
             for b in m["content"]:
                 if b.get("type") != "tool_result": continue
                 text = b["content"] if isinstance(b["content"], str) else json.dumps(b["content"])
+                if not (b.get("is_error") or re.match(r"^(\w*Error|ToolError)", text.split("=> ")[-1].strip())):
+                    for s, kind in pending.pop(b["tool_use_id"], []):
+                        if s not in read_ok: out[kind + "_ok"] += 1; read_ok.add(s)
                 g = GUESS.search(text)
                 if g:
                     out["guess_fail"] += 1
@@ -43,7 +49,7 @@ def episode(path):
     out["servers_called"] = len(called)
     return out
 
-keys = ["guess_fail", "reads_before", "reads_after", "reads_late", "no_read", "servers_called"]
+keys = ["guess_fail", "reads_before", "reads_before_ok", "reads_after", "reads_late", "no_read", "servers_called"]
 for d in sys.argv[1:]:
     for arm in ("raw", "raw-compact", "flong-full", "flong", "flong-next", "raw-py", "flong-py", "flong-next-py"):
         es = [episode(f) for f in glob.glob(f"{d}/transcripts/*__{arm}.json")]

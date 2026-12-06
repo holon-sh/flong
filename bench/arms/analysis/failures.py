@@ -6,7 +6,8 @@
   read_eps        share of episodes that read a description at all
   desc_share      share of cost spent reading descriptions (from p7bridge.json, analysis/ceiling.py's pricing)
   name_errors     results reporting a tool name the server lacks, per episode
-  failed          failed programs or tool calls, per episode
+  failed          failed tool calls of any kind (programs and workspace reads), per episode
+  failed_programs failed programs (execute calls) alone, per episode
   recover         model turns that follow a failure, per episode
   first_ok        turn of the first program that ran without failing
   load_code       programs that tried to read a workspace file from code (require/Deno/Bun/fs), per episode
@@ -41,7 +42,7 @@ def episode(f):
                 u = uses.get(b["tool_use_id"]); text = b["content"] if isinstance(b["content"], str) else json.dumps(b["content"])
                 if u and not b.get("is_error") and DESC.search(str(u["input"].get("path", "")) + u["input"].get("code", "")): c["desc_chars"] += len(text)
                 if failed(text, b.get("is_error")):
-                    prev_fail = True; c["failed"] += 1; last = text.split("=> ")[-1].strip()
+                    prev_fail = True; c["failed"] += 1; c["failed_programs"] += bool(u and u["name"] == "execute"); last = text.split("=> ")[-1].strip()
                     c["name_errors"] += bool(NAME.search(text)); c["load_code"] += bool(LOAD.match(last))
                     c["undefined_prop"] += last.startswith("TypeError: Cannot read properties of undefined")
                     c["misread"] += bool(MISREAD.match(last))
@@ -61,7 +62,7 @@ for bench in ("mcpmark", "atlas-all", "atlas"):
                 _, task, rep, _ = f.rsplit("/", 1)[1][:-5].split("__")
                 if (model, task, int(rep), arm) in ok: eps.append(episode(f))
             b = bridge[key][arm]
-            res[key][arm] = s = {k: st.mean(e[k] for e in eps) for k in ("desc_chars", "name_errors", "failed", "recover", "first_ok", "load_code", "undefined_prop", "misread")}
+            res[key][arm] = s = {k: st.mean(e[k] for e in eps) for k in ("desc_chars", "name_errors", "failed", "failed_programs", "recover", "first_ok", "load_code", "undefined_prop", "misread")}
             s["read_eps"] = st.mean(e["read"] for e in eps); s["n"] = len(eps); s["desc_share"] = b["desc"] / b["cost"]
             print(f"{key:28} {arm:5} n={len(eps):3} " + " ".join(f"{k}={v:.3f}" if isinstance(v, float) else f"{k}={v}" for k, v in s.items()))
 json.dump(res, open(out, "w"), indent=1)
