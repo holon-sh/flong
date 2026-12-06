@@ -59,3 +59,37 @@ As in pilot 7 and PROTOCOL.md: effort medium, summarized thinking, prompt cachin
 - Q4. Success: no detectable difference between flong-py and raw-py in any cell (McNemar p > 0.05).
 - Q5. In each cell where raw-py programs report a missing tool name at least 0.1 times per episode, flong-py programs report fewer.
 - Q6. The call limit refuses calls in at most 1% of episodes.
+
+## Outcome of stage 1 (added after it ran)
+
+1,062 scored episodes. Spend $31.77 ($24.41 agent, $7.37 judge). Two records ended in a harness error (an MCP server closed its connection at setup) and were run again. The call limit refused no call. Every flong-py record carries 468bdea.
+
+flong-py against raw-py:
+
+| | MCPMark, Haiku | MCPMark, Sonnet | Atlas all, Haiku | Atlas all, Sonnet | Atlas per-task, Haiku |
+| --- | --- | --- | --- | --- | --- |
+| Per success | -8.2% [-24.0%, +4.4%] | -1.5% [-10.5%, +8.9%] | -7.0% [-24.4%, +14.1%] | -11.4% [-33.2%, +13.1%] | +3.4% [-18.1%, +27.2%] |
+| Per run | -8.9% [-21.5%, +1.1%] | -3.6% [-10.2%, +3.2%] | -4.8% [-15.6%, +9.2%] | -11.4% [-32.2%, +10.5%] | +15.6% [+3.1%, +30.6%] |
+| Geometric mean of per-task ratios | -10.2% [-18.5%, -3.0%] | -4.1% [-10.4%, +2.6%] | -2.6% [-14.2%, +11.0%] | +3.6% [-11.5%, +20.8%] | +16.2% [+4.1%, +32.1%] |
+| Tasks where flong-py is cheaper | 30 of 51 | 34 of 51 | 14 of 25 | 12 of 25 | 8 of 25 |
+| Passes: raw-py / flong-py | 123 / 122 of 153 | 141 / 138 of 153 | 41 / 42 of 75 | 47 / 47 of 75 | 34 / 38 of 75 |
+| McNemar p | 1.00 | 0.58 | 1.00 | 1.00 | 0.29 |
+| Description characters read: raw-py / flong-py | 6,517 / 6,490 | 2,981 / 2,621 | 10,078 / 8,923 | 3,824 / 2,512 | 6,255 / 7,720 |
+| Failed programs per episode: raw-py / flong-py | 3.08 / 2.20 | 1.74 / 1.41 | 2.80 / 1.84 | 1.12 / 0.93 | 3.00 / 2.29 |
+| Missing tool names per episode (discovery.py): raw-py / flong-py | 0.16 / 0.11 | 0.33 / 0.18 | 0.39 / 0.08 | 0.05 / 0.07 | 0.40 / 0.17 |
+
+- Q1 fails in one cell. flong-py read 88 to 123% as many description characters as raw-py in four cells. Sonnet with all servers read 66%: it read a description in 40% of flong-py episodes and 43% of raw-py episodes, and fewer files when it did.
+- Q2 holds. With all servers, flong-py's change per successful run (Haiku -7.0%, Sonnet -11.4%) is smaller than TypeScript flong's in pilot 7 (-22.9%, -32.5%), and both intervals include zero.
+- Q3 holds: -8.2% per successful run, interval including zero. The per-task mean, -10.2% [-18.5%, -3.0%], excludes zero.
+- Q4 holds: McNemar p from 0.29 to 1.00.
+- Q5 holds in the four cells where raw-py reports a missing name at least 0.1 times per episode.
+- Q6 holds: no call was refused.
+
+What the transcripts show:
+
+- flong-py's declarations are about as long as the JSON, and agents read about as much of them. The reading saving that carried TypeScript flong is absent.
+- flong-py programs failed less often in every cell, by 0.2 to 1.0 per episode. Agents read a description before calling more often (Haiku: 0.41 against 0.22 on MCPMark, 0.88 against 0.59 with all servers). They called fewer missing names, and after a failure they did not reread (0.00 to 0.01 description reads after a failure per episode, against up to 0.24 for raw-py).
+- Python programs fail more than TypeScript programs did. With Haiku on MCPMark, raw-py programs failed 3.08 times per episode against 1.41 for raw JSON in TypeScript, many of them on SyntaxError and NameError.
+- Across pilots (descriptive only), every Python arm cost more per run than its TypeScript counterpart in pilot 7: raw-py 6 to 25% more than raw JSON, flong-py 11 to 37% more than flong.
+
+Stage 2 follows the plan's rule: flong-py shows no saving per successful run in any cell, so stage 2 tests a compact Python index in flong. Its addendum is written before it runs.
