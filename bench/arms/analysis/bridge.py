@@ -5,7 +5,7 @@ priced at the episode's mean output per turn plus its context re-read), at each 
 
     python analysis/bridge.py results/<run> out.json
 """
-import json, sys, glob, importlib.util, collections
+import json, os, sys, glob, importlib.util, collections
 
 root, out = sys.argv[1].rstrip("/"), sys.argv[2]
 argv, sys.argv = sys.argv, ["ceiling"]  # ceiling.py's main loop reads sys.argv[1:]; give it none
@@ -14,6 +14,7 @@ sys.argv = argv
 
 res = {}
 for bench in ("mcpmark", "atlas-all", "atlas"):
+    if not os.path.exists(f"{root}/{bench}/runs.jsonl"): continue
     recs = {}
     for l in open(f"{root}/{bench}/runs.jsonl"):
         r = json.loads(l)

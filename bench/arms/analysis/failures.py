@@ -12,7 +12,7 @@
   load_code       programs that tried to read a workspace file from code (require/Deno/Bun/fs), per episode
   undefined_prop  programs failing on "Cannot read properties of undefined", per episode
 """
-import json, glob, re, sys, collections, statistics as st
+import json, os, glob, re, sys, collections, statistics as st
 
 root, bridge, out = sys.argv[1].rstrip("/"), json.load(open(sys.argv[2])), sys.argv[3]
 DESC = re.compile(r"servers/[^/\s'\"]+/(tools\.json|index\.d\.mts|client\.d\.mts)")
@@ -47,6 +47,7 @@ def episode(f):
 
 res = {}
 for bench in ("mcpmark", "atlas-all", "atlas"):
+    if not os.path.exists(f"{root}/{bench}/runs.jsonl"): continue
     ok = {(r["model"], r["task"].replace("/", "_"), r["rep"], r["arm"]) for r in map(json.loads, open(f"{root}/{bench}/runs.jsonl")) if not r.get("harnessError")}
     for model in sorted({k[0] for k in ok}):
         key = f"{bench}|{model}"; res[key] = {}
