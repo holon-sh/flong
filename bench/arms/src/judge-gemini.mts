@@ -1,0 +1,72 @@
+// MCP-Atlas's own judge model, Gemini 3.1 Pro, through the Gemini API's batch mode (half price). Same prompt
+// and schema as the Claude judge (src/bench-atlas.mts), default generation settings, JSON output. Used only
+// as a cross-family second judge (pilots/pilot9-plan.md, amendment 5).
+//
+// The key comes from GEMINI_API_KEY and is sent in a header, never in a URL.
+
+import { judgePrompt, SCHEMA, SCORE } from "./bench-atlas.mts";
+
+export const GEMINI_JUDGE = "gemini-3.1-pro-preview";
+const API = "https://generativelanguage.googleapis.com/v1beta";
+// Batch price per million tokens, prompts up to 200,000 tokens: input $1, output (response and thinking) $6.
+const PRICE = { in: 1, out: 6 };
+export const geminiCost = { usd: 0 };
+
+async function api(method: string, url: string, body?: unknown) {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, { method, headers: { "x-goog-api-key": process.env.GEMINI_API_KEY!, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    if (res.ok) return res.json() as Promise<any>;
+    const text = await res.text();
+    if (attempt < 5 && (res.status === 429 || res.status >= 500)) { await new Promise((r) => setTimeout(r, 2 ** attempt * 5_000)); continue; }
+    throw new Error(`${method} ${url.replace(API, "")}: HTTP ${res.status} ${text.slice(0, 300)}`);
+  }
+}
+
+const request = (claim: string, text: string) => ({
+  contents: [{ role: "user", parts: [{ text: judgePrompt(claim, text) }] }],
+  generationConfig: { responseMimeType: "application/json", responseJsonSchema: SCHEMA },
+});
+
+// Like batchJudge in bench-atlas.mts: null for an answer whose claims could not all be graded. Stops sending new
+// batches once the recorded spend reaches capUsd, and leaves the rest ungraded.
+export async function batchGeminiJudge(items: { claims: string[]; response: string }[], { model = GEMINI_JUDGE, capUsd = Infinity, chunk = 300, log = console.log } = {}) {
+  const res = items.map((it) => (!it.response.trim() || it.response.startsWith("ERROR:"))
+    ? { perClaim: it.claims.map((claim) => ({ claim, outcome: "not_fulfilled", reason: "empty response" })), usd: 0, done: true }
+    : { perClaim: it.claims.map((claim) => ({ claim, outcome: "", reason: "" })), usd: 0, done: false });
+  let todo: [number, number][] = items.flatMap((it, i) => res[i].done ? [] : it.claims.map((_, j) => [i, j] as [number, number]));
+  for (let attempt = 0; attempt < 3 && todo.length; attempt++) {
+    const failed: [number, number][] = [];
+    for (let k = 0; k < todo.length; k += chunk) {
+      const part = todo.slice(k, k + chunk);
+      if (geminiCost.usd >= capUsd) { log(`spend cap $${capUsd} reached; ${todo.length - k} claims left ungraded`); failed.push(...todo.slice(k)); break; }
+      const op = await api("POST", `${API}/models/${model}:batchGenerateContent`, { batch: { display_name: `atlas-judge-${Date.now()}`, input_config: { requests: { requests: part.map(([i, j]) => ({ request: request(items[i].claims[j], items[i].response.slice(0, 500_000)), metadata: { key: `i${i}-c${j}` } })) } } } });
+      const name = op.name as string;
+      log(`gemini batch ${name}: ${part.length} claims (attempt ${attempt + 1})`);
+      let b = op;
+      while (!b.done) { await new Promise((r) => setTimeout(r, 30_000)); b = await api("GET", `${API}/${name}`); }
+      const out = b.response?.inlinedResponses?.inlinedResponses ?? b.metadata?.output?.inlinedResponses?.inlinedResponses ?? [];
+      const seen = new Set<string>();
+      for (const [n, r] of out.entries()) {
+        const key: string = r.metadata?.key ?? (part[n] ? `i${part[n][0]}-c${part[n][1]}` : "");
+        const [i, j] = key.slice(1).split("-c").map(Number);
+        try {
+          if (r.error || !r.response) throw new Error(JSON.stringify(r.error ?? "no response"));
+          const u = r.response.usageMetadata ?? {};
+          const cost = ((u.promptTokenCount ?? 0) * PRICE.in + ((u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0)) * PRICE.out) / 1e6;
+          res[i].usd += cost; geminiCost.usd += cost;
+          const text = (r.response.candidates?.[0]?.content?.parts ?? []).filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("");
+          const o = JSON.parse(text);
+          if (!(o.coverage_outcome in SCORE)) throw new Error(`outcome ${o.coverage_outcome}`);
+          res[i].perClaim[j] = { claim: items[i].claims[j], outcome: o.coverage_outcome, reason: String(o.justification).slice(0, 400) };
+          seen.add(key);
+        } catch { /* left for the next attempt */ }
+      }
+      for (const [i, j] of part) if (!seen.has(`i${i}-c${j}`)) failed.push([i, j]);
+      log(`  graded ${part.length - part.filter(([i, j]) => !seen.has(`i${i}-c${j}`)).length} of ${part.length}; gemini spend $${geminiCost.usd.toFixed(2)}`);
+    }
+    todo = failed;
+  }
+  const ungraded = new Set(todo.map(([i]) => i));
+  const coverage = (p: { outcome: string }[]) => Math.round((p.reduce((n, c) => n + (SCORE[c.outcome] ?? 0), 0) / p.length) * 1000) / 1000;
+  return res.map((r, i) => ungraded.has(i) ? null : { coverage: r.done ? 0 : coverage(r.perClaim), perClaim: r.perClaim, usd: r.usd });
+}

@@ -185,3 +185,22 @@ Scored episodes are kept, and harness errors run again.
 **Corrections to the analysis, from a review of amendment 3:**
 - **Failed programs.** `failed_programs` was added to `analysis/failures.py` after this run's first episodes (commit 4ff1045, 14:14 UTC, against the first record at 13:57). M5 and the failure tables therefore use the registered measure, `failed`. `failed_programs` is reported only as an added measure.
 - **Arm positions.** In the interim MCP-Atlas groups, raw JSON and flong never ran second, and the two new arms never ran last. The interaction contrast splits the arms the same way, so it cannot be separated from position there. Five Haiku runs give every arm every position. With three runs (Sonnet, Opus) they do not, so the report states the position balance of every cell whose 2x2 it reports.
+
+## Amendment 5: a cross-family judge (6 December 2026, before any answer is graded for analysis)
+
+Sonnet 5.5 remains the primary judge, as the plan fixed. The planned second judge, Opus 5.5, is the same model family, so it measures judge noise but not a family bias. A second check is added: Gemini 3.1 Pro (`gemini-3.1-pro-preview`), the judge MCP-Atlas itself uses.
+
+How it runs:
+- **Settings.** The prompt and schema are the Claude judge's. Generation settings are the default, with JSON output.
+- **Batches.** Requests go through the Gemini API's batch mode (`src/judge-gemini.mts`), at half price.
+- **What is graded, in order:**
+  1. The 20% sample drawn for the second judge (seed 9, share 0.2, `src/judge-second.mts`).
+  2. Every other MCP-Atlas answer of this run (`--then-all`), within a $22 spend limit (`--cap 22`). The estimate is about $18 at $0.003 per claim.
+
+  The sample comes first, so a limit cuts only the extra answers.
+
+Reported, in addition to the plan's second-judge measures:
+- Pass/fail agreement with Sonnet and with Opus on the sample (percent and Cohen's kappa).
+- The primary comparison and the 2x2 recomputed with Gemini's grades for every answer it graded, as a sensitivity analysis.
+
+**Code test.** Before this amendment, 3 interim answers were graded with Gemini to test the code ($0.03). All three matched Sonnet's grades. They are graded again in the run above, and the test is not analysed.

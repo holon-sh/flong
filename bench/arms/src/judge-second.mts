@@ -4,17 +4,22 @@
 //
 //   node src/judge-second.mts --runs results/pilot-v9/atlas-all/runs.jsonl,results/pilot-v9/atlas/runs.jsonl \
 //     [--share 0.2] [--seed 9] [--judge claude-opus-5-5] [--out results/pilot-v9/judge-second.jsonl]
+//     [--then-all] [--cap 22]
 //
 // Rows already in --out are kept, so a stopped run resumes. A row is written only when the judge
-// graded every claim. Requests go through the Message Batches API, at half the price.
+// graded every claim. Requests go through the batch APIs, at half the price. A judge named gemini-* goes to
+// the Gemini API (src/judge-gemini.mts, key in GEMINI_API_KEY), with --cap as its spend limit. With --then-all,
+// every other answer is graded after the sample, so a spend limit cuts the extra answers, never the sample.
 
 import fs from "node:fs";
 import { parseArgs } from "node:util";
 import adapter, { batchJudge, judgeCost } from "./bench-atlas.mts";
+import { batchGeminiJudge, geminiCost } from "./judge-gemini.mts";
 
 const { values: opt } = parseArgs({ options: {
   runs: { type: "string" }, share: { type: "string", default: "0.2" }, seed: { type: "string", default: "9" },
   judge: { type: "string", default: "claude-opus-5-5" }, out: { type: "string", default: "results/pilot-v9/judge-second.jsonl" },
+  "then-all": { type: "boolean", default: false }, cap: { type: "string", default: "Infinity" },
 } });
 
 // mulberry32: a small seeded generator, so the sample is the same on every run.
@@ -23,13 +28,15 @@ const rand = () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t
 const shuffle = <T,>(xs: T[]) => { for (let i = xs.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [xs[i], xs[j]] = [xs[j], xs[i]]; } return xs; };
 
 const key = (r: any) => `${r.bench}|${r.model}|${r.task}|${r.rep}|${r.arm}`;
-const sample: any[] = [];
+const sample: any[] = [], everyone: any[] = [];
 for (const file of opt.runs!.split(",")) {
   const latest = new Map<string, any>();
   for (const line of fs.readFileSync(file, "utf8").split("\n").filter(Boolean)) {
     const r = JSON.parse(line);
     if (!r.harnessError) latest.set(key(r), r);
   }
+  if ([...latest.values()].some((r) => r.grade?.pending)) throw new Error(`${file}: some records are still ungraded; run src/judge-batch.mts first`);
+  everyone.push(...[...latest.values()].sort((a, b) => key(a).localeCompare(key(b))));
   // Per set and model: the same number from each arm, the share of the smallest arm's answers.
   const groups = new Map<string, any[]>();
   for (const r of [...latest.values()].sort((a, b) => key(a).localeCompare(key(b)))) {
@@ -43,16 +50,19 @@ for (const file of opt.runs!.split(",")) {
   }
 }
 
+const inSample = new Set(sample.map(key));
+const queue = opt["then-all"] ? [...sample, ...everyone.filter((r) => !inSample.has(key(r)))] : sample;
 const done = new Map<string, any>(fs.existsSync(opt.out!) ? fs.readFileSync(opt.out!, "utf8").split("\n").filter(Boolean).map((l) => { const r = JSON.parse(l); return [r.key, r]; }) : []);
-const tasks = new Map((await adapter.tasks([...new Set(sample.map((r) => r.task))])).map((t: any) => [t.id, t]));
-// Graded in one batch (half price); an answer whose claims could not all be graded is left for a resume.
-const todo = sample.filter((r) => !done.has(key(r)));
-const graded = todo.length ? await batchJudge(todo.map((r) => ({ claims: (tasks.get(r.task) as any).claims, response: r.lastText ?? r.finalText ?? "" })), opt.judge) : [];
+const tasks = new Map((await adapter.tasks([...new Set(queue.map((r) => r.task))])).map((t: any) => [t.id, t]));
+// Graded in batches (half price); an answer whose claims could not all be graded is left for a resume.
+const todo = queue.filter((r) => !done.has(key(r)));
+const items = todo.map((r) => ({ claims: (tasks.get(r.task) as any).claims, response: r.lastText ?? r.finalText ?? "" }));
+const graded = !todo.length ? [] : opt.judge!.startsWith("gemini") ? await batchGeminiJudge(items, { model: opt.judge, capUsd: Number(opt.cap) }) : await batchJudge(items, opt.judge);
 let failed = 0;
 for (const [i, r] of todo.entries()) {
   const g = graded[i];
   if (!g) { failed++; continue; }
-  const row = { key: key(r), bench: r.bench, model: r.model, task: r.task, rep: r.rep, arm: r.arm, first: r.score, firstPass: r.pass, second: g.coverage, secondPass: g.coverage >= 0.75, judge: opt.judge, usd: g.usd, batch: true };
+  const row = { key: key(r), bench: r.bench, model: r.model, task: r.task, rep: r.rep, arm: r.arm, first: r.score, firstPass: r.pass, second: g.coverage, secondPass: g.coverage >= 0.75, judge: opt.judge, usd: g.usd, batch: true, inSample: inSample.has(key(r)), perClaim: g.perClaim };
   fs.appendFileSync(opt.out!, JSON.stringify(row) + "\n");
   done.set(row.key, row);
 }
@@ -69,4 +79,6 @@ for (const g of new Set(rows.map((r) => `${r.bench}|${r.model}`))) {
   const d1 = Math.sign(rate("flong", "firstPass") - rate("raw", "firstPass")), d2 = Math.sign(rate("flong", "secondPass") - rate("raw", "secondPass"));
   console.log(`${g}: pass rate, first/second judge: ${line}; flong vs raw ${d1 === d2 ? "same direction" : "changes direction"}`);
 }
-console.log(`second-judge spend this run: $${judgeCost.usd.toFixed(2)}`);
+const extra = everyone.filter((r) => !inSample.has(key(r)) && done.has(key(r))).length;
+if (opt["then-all"]) console.log(`also graded ${extra} of ${everyone.length - sample.length} answers outside the sample`);
+console.log(`second-judge spend this run: $${(judgeCost.usd + geminiCost.usd).toFixed(2)}`);

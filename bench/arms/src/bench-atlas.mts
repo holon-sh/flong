@@ -70,7 +70,7 @@ async function atlasServer(container: string, server: string, enabled: Set<strin
 }
 
 // MCP-Atlas's judge prompt and schema (services/scoring/score_claims.py), word for word.
-const judgePrompt = (claim: string, response: string) => `You are evaluating how well a model's response addresses a specific expert-defined claim.
+export const judgePrompt = (claim: string, response: string) => `You are evaluating how well a model's response addresses a specific expert-defined claim.
 SCORING CRITERIA:
 - fulfilled: Claim is completely and accurately addressed. The response covers all key details.
 - partially_fulfilled: Claim is partially addressed. The response covers some but not all key details.
@@ -100,12 +100,12 @@ INSTRUCTIONS:
    - When numbers differ slightly, note if they're within acceptable range
 5. Provide a confidence level (0.0-1.0) for your assessment
 Be rigorous but fair in your assessment. Focus on whether the response conveys the same information as the claim, not on exact numerical precision unless precision is critical to the claim's meaning.`;
-const SCHEMA = {
+export const SCHEMA = {
   type: "object", additionalProperties: false,
   properties: { claim_text: { type: "string" }, coverage_outcome: { type: "string", enum: ["fulfilled", "partially_fulfilled", "not_fulfilled"] }, justification: { type: "string" }, confidence_level: { type: "number" } },
   required: ["claim_text", "coverage_outcome", "justification", "confidence_level"],
 };
-const SCORE: Record<string, number> = { fulfilled: 1, partially_fulfilled: 0.5, not_fulfilled: 0 };
+export const SCORE: Record<string, number> = { fulfilled: 1, partially_fulfilled: 0.5, not_fulfilled: 0 };
 
 let anthropic: Anthropic | undefined;
 export const judgeCost = { usd: 0 };
