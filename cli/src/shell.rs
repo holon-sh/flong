@@ -31,6 +31,7 @@ const FRAME: Duration = Duration::from_millis(1000 / 12);
 struct Streams {
     /// stderr is a terminal: flong shows spinners and status lines and sends reports.
     live: bool,
+    stdout_on_screen: bool,
     styled_stdout: bool,
     styled_stderr: bool,
 }
@@ -42,6 +43,7 @@ fn streams() -> &'static Streams {
         let dumb = std::env::var_os("TERM").is_some_and(|term| term == "dumb");
         Streams {
             live: io::stderr().is_terminal() && !dumb,
+            stdout_on_screen: io::stdout().is_terminal(),
             styled_stdout: AutoStream::choice(&io::stdout()) != ColorChoice::Never,
             styled_stderr: AutoStream::choice(&io::stderr()) != ColorChoice::Never,
         }
@@ -67,20 +69,16 @@ fn verb(style: Style, verb: &str) -> String {
     paint(streams().styled_stderr, style, format!("{verb:>12}"))
 }
 
-/// Runs a command, telling the terminal what it is doing and how to run it again.
+/// Runs a command, telling the terminal what it is doing.
 pub fn session(work: impl FnOnce() -> Result<String, Failure>) -> Result<(), Failure> {
     if !streams().live {
         return work().map(drop);
     }
-    osc::resumable();
     if let Ok(mut signals) = Signals::new([SIGINT]) {
         thread::spawn(move || {
             if signals.forever().next().is_some() {
-                if let Some(spinner) = SPINNER.lock().ok().and_then(|mut shown| shown.take()) {
-                    spinner.finish_and_clear();
-                }
+                let _ = io::stderr().write_all(b"\r\x1b[2K");
                 osc::idle();
-                osc::finished();
                 std::process::exit(130);
             }
         });
@@ -90,7 +88,6 @@ pub fn session(work: impl FnOnce() -> Result<String, Failure>) -> Result<(), Fai
         Ok(summary) => osc::done(summary),
         Err(failure) => osc::error(&failure.message),
     }
-    osc::finished();
     outcome.map(drop)
 }
 
@@ -144,20 +141,26 @@ pub fn forward(from: impl Read + Send + 'static, to_stdout: bool) -> JoinHandle<
     })
 }
 
-/// Runs a checker, with a spinner on a terminal.
+/// Runs a checker, with a spinner on a terminal. What it writes to the
+/// screen goes above the spinner; stdout sent elsewhere goes there directly.
 pub fn run(doing: &str, message: impl Display, command: &mut Command) -> io::Result<ExitStatus> {
     if !streams().live {
         return command.status();
     }
     spin(doing, message, || {
-        let mut child = command
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let stdout = forward(child.stdout.take().expect("stdout is piped"), true);
-        let stderr = forward(child.stderr.take().expect("stderr is piped"), false);
+        let stdout = match streams().stdout_on_screen {
+            true => Stdio::piped(),
+            false => Stdio::inherit(),
+        };
+        let mut child = command.stdout(stdout).stderr(Stdio::piped()).spawn()?;
+        let forwarded = [
+            child.stdout.take().map(|stdout| forward(stdout, true)),
+            child.stderr.take().map(|stderr| forward(stderr, false)),
+        ];
         let status = child.wait();
-        let _ = (stdout.join(), stderr.join());
+        for forwarding in forwarded.into_iter().flatten() {
+            let _ = forwarding.join();
+        }
         status
     })
 }

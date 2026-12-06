@@ -187,7 +187,6 @@ dependencies = [
  "anstyle",
  "base64",
  "flong",
- "graviola",
  "indicatif",
  "reqwest",
  "rustls",

@@ -15,7 +15,7 @@ use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
-use crate::{osc, shell};
+use crate::shell;
 
 pub struct Server<'a> {
     pub name: &'a str,
@@ -285,7 +285,6 @@ impl Peer for Process {
 fn list_command(command: &str) -> Result<Tools, Box<dyn Error>> {
     let mut child = Command::new("sh")
         .args(["-c", command])
-        .env_remove(osc::TOKEN)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(if shell::live() {

@@ -7,7 +7,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use crate::server::Server;
-use crate::{Failure, osc, shell};
+use crate::{Failure, shell};
 
 struct Language {
     target: &'static str,
@@ -218,10 +218,7 @@ pub fn check(dir: &Path) -> Result<String, Failure> {
         });
         let checker = installed.unwrap_or(language.checker.into());
         let mut command = Command::new(&checker);
-        command
-            .args(language.checker_arguments)
-            .current_dir(&root)
-            .env_remove(osc::TOKEN);
+        command.args(language.checker_arguments).current_dir(&root);
         let checking = format!("{} with {}", language.target, language.shown);
         let status = shell::run("Checking", &checking, &mut command)
             .map_err(|error| described(&checker, error))?;
