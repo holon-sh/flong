@@ -10,8 +10,8 @@ use crate::names::{
 use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
 use crate::share::{Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Scope, Type};
 use crate::tools::{
-    Doc, Refusal, Tool, Tools, description_lines, doc, encode_tools, hint_line, noted_summary,
-    paragraphs, plain, section,
+    Doc, Refusal, Tool, Tools, description_lines, doc, encode_tools, hint_section, paragraphs,
+    plain, section, summary,
 };
 
 pub const KEYWORDS: [&str; 35] = [
@@ -524,7 +524,7 @@ fn docstring(lines: &[String], column: usize, hang: usize) -> String {
 
 // The method's definition and its declaration. The definition returns
 // Outputs.<method> and carries the whole description; the declaration
-// returns the output's type and carries the summary.
+// returns the output's type and carries the summary. Both carry the hints.
 fn write_method(
     spelling: Spelling,
     name: &str,
@@ -549,9 +549,17 @@ fn write_method(
     };
     let overload = format!("    @{}overload\n", spelling.typing);
     let decorator = if arguments.len() > 1 { &overload } else { "" };
-    let summary = noted_summary(tool).map_or(" ...".into(), |line| {
-        format!("\n        \"\"\"{}\"\"\"", escaped(&line))
-    });
+    let hints = hint_section(&tool.hints.held(), hint);
+    let summary = docstring(
+        &paragraphs([Vec::from_iter(summary(tool)), hints.clone()]),
+        8,
+        0,
+    );
+    let summary = if summary.is_empty() {
+        " ...".into()
+    } else {
+        summary
+    };
     let declare = |(i, argument): (usize, &String)| {
         let body = if i == 0 { &summary } else { " ..." };
         format!("{decorator}{}{body}", signature(argument, declared))
@@ -567,7 +575,7 @@ fn write_method(
             (overloads.collect(), format!("{}object", spelling.builtins))
         }
     };
-    let about = paragraphs([description_lines(tool), hint_line(&tool.hints.held())]);
+    let about = paragraphs([description_lines(tool), hints]);
     let docstring = docstring(&about, 8, 0);
     let defined = format!(
         "{overloads}{}{docstring}\n        return {result}",
@@ -576,8 +584,8 @@ fn write_method(
     (defined, stub)
 }
 
-// A Docs member for the method: the tool's description and hints, then a note
-// on each argument and each field of its result.
+// A Docs member for the method: the tool's description, a note on each
+// argument and each field of its result, then its hints.
 fn write_doc(method: &str, tool: &Tool) -> Option<String> {
     let Doc {
         description,
@@ -588,9 +596,15 @@ fn write_doc(method: &str, tool: &Tool) -> Option<String> {
     let item = |path: &str, note: &str| format!("    {path}: {note}");
     let arguments = section(&["Args:"], &arguments, item);
     let returns = section(&["Returns:"], &returns, item);
-    let lines = paragraphs([description, hint_line(&hints), arguments, returns]);
+    let hints = hint_section(&hints, hint);
+    let lines = paragraphs([description, arguments, returns, hints]);
     let docstring = docstring(&lines, 4, 4);
     (!docstring.is_empty()).then(|| format!("    {method} = _Client.{method}{docstring}"))
+}
+
+// A Google-style section entry.
+fn hint(name: &str) -> String {
+    format!("    {name}")
 }
 
 fn declare_caller(spelling: Spelling) -> String {
@@ -725,7 +739,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     let exported = EXPORT_NAMES.iter().chain(&MODULE_NAMES);
     let exported = exported.map(|name| format!("{name} as {name}"));
     let mut stub = vec![format!(
-        "{STUB_IMPORTS}\n# Each method's docstring names {}\n{}\n\n{sdk}\nfrom .client import {}",
+        "{STUB_IMPORTS}\n# Each method's docstring lists under Hints {}\n{}\n\n{sdk}\nfrom .client import {}",
         legend(""),
         spelling.imports(&STUB_TYPING),
         exported.collect::<Vec<_>>().join(", ")

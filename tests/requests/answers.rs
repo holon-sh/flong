@@ -810,10 +810,20 @@ Attributes:
 "#,
         "class WOutput(TypedDict):\n    total: NotRequired[float]\n",
         r#"    async def t(self, /, **arguments: Unpack[TInput]) -> _CallToolResult:
-        """Lists orders. (destructiveHint, openWorldHint)"""
+        """
+        Lists orders.
+
+        Hints:
+            destructiveHint
+            openWorldHint
+        """
 "#,
         r#"    async def w(self, /, **arguments: Unpack[WInput]) -> WOutput:
-        """(destructiveHint, openWorldHint)"""
+        """
+        Hints:
+            destructiveHint
+            openWorldHint
+        """
 "#,
     ] {
         assert!(stub.contains(entry), "{stub}");
@@ -825,19 +835,19 @@ Attributes:
     Lists orders.
     Newest first.
 
-    Hints: destructiveHint, openWorldHint
-
     Args:
 "#,
         r#"    w = _Client.w
     """
-    Hints: destructiveHint, openWorldHint
-
     Args:
         from: Departure airport. (minLength 3)
 
     Returns:
         total: Sum. (minimum 0)
+
+    Hints:
+        destructiveHint
+        openWorldHint
     """
 "#,
     ] {
@@ -888,14 +898,18 @@ fn clients_document_what_each_tools_hints_say_it_does() {
         (
             "python",
             "__init__.pyi",
-            "        \"\"\"(readOnlyHint, openWorldHint)\"\"\"\n",
+            "        \"\"\"\n        Hints:\n            readOnlyHint\n            openWorldHint\n        \"\"\"\n",
         ),
         (
             "python",
             "client.pyi",
-            "    \"\"\"Hints: readOnlyHint, openWorldHint\"\"\"\n",
+            "    \"\"\"\n    Hints:\n        readOnlyHint\n        openWorldHint\n    \"\"\"\n",
         ),
-        ("go", "client.go", "// Hints: readOnlyHint, openWorldHint\n"),
+        (
+            "go",
+            "client.go",
+            "// Hints:\n//   - readOnlyHint\n//   - openWorldHint\nfunc ",
+        ),
     ] {
         let text = &files(&generate(target, "x", tools))[file];
         assert!(text.contains(entry), "{target} {file}: {text}");
