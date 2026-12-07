@@ -11,6 +11,7 @@ pub struct Tool {
     pub input: Option<Value>,
     pub output: Option<Value>,
     pub hints: Hints,
+    pub execution: Option<Value>,
 }
 
 pub struct Generate {
@@ -67,6 +68,7 @@ fn tool(reader: &mut Reader, schema: fn(&mut Reader) -> Read<Value>) -> Read<Too
             "inputSchema" => tool.input = Some(schema(reader)?),
             "outputSchema" => tool.output = Some(schema(reader)?),
             "annotations" => tool.hints = hints(reader)?,
+            "execution" => tool.execution = Some(reader.value()?),
             _ => reader.skip()?,
         }
         Ok(())

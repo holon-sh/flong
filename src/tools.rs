@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::iter;
 
+use crate::execution::{Execution, TaskCalls};
 use crate::hints::Hints;
 use crate::json::{Object, Reader, Value, encode, quoted};
 use crate::schema::{DEPTH_LIMIT, locate};
@@ -20,6 +21,14 @@ pub struct Tool {
     pub input: Value,
     pub output: Option<Value>,
     pub hints: Hints,
+    pub execution: Execution,
+}
+
+impl Tool {
+    /// Whether a target's client has a method that calls this tool.
+    pub fn called(&self, calls: TaskCalls) -> bool {
+        self.execution == Execution::Plain || calls == TaskCalls::Made
+    }
 }
 
 pub type Tools = BTreeMap<String, Tool>;
@@ -46,11 +55,16 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
         refuse!("{name}: inputSchema must have type object");
     }
     let input = Value::Object(std::mem::take(input));
+    let execution = match Execution::listed(listed.execution.as_ref()) {
+        Ok(execution) => execution,
+        Err(rule) => refuse!("{name}: {rule}"),
+    };
     let tool = Tool {
         description: listed.description,
         input,
         output: listed.output,
         hints: listed.hints,
+        execution,
     };
     Ok((name, tool))
 }
@@ -67,15 +81,22 @@ pub fn decode_tools(listed: Vec<wire::Tool>) -> Result<Tools, Refusal> {
     Ok(tools)
 }
 
-pub fn encode_tools(tools: &Tools) -> String {
+// The tools a client has methods for, as tools/list gives them. A tool that
+// must run as a task keeps that fact in the spec's own member.
+pub fn encode_tools(tools: &Tools, calls: TaskCalls) -> String {
     let tools: Vec<String> = tools
         .iter()
-        .map(|(name, Tool { input, output, .. })| {
-            let output = output.iter().map(encode);
+        .filter(|(_, tool)| tool.called(calls))
+        .map(|(name, tool)| {
+            let execution = match tool.execution {
+                Execution::Task => "\"execution\":{\"taskSupport\":\"required\"},",
+                Execution::Plain => "",
+            };
+            let output = tool.output.iter().map(encode);
             let output = output.map(|output| format!(",\"outputSchema\":{output}"));
             format!(
-                "{{\"inputSchema\":{},\"name\":{}{}}}",
-                encode(input),
+                "{{{execution}\"inputSchema\":{},\"name\":{}{}}}",
+                encode(&tool.input),
                 quoted(name),
                 output.collect::<String>()
             )

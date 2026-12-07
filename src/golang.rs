@@ -1,6 +1,7 @@
 use std::fmt::Write;
 use std::slice;
 
+use crate::execution::{self, TaskCalls};
 use crate::generate::Files;
 use crate::hints::legend;
 use crate::json::{Value, encode, quoted};
@@ -382,10 +383,17 @@ impl Writer<'_> {
     }
 }
 
+const TASK_CALLS: TaskCalls = TaskCalls::Withheld;
+
 fn write_client(tools: &Tools, symbols: &[[String; 3]]) -> String {
-    let structured = tools.values().any(|tool| tool.output.is_some());
+    let mut called = tools
+        .values()
+        .filter(|tool| tool.called(TASK_CALLS))
+        .peekable();
+    let calls = called.peek().is_some();
+    let structured = called.any(|tool| tool.output.is_some());
     let mut imports = vec!["\"context\""];
-    if !tools.is_empty() {
+    if calls {
         imports.push("\"encoding/json\"");
     }
     if structured {
@@ -397,7 +405,7 @@ fn write_client(tools: &Tools, symbols: &[[String; 3]]) -> String {
         imports.join("\n\t"),
         legend("")
     );
-    if !tools.is_empty() {
+    if calls {
         client.push_str(CALL);
     }
     if structured {
@@ -405,6 +413,16 @@ fn write_client(tools: &Tools, symbols: &[[String; 3]]) -> String {
     }
     let mut listed = String::new();
     for ((name, tool), [method, input, output]) in tools.iter().zip(symbols) {
+        if !tool.called(TASK_CALLS) {
+            let types = [input]
+                .into_iter()
+                .chain(tool.output.as_ref().map(|_| output));
+            let types: Vec<&str> = types.map(String::as_str).collect();
+            for line in execution::withheld(&plain(name), &types) {
+                let _ = write!(client, "\n// {line}\n");
+            }
+            continue;
+        }
         let (returned, call) = match tool.output {
             Some(_) => (output.as_str(), format!("structured[{output}]")),
             None => ("*mcp.CallToolResult", "call".to_string()),

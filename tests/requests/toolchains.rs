@@ -7,7 +7,14 @@ use crate::{TARGETS, files, generate, named, strings};
 
 const ORDERS: &str = include_str!("../../testdata/orders.json");
 
-const LISTS: [(&str, &str); 7] = [
+// A server with a tool that must run as an MCP task, and one with only such a
+// tool.
+const JOBS: &str = r#"[{"name": "export", "description": "Exports the jobs.", "inputSchema": {"type": "object", "properties": {"format": {"enum": ["csv", "json"]}}, "required": ["format"]}, "outputSchema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}, "execution": {"taskSupport": "required"}}, {"name": "get_job", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}, "outputSchema": {"type": "object", "properties": {"status": {"type": "string"}}, "required": ["status"]}}]"#;
+const TASKS: &str = r#"[{"name": "export", "inputSchema": {"type": "object"}, "execution": {"taskSupport": "required"}}]"#;
+
+const LISTS: [(&str, &str); 9] = [
+    ("jobs", JOBS),
+    ("tasks", TASKS),
     ("orders", ORDERS),
     ("mysql", include_str!("../../testdata/nested-types.json")),
     ("schemas", include_str!("../../testdata/kitchen-sink.json")),
@@ -148,6 +155,14 @@ empty(official).any({});
 "#,
     );
     app.write(
+        "jobs.ts",
+        r#"import { Client as Official } from "@modelcontextprotocol/sdk/client/index.js";
+import { client } from "./jobs/index.mjs";
+declare const official: Official;
+export const url: Promise<string> = client(official).export({ format: "csv" }).then(file => file.url);
+"#,
+    );
+    app.write(
         "schemas.ts",
         r#"import type { Inputs } from "./schemas/index.mjs";
 type Sink = Inputs["kitchen-sink"];
@@ -223,6 +238,7 @@ fn generated_python_type_checks_against_the_official_client() {
 from mcp.client.session import ClientSession
 from mcp.types import CallToolResult
 
+from jobs import Inputs as JobInputs, Jobs
 from orders import TOOLS, Caller, Inputs, Orders, Outputs, ToolError, text
 from recursion import Inputs as Recursion
 from schemas import Inputs as Schemas
@@ -247,6 +263,8 @@ async def use(client: Client, session: ClientSession) -> float:
     await Shapes(client).choose(id=1)
     await Shapes(client).choose(all=True)
     await Shapes(client).choose()  # type: ignore[call-overload]
+    exported: JobInputs.export = {"format": "csv"}
+    await Jobs(client).export(**exported)  # type: ignore[attr-defined]
     return output["total"]
 
 collided: ShapeInputs.collide = {"p": {"e": {"b": {"p": "a"}}}}
@@ -344,6 +362,16 @@ func use(ctx context.Context, session *mcp.ClientSession) (json.Number, error) {
 	}
 	_, err = client.Then(ctx, ThenInput{})
 	return output.Total, err
+}
+"#,
+    );
+    app.write(
+        "jobs/uses.go",
+        r#"package jobs
+
+func use(input ExportInput) string {
+	var _ string = input.Format
+	return ExportOutput{}.Url
 }
 "#,
     );
@@ -741,6 +769,9 @@ func main() {
 			panic(name)
 		}
 	}
+	if len(listed) != len(r.called) {
+		panic("a listed tool has no method")
+	}
 	if err := json.NewEncoder(os.Stdout).Encode(calls); err != nil {
 		panic(err)
 	}
@@ -835,4 +866,85 @@ fn each_tool_gets_one_method() {
             .map(|(method, tool)| (method.to_string(), tool.to_string()));
         assert_eq!(calls(target, &named(tools)), expected.collect(), "{target}");
     }
+}
+
+#[test]
+#[ignore = "needs tooling/ installed"]
+fn a_tool_that_must_run_as_a_task_runs_as_one_or_has_no_method() {
+    let app = Scratch::typescript("typescript-tasks");
+    app.write_client("typescript", "jobs", JOBS);
+    app.write(
+        "tasks.mjs",
+        r#"import assert from "node:assert/strict";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { InMemoryTaskStore } from "@modelcontextprotocol/sdk/experimental/tasks/stores/in-memory.js";
+import { client, ToolError } from "./jobs/index.mjs";
+
+const created = [];
+const connect = async (capabilities, outcome) => {
+  const server = new McpServer({ name: "jobs", version: "1" }, { capabilities, taskStore: new InMemoryTaskStore() });
+  server.registerTool("get_job", {}, async () => ({ content: [], structuredContent: { status: "done" } }));
+  server.experimental.tasks.registerToolTask("export", { execution: { taskSupport: "required" } }, {
+    async createTask(extra) {
+      const task = await extra.taskStore.createTask({ ttl: 60000, pollInterval: 10 });
+      created.push(task.taskId);
+      setTimeout(() => outcome === "failed"
+        ? extra.taskStore.updateTaskStatus(task.taskId, "failed", "the disk is full")
+        : extra.taskStore.storeTaskResult(task.taskId, "completed", { content: [], structuredContent: { url: "https://jobs.example/1.csv" } }), 10);
+      return { task };
+    },
+    getTask: extra => extra.taskStore.getTask(extra.taskId),
+    getTaskResult: extra => extra.taskStore.getTaskResult(extra.taskId),
+  });
+  const [near, far] = InMemoryTransport.createLinkedPair();
+  await server.connect(far);
+  const official = new Client({ name: "app", version: "1" });
+  await official.connect(near);
+  return client(official);
+};
+const tasks = { tools: {}, tasks: { requests: { tools: { call: {} } } } };
+
+const jobs = await connect(tasks, "completed");
+assert.deepEqual(await jobs.get_job({ id: "1" }), { status: "done" });
+assert.equal(created.length, 0);
+assert.deepEqual(await jobs.export({ format: "csv" }), { url: "https://jobs.example/1.csv" });
+assert.equal(created.length, 1);
+
+const failing = await connect(tasks, "failed");
+await assert.rejects(failing.export({ format: "csv" }), error => error instanceof ToolError && /the disk is full/.test(error.message));
+
+const refused = error => error instanceof ToolError && error.tool === "export";
+const untasked = await connect({ tools: {} }, "completed");
+await assert.rejects(untasked.export({ format: "csv" }), refused);
+const sent = [];
+const plain = client({ callTool: async params => (sent.push(params), { content: [] }) });
+await assert.rejects(plain.export({ format: "csv" }), refused);
+assert.deepEqual(sent, []);
+assert.equal(created.length, 2);
+process.exit(0);
+"#,
+    );
+    app.run("node", &["tasks.mjs"]);
+
+    for target in ["python", "go"] {
+        let called = calls(target, JOBS);
+        let expected = match target {
+            "python" => ("get_job", "get_job"),
+            _ => ("GetJob", "get_job"),
+        };
+        let expected = BTreeSet::from([(expected.0.to_string(), expected.1.to_string())]);
+        assert_eq!(called, expected, "{target}");
+    }
+    let app = Scratch::new("python-tasks");
+    app.write_client("python", "jobs", JOBS);
+    app.write(
+        "tasks.py",
+        r#"from jobs import Jobs
+
+assert not hasattr(Jobs(None), "export")
+"#,
+    );
+    app.run(installed(".venv/bin/python"), &["tasks.py"]);
 }

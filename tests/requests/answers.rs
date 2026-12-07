@@ -34,6 +34,10 @@ fn declared<'t>(types: &'t str, prefix: &str) -> BTreeSet<&'t str> {
         .collect()
 }
 
+fn executed(execution: &str) -> String {
+    format!(r#"[{{"name": "t", "inputSchema": {{}}, "execution": {execution}}}]"#)
+}
+
 const TYPESCRIPT_INPUT: &str = "export type Input";
 const GO_INPUT: &str = "type Input";
 
@@ -81,6 +85,15 @@ fn a_request_that_breaks_a_rule_is_refused() {
         ),
         ("input of a null type", check(&tool(r#"{"type": null}"#))),
         (
+            "taskSupport the spec does not define",
+            check(&executed(r#"{"taskSupport": "Required"}"#)),
+        ),
+        (
+            "taskSupport that is not a string",
+            check(&executed(r#"{"taskSupport": null}"#)),
+        ),
+        ("execution that is not an object", check(&executed("[]"))),
+        (
             "input that is an array",
             check(&tool(r#"[{"type": "object"}]"#)),
         ),
@@ -117,7 +130,7 @@ fn a_request_that_breaks_a_rule_is_refused() {
 fn a_tool_is_read_as_tools_list_returns_it() {
     let trimmed = r#"{"name": "read", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}"#;
     let listed = format!(
-        r#"{trimmed}, "title": "Read", "icons": [{{"src": "https://example.com/i.png"}}], "_meta": {{"a": [1, {{"b": null}}]}}, "unspecified": "x"}}"#
+        r#"{trimmed}, "title": "Read", "icons": [{{"src": "https://example.com/i.png"}}], "_meta": {{"a": [1, {{"b": null}}]}}, "execution": {{"taskSupport": "optional", "unspecified": 1}}, "unspecified": "x"}}"#
     );
     let listed = format!("[{listed}]");
     assert_eq!(run(&check(&listed)), Ok("[]".into()));
@@ -225,6 +238,15 @@ fn check_and_generate_agree_on_what_a_tool_is() {
         let checked = run(&check(&tool(input)));
         let generated = run(&generate("go", "x", &tool(input)));
         assert_eq!(checked.is_ok(), generated.is_ok(), "{input}");
+    }
+    for execution in [
+        r#"{"taskSupport": "required"}"#,
+        r#"{"taskSupport": "always"}"#,
+        "null",
+    ] {
+        let checked = run(&check(&executed(execution)));
+        let generated = run(&generate("go", "x", &executed(execution)));
+        assert_eq!(checked.is_ok(), generated.is_ok(), "{execution}");
     }
 }
 
@@ -859,7 +881,7 @@ Attributes:
 fn clients_document_what_each_tools_hints_say_it_does() {
     // A hint a tool leaves out, or gives as anything but a boolean, takes the
     // spec's default. Destructive and idempotent mean nothing of a read-only
-    // tool.
+    // tool. A tool that must run as a task is tagged first.
     for (annotations, held) in [
         ("", ["@destructiveHint", "@openWorldHint"].as_slice()),
         (
@@ -873,6 +895,14 @@ fn clients_document_what_each_tools_hints_say_it_does() {
         (
             r#", "annotations": {"readOnlyHint": "yes", "openWorldHint": null}"#,
             &["@destructiveHint", "@openWorldHint"],
+        ),
+        (
+            r#", "execution": {"taskSupport": "required"}"#,
+            &[
+                "@taskSupport required",
+                "@destructiveHint",
+                "@openWorldHint",
+            ],
         ),
     ] {
         let tools = format!(
