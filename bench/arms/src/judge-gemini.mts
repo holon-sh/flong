@@ -12,8 +12,9 @@ const API = "https://generativelanguage.googleapis.com/v1beta";
 // Batch price per million tokens, prompts up to 200,000 tokens: input $1, output (response and thinking) $6.
 const PRICE = { in: 1, out: 6 };
 export const geminiCost = { usd: 0 };
-// An estimate of one claim's cost, for checking the cap before batches are sent (pilot 10: $7.71 for 2,714 claims).
-const EST = 0.0035;
+// One claim's cost, for checking the cap before batches are sent: at temperature 0 the regrade of pilots 7, 9 and 10
+// cost $0.0024-0.0025 per claim (8,152 claims), so 0.0027 leaves a margin without refusing batches that would fit.
+const EST = 0.0027;
 
 async function api(method: string, url: string, body?: unknown) {
   for (let attempt = 0; ; attempt++) {
