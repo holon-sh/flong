@@ -202,7 +202,7 @@ Success did not differ in any cell (McNemar p from 0.39 to 1.0).
 
 **Judges.**
 - **Opus 5.5** (`results/pilot-v10/judge-second.jsonl`, $2.61 batched) graded the planned 20% sample, 161 answers (21 per arm with Haiku, 14 with Sonnet). It agreed with the Sonnet judge on 158 pass/fail calls (98.1%, kappa 0.96); `flong-next` against `raw` kept its direction with both models. Its batch finished after a container restart and was collected from the API without sending it again.
-- **Gemini 3.1 Pro** (`results/pilot-v10/judge-gemini.jsonl`) grades the sample and then every other answer. The restart stopped its first run after 7 of its batches; a resume (`--resume-batch`) collects those and sends only the rest.
+- **Gemini 3.1 Pro** (`results/pilot-v10/judge-gemini.jsonl`, $7.71 in all) graded the sample and then all 805 answers. A container restart stopped its first run after 7 batches; a resume (`--resume-batch`) collected those without sending them again, and sent only the rest ($1.93). On the sample it agreed with the Sonnet judge on 156 of 161 pass/fail calls (96.9%, kappa 0.93). With its grades for every answer (`analysis/judge_sensitivity.py`), `flong-next` against `raw`, cost per successful run, is -19.2% (-31.1, -5.5) with Haiku and -4.8% (-17.5, +10.8) with Sonnet, against -14.2% and -4.7% with the Sonnet judge: same direction, and Haiku's interval now excludes zero.
 
 **Sensitivity (as planned).** Leave one task out never changes a sign: MCPMark Sonnet +4.7 to +9.2%, Haiku -12.4 to -7.9%. At the flat price (no long-prompt tier) Haiku's MCPMark estimate is -12.6%; the others are unchanged. On the 9 runnable MCP-Atlas tasks: Haiku -6.3%, Sonnet +11.3%, both intervals spanning zero.
 
