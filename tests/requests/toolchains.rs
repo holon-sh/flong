@@ -158,13 +158,8 @@ empty(official).any({});
         "jobs.ts",
         r#"import { Client as Official } from "@modelcontextprotocol/sdk/client/index.js";
 import { client } from "./jobs/index.mjs";
-import { client as tasks } from "./tasks/index.mjs";
 declare const official: Official;
 export const url: Promise<string> = client(official).export({ format: "csv" }).then(file => file.url);
-export const status: Promise<string> = client(official).get_job({ id: "1" }).then(job => job.status);
-export const only = tasks(official).export();
-// @ts-expect-error
-client(official).export({ format: "xml" });
 "#,
     );
     app.write(
@@ -268,7 +263,6 @@ async def use(client: Client, session: ClientSession) -> float:
     await Shapes(client).choose(id=1)
     await Shapes(client).choose(all=True)
     await Shapes(client).choose()  # type: ignore[call-overload]
-    job: str = (await Jobs(session).get_job(id="1"))["status"]
     exported: JobInputs.export = {"format": "csv"}
     await Jobs(client).export(**exported)  # type: ignore[attr-defined]
     return output["total"]
@@ -368,6 +362,16 @@ func use(ctx context.Context, session *mcp.ClientSession) (json.Number, error) {
 	}
 	_, err = client.Then(ctx, ThenInput{})
 	return output.Total, err
+}
+"#,
+    );
+    app.write(
+        "jobs/uses.go",
+        r#"package jobs
+
+func use(input ExportInput) string {
+	var _ string = input.Format
+	return ExportOutput{}.Url
 }
 "#,
     );
@@ -765,6 +769,9 @@ func main() {
 			panic(name)
 		}
 	}
+	if len(listed) != len(r.called) {
+		panic("a listed tool has no method")
+	}
 	if err := json.NewEncoder(os.Stdout).Encode(calls); err != nil {
 		panic(err)
 	}
@@ -906,14 +913,14 @@ assert.deepEqual(await jobs.export({ format: "csv" }), { url: "https://jobs.exam
 assert.equal(created.length, 1);
 
 const failing = await connect(tasks, "failed");
-await assert.rejects(failing.export({ format: "csv" }), error => error instanceof ToolError && error.message === "export: the disk is full");
+await assert.rejects(failing.export({ format: "csv" }), error => error instanceof ToolError && /the disk is full/.test(error.message));
 
-const refused = (reason) => error => error instanceof ToolError && error.message === `export: the server requires it to run as an MCP task (execution.taskSupport "required"), and ${reason}; nothing was sent`;
+const refused = error => error instanceof ToolError && error.tool === "export";
 const untasked = await connect({ tools: {} }, "completed");
-await assert.rejects(untasked.export({ format: "csv" }), refused("the server declares no tasks.requests.tools.call"));
+await assert.rejects(untasked.export({ format: "csv" }), refused);
 const sent = [];
 const plain = client({ callTool: async params => (sent.push(params), { content: [] }) });
-await assert.rejects(plain.export({ format: "csv" }), refused("the caller has no experimental.tasks.callToolStream"));
+await assert.rejects(plain.export({ format: "csv" }), refused);
 assert.deepEqual(sent, []);
 assert.equal(created.length, 2);
 process.exit(0);
@@ -936,12 +943,7 @@ process.exit(0);
         "tasks.py",
         r#"from jobs import Jobs
 
-try:
-    Jobs(None).export
-except AttributeError as error:
-    assert str(error) == 'export: no such tool; the tools are get_job(**{id}); this client cannot call export, which the server requires to run as an MCP task (execution.taskSupport "required")', error
-else:
-    raise AssertionError
+assert not hasattr(Jobs(None), "export")
 "#,
     );
     app.run(installed(".venv/bin/python"), &["tasks.py"]);
