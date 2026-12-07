@@ -22,6 +22,9 @@ const { values: opt } = parseArgs({ options: {
   runs: { type: "string" }, share: { type: "string", default: "0.2" }, seed: { type: "string", default: "9" },
   judge: { type: "string", default: "claude-opus-5-5" }, out: { type: "string", default: "results/pilot-v9/judge-second.jsonl" },
   "then-all": { type: "boolean", default: false }, cap: { type: "string", default: "Infinity" }, "resume-batch": { type: "string", default: "" },
+  // --allow-pending grades records the first judge has not graded yet, so both judges can run at once; agreement is
+  // then left to analysis/judge_sensitivity.py, after the first judge's grades are in.
+  "allow-pending": { type: "boolean", default: false },
 } });
 
 // mulberry32: a small seeded generator, so the sample is the same on every run.
@@ -37,7 +40,7 @@ for (const file of opt.runs!.split(",")) {
     const r = JSON.parse(line);
     if (!r.harnessError) latest.set(key(r), r);
   }
-  if ([...latest.values()].some((r) => r.grade?.pending)) throw new Error(`${file}: some records are still ungraded; run src/judge-batch.mts first`);
+  if (!opt["allow-pending"] && [...latest.values()].some((r) => r.grade?.pending)) throw new Error(`${file}: some records are still ungraded; run src/judge-batch.mts first`);
   everyone.push(...[...latest.values()].sort((a, b) => key(a).localeCompare(key(b))));
   // Per set and model: the same number from each arm, the share of the smallest arm's answers.
   const groups = new Map<string, any[]>();

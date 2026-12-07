@@ -188,3 +188,20 @@ are Claude models only. No stage 4 episode ran, and the Gemini smoke test is not
 Without the Gemini stage, each benchmark's stages run in sequence on their own: Sonnet starts on a benchmark when
 Haiku's runner for it ends, and Opus when Sonnet's ends. Runners on different benchmarks never shared state, so this
 changes only the timing. Stage 5's rule is unchanged.
+
+## Amendment 4: one grader for the whole study (7 December, before any pilot 11 answer is graded)
+
+The study's MCP-Atlas answers are graded the way MCP-Atlas's own scorer grades them
+(`services/scoring/score_claims.py`): Gemini 3.1 Pro (`gemini-3.1-pro-preview`) at temperature 0, with MCP-Atlas's
+prompt and schema, passing at coverage 0.75. This applies to every answer of pilots 7, 9, 10 and 11, so one grader
+is used throughout (`src/judge-gemini.mts`; outputs in `results/pilot-v*/judge-mcpatlas.jsonl`).
+- **Second judge:** Claude Sonnet 5.5, the judge the earlier plans registered, grades every answer as well and is
+  reported as the second judge.
+- **Dropped:** the Opus 5.5 second judge on a 20% sample is dropped.
+- **Superseded:** the earlier Gemini grades at Gemini's default temperature (`judge-gemini.jsonl`) are kept but
+  superseded.
+- **Why:** this was decided to grade MCP-Atlas as its authors do. Pilot 11's grade-dependent outcomes have not been
+  seen.
+- **Already known:** the earlier pilots' outcomes are known under both Sonnet and Gemini at default temperature, with
+  the same direction everywhere.
+- **Reporting:** the paper reports both judges for every comparison.
