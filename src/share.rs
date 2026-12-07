@@ -100,6 +100,15 @@ impl Declarations {
         }
     }
 
+    /// The fields of an object type, or of an intersection of object types.
+    pub fn object<'t>(&'t self, value: &'t Type) -> Option<Merged<'t>> {
+        let items = match self.expanded(value) {
+            Type::Intersection(items) => items.as_slice(),
+            value => std::slice::from_ref(value),
+        };
+        self.merged(items, |_| true)
+    }
+
     pub fn merged<'t>(
         &'t self,
         items: &'t [Type],
@@ -144,18 +153,49 @@ pub struct Shape {
 
 pub struct Tool {
     pub input: Shape,
-    pub output: Option<Shape>,
+    pub returns: Returns<Shape>,
 }
 
 impl Tool {
     pub fn shapes(&self) -> impl Iterator<Item = &Shape> {
-        iter::once(&self.input).chain(&self.output)
+        iter::once(&self.input).chain(self.returns.output())
     }
 }
 
 pub struct Catalog {
     pub tools: BTreeMap<String, Tool>,
     pub declarations: Declarations,
+}
+
+/// What a tool's method resolves to, `T` standing for the tool's output schema.
+pub enum Returns<T> {
+    /// The result's structured content, of the output schema.
+    Structured(T),
+    /// The whole [result](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-result), as the
+    /// SDK answers it: its content blocks, and its structured content of the output schema. A tool whose output is a
+    /// single string field resolves to this: programs read a result through its content blocks
+    /// (`result.content[0].text`) before its declared type, and a structured `{content: string}` broke them.
+    Result(T),
+    /// The whole result, its content blocks: the tool declares no output schema.
+    Content,
+}
+
+impl<T> Returns<T> {
+    /// The output schema, unless the tool declares none.
+    pub fn output(&self) -> Option<&T> {
+        match self {
+            Returns::Structured(output) | Returns::Result(output) => Some(output),
+            Returns::Content => None,
+        }
+    }
+
+    pub fn map<'t, U>(&'t self, f: impl FnOnce(&'t T) -> U) -> Returns<U> {
+        match self {
+            Returns::Structured(output) => Returns::Structured(f(output)),
+            Returns::Result(output) => Returns::Result(f(output)),
+            Returns::Content => Returns::Content,
+        }
+    }
 }
 
 impl Catalog {
@@ -184,11 +224,7 @@ impl Catalog {
                 value => std::slice::from_ref(value),
             };
             let alternatives = alternatives.iter().map(|alternative| {
-                let items = match declarations.expanded(alternative) {
-                    Type::Intersection(items) => items.as_slice(),
-                    value => std::slice::from_ref(value),
-                };
-                let Some(merged) = declarations.merged(items, |_| true) else {
+                let Some(merged) = declarations.object(alternative) else {
                     return "...".to_string();
                 };
                 let fields = merged.fields.iter().map(|field| {
@@ -227,12 +263,21 @@ pub fn parse_catalog(
     let mut declarations = Declarations::default();
     let inputs = share(inputs, declares, &cyclic, &mut declarations);
     let mut outputs = share(outputs, declares, &cyclic, &mut declarations).into_iter();
+    let text = |field: &&Field| *declarations.expanded(&field.value) == Type::String;
+    let one_string = |output: &Shape| {
+        matches!(declarations.object(&output.value), Some(Merged { fields, open: false })
+            if matches!(fields.as_slice(), [field] if text(field)))
+    };
     let tools = tools
         .iter()
         .zip(inputs)
         .map(|((name, tool), input)| {
-            let output = tool.output.as_ref().and_then(|_| outputs.next());
-            (name.clone(), Tool { input, output })
+            let returns = match tool.output.as_ref().and_then(|_| outputs.next()) {
+                Some(output) if one_string(&output) => Returns::Result(output),
+                Some(output) => Returns::Structured(output),
+                None => Returns::Content,
+            };
+            (name.clone(), Tool { input, returns })
         })
         .collect();
     Ok(Catalog {

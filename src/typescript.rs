@@ -5,7 +5,7 @@ use crate::hints::legend;
 use crate::json::quoted;
 use crate::names::Allocator;
 use crate::schema::{Literal, LiteralKind};
-use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Scope, Type};
+use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Returns, Scope, Type};
 use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, section, summary};
 
 const INDEX: &str = "// client(caller).<tool>(Inputs[tool]) resolves to Outputs[tool] and throws ToolError if the tool fails. Full docs: client.d.mts.
@@ -38,18 +38,18 @@ const named = (key, names) => {
   }
 };
 export function client(caller) {
-  const call = async (tool, structured, input) => {
+  const call = async (tool, structured, whole, input) => {
     const result = await caller.callTool({ name: tool, arguments: input });
     const content = Array.isArray(result.content);
     if (result.isError) throw new ToolError(tool, result, (content && text(result)) || "the tool failed");
     if (structured) {
       if (typeof result.structuredContent !== "object" || result.structuredContent === null) throw new ToolError(tool, result, "the tool declares an output schema and its result has no structured content");
-      return result.structuredContent;
+      if (!whole) return result.structuredContent;
     }
-    if (!content) throw new ToolError(tool, result, "the tool declares no output schema and its result has no content");
+    if (!content) throw new ToolError(tool, result, "the tool's result has no content");
     return result;
   };
-  return new Proxy(Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, input)])), {
+  return new Proxy(Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, wholeResults.has(name), input)])), {
     get(methods, key) {
       if (typeof key === "symbol" || key in methods || key === "then" || key === "toJSON") return methods[key];
       const tool = named(key, Object.keys(methods));
@@ -63,7 +63,7 @@ export function client(caller) {
 const CLIENT_TYPES: &str = "export interface Tool { readonly name: string; readonly inputSchema: { readonly [key: string]: unknown }; readonly outputSchema?: { readonly [key: string]: unknown } }
 export declare const tools: readonly Tool[];
 export interface Result { readonly [key: string]: unknown }
-/** What a tool without an output schema resolves to: the MCP content blocks of its result. The tool declares no format for their text, so text(result) joins it for you to parse. */
+/** The MCP content blocks of a tool's result: what a tool without an output schema resolves to. The tool declares no format for their text, so text(result) joins it for you to parse. */
 export interface ContentResult {
   content: Array<
     | { type: \"text\"; text: string }
@@ -236,7 +236,7 @@ fn write_summary(out: &mut String, tool: &Tool) {
     }
 }
 
-fn write_doc(out: &mut String, name: &str, tool: &Tool) {
+fn write_doc(out: &mut String, name: &str, tool: &Tool, whole: bool) {
     let Doc {
         description,
         hints,
@@ -249,12 +249,16 @@ fn write_doc(out: &mut String, name: &str, tool: &Tool) {
         &arguments,
         parameter,
     );
-    let field = |path: &str, note: &str| format!("- {path}: {note}");
-    let returns = section(
-        &["@returns The tool's structured content."],
-        &returns,
-        field,
-    );
+    let (lead, within) = if whole {
+        (
+            "@returns The tool's result: its content blocks, and its structuredContent.",
+            "structuredContent.",
+        )
+    } else {
+        ("@returns The tool's structured content.", "")
+    };
+    let field = |path: &str, note: &str| format!("- {within}{path}: {note}");
+    let returns = section(&[lead], &returns, field);
     let tags = [arguments, returns, tagged(&hints)].concat();
     let lines = paragraphs([description, tags]);
     if lines.is_empty() {
@@ -275,7 +279,8 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
     let mut docs = String::from("export interface Docs {\n");
     for (name, tool) in &catalog.tools {
         write_summary(&mut exports[0], &tools[name]);
-        write_doc(&mut docs, name, &tools[name]);
+        let whole = matches!(tool.returns, Returns::Result(_));
+        write_doc(&mut docs, name, &tools[name], whole);
         for (index, shape) in tool.shapes().enumerate() {
             for &id in &shape.declared {
                 imported.push(scope.name(id));
@@ -286,6 +291,9 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
             let name = key(name);
             let mut value = String::new();
             write_type(&mut value, &shape.value, scope);
+            if whole && index == 1 {
+                value = format!("ContentResult & {{ structuredContent: {value} }}");
+            }
             let _ = writeln!(exports[index], "  {name}: {};", indented(&value));
             if shape.named.is_empty() {
                 continue;
@@ -294,13 +302,16 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
             write_object(&mut exports[index + 2], &shape.named, None, scope);
             exports[index + 2].push_str(";\n");
         }
-        if tool.output.is_none() {
+        if let Returns::Content = tool.returns {
             let _ = writeln!(exports[1], "  {}: ContentResult;", key(name));
         }
     }
     let [inputs, outputs, input_types, output_types] = exports.map(|export| export + "}\n");
     let imported = imported.join(", ");
-    let untyped = catalog.tools.values().any(|tool| tool.output.is_none());
+    let untyped = catalog
+        .tools
+        .values()
+        .any(|tool| !matches!(tool.returns, Returns::Structured(_)));
     let content_result = if untyped { IMPORT_CONTENT_RESULT } else { "" };
     [
         format!(
@@ -317,6 +328,12 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     let scope = Scope::new(catalog, Allocator::reserving(&EXPORT_NAMES));
     let [client, index] = write_types(catalog, tools, &scope);
     let no_such_tool = quoted(&catalog.no_such_tool(catalog.tools.keys().map(String::as_str), ""));
+    let whole = catalog
+        .tools
+        .iter()
+        .filter(|(_, tool)| matches!(tool.returns, Returns::Result(_)));
+    let whole: Vec<String> = whole.map(|(name, _)| quoted(name)).collect();
+    let whole = whole.join(", ");
     let tools = quoted(&encode_tools(tools));
     let server = quoted(name);
     Ok(vec![
@@ -324,7 +341,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         (
             "index.mjs",
             format!(
-                "export const tools = JSON.parse({tools});\nconst noSuchTool = {no_such_tool};\nconst server = {server};\n{CLIENT}"
+                "export const tools = JSON.parse({tools});\nconst noSuchTool = {no_such_tool};\nconst server = {server};\nconst wholeResults = new Set([{whole}]);\n{CLIENT}"
             ),
         ),
         ("index.d.mts", index),

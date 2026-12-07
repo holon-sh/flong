@@ -886,3 +886,43 @@ fn clients_document_what_each_tools_hints_say_it_does() {
         assert!(text.contains(entry), "{target} {file}: {text}");
     }
 }
+
+#[test]
+fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
+    // Programs read a result through its content blocks before its declared
+    // type, so a tool whose output is a single string field, however the
+    // schema composes it, resolves to the whole result. Any other output
+    // resolves to its structured content.
+    let text = r#"{"type": "string"}"#;
+    for (content, rest, whole) in [
+        (text, "", true),
+        (
+            r##"{"$ref": "#/$defs/Text"}"##,
+            r#", "$defs": {"Text": {"type": "string"}}"#,
+            true,
+        ),
+        (
+            text,
+            r#", "allOf": [{"properties": {"content": {"type": "string", "minLength": 1}}}]"#,
+            true,
+        ),
+        (
+            text,
+            r#", "allOf": [{"properties": {"pages": {"type": "integer"}}}]"#,
+            false,
+        ),
+        (
+            text,
+            r#", "additionalProperties": {"type": "integer"}"#,
+            false,
+        ),
+        (r#"{"type": "integer"}"#, "", false),
+    ] {
+        let output =
+            format!(r#"{{"type": "object", "properties": {{"content": {content}}}{rest}}}"#);
+        let tools = format!(r#"[{{"name": "t", "inputSchema": {{}}, "outputSchema": {output}}}]"#);
+        let index = &files(&generate("typescript", "x", &tools))["index.d.mts"];
+        let resolves = index.contains("  t: ContentResult & { structuredContent: ");
+        assert_eq!(resolves, whole, "{output}: {index}");
+    }
+}
