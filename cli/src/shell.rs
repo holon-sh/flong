@@ -178,6 +178,14 @@ pub fn finding(server: &str, message: &str, spec: &str) -> String {
     }
 }
 
+/// A finding `flong generate` wrote clients in spite of, on stderr.
+pub fn warning(server: &str, message: &str, spec: &str) {
+    let styled = streams().styled_stderr;
+    let warning = paint(styled, WARNING, "warning:");
+    let server = paint(styled, NAME, server);
+    eprintln!("{warning} {server}: {message}; see {spec}");
+}
+
 /// `1 finding`, `2 findings`.
 pub fn count(count: usize, noun: &str) -> String {
     let plural = if count == 1 { "" } else { "s" };

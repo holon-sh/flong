@@ -1,0 +1,186 @@
+[
+  {
+    "name": "search",
+    "description": "Deep Research compatible search tool aggregating across sources.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "title": "Query"
+        },
+        "max_results": {
+          "type": "integer",
+          "title": "Max Results",
+          "default": 15
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "_meta": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Meta",
+          "default": null
+        },
+        "content": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TextContent"
+              },
+              {
+                "$ref": "#/$defs/ImageContent"
+              },
+              {
+                "$ref": "#/$defs/AudioContent"
+              },
+              {
+                "$ref": "#/$defs/ResourceLink"
+              },
+              {
+                "$ref": "#/$defs/EmbeddedResource"
+              }
+            ]
+          },
+          "title": "Content"
+        },
+        "isError": {
+          "type": "boolean",
+          "title": "Iserror",
+          "default": false
+        },
+        "structuredContent": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Structuredcontent",
+          "default": null
+        }
+      },
+      "required": [
+        "content"
+      ]
+    }
+  },
+  {
+    "name": "create_custom_events",
+    "description": "Record custom events for OneSignal users, such as purchases, content views, or milestones. Use these to enter users into Journeys or trigger Wait Until nodes. Each event must set at least one of `external_id` or `onesignal_id`.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app_id": {
+          "type": "string",
+          "description": "OneSignal app ID."
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CustomEventInput"
+          },
+          "description": "Array of event objects to record. Each event must have `name` and\neither `external_id` or `onesignal_id` set."
+        }
+      }
+    }
+  },
+  {
+    "name": "getPolyMarketEvents",
+    "description": "Get Polymarket events list. Returns compacted data.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "number",
+          "default": 20,
+          "maximum": 50,
+          "minimum": 1,
+          "description": "Max events to return (default: 20, max: 50)"
+        },
+        "order": {
+          "enum": [
+            "volume",
+            "liquidity",
+            "startDate",
+            "endDate",
+            "volume24hr"
+          ],
+          "type": "string",
+          "default": "volume"
+        },
+        "offset": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0
+        },
+        "tag_id": {
+          "type": "number",
+          "description": "Tag ID to filter by. Use getPolyMarketTags to get IDs."
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "ascending": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  {
+    "name": "getPolyMarketEvents",
+    "description": "Get Polymarket events list. Returns compacted data optimized for efficiency.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "number",
+          "default": 20,
+          "maximum": 50,
+          "minimum": 1,
+          "description": "Max events to return (default: 20, max: 50)"
+        },
+        "order": {
+          "enum": [
+            "volume",
+            "liquidity",
+            "startDate",
+            "endDate",
+            "volume24hr"
+          ],
+          "type": "string",
+          "default": "volume"
+        },
+        "offset": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0
+        },
+        "tag_id": {
+          "type": "number",
+          "description": "Tag ID to filter by. Use getPolyMarketTags to get IDs."
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "ascending": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+]

@@ -21,7 +21,7 @@ pub fn generate(request: wire::Generate) -> Result<String, Refusal> {
                 quoted(target)
             ),
         };
-    let tools = decode_tools(request.tools)?;
+    let tools = decode_tools(request.tools, request.strict)?;
     let catalog = parse_catalog(&tools, declares, tagged)?;
     let files = package(&request.name, &catalog, &tools)?
         .into_iter()

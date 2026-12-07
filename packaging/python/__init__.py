@@ -25,8 +25,9 @@ def check(tools: Sequence[Tool]) -> list[Finding]:
     return [Finding(**finding) for finding in json.loads(_run({"check": tools}))]
 
 
-def generate(target: Target, name: str, tools: Sequence[Tool]) -> dict[str, str]:
-    files: dict[str, str] = json.loads(_run({"generate": {"target": target, "name": name, "tools": tools}}))
+def generate(target: Target, name: str, tools: Sequence[Tool], *, strict: bool = False) -> dict[str, str]:
+    request = {"target": target, "name": name, "tools": tools, "strict": strict}
+    files: dict[str, str] = json.loads(_run({"generate": request}))
     return files
 
 

@@ -28,6 +28,10 @@ export function check(tools: readonly object[]): Finding[] {
   return JSON.parse(answer({ check: tools }));
 }
 
-export function generate(target: Target, name: string, tools: readonly object[]): Record<string, string> {
-  return JSON.parse(answer({ generate: { target, name, tools } }));
+export interface Options {
+  readonly strict?: boolean;
+}
+
+export function generate(target: Target, name: string, tools: readonly object[], { strict = false }: Options = {}): Record<string, string> {
+  return JSON.parse(answer({ generate: { target, name, tools, strict } }));
 }

@@ -7,12 +7,13 @@ use crate::{TARGETS, files, generate, named, strings};
 
 const ORDERS: &str = include_str!("../../testdata/orders.json");
 
-const LISTS: [(&str, &str); 7] = [
+const LISTS: [(&str, &str); 8] = [
     ("orders", ORDERS),
     ("mysql", include_str!("../../testdata/nested-types.json")),
     ("schemas", include_str!("../../testdata/kitchen-sink.json")),
     ("shapes", include_str!("../../testdata/shapes.json")),
     ("recursion", include_str!("../../testdata/recursion.json")),
+    ("registry", include_str!("../../testdata/registry.json")),
     ("empty", "[]"),
     (
         "strings",

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::iter;
 
+use crate::findings::{DEGRADING, findings};
 use crate::hints::Hints;
 use crate::json::{Object, Reader, Value, encode, quoted};
 use crate::schema::{DEPTH_LIMIT, locate};
@@ -28,7 +29,7 @@ fn valid_mcp_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 1024 && !name.contains(['\0', '\r', '\n'])
 }
 
-pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
+fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
     let name = listed.name;
     if !valid_mcp_name(&name) {
         refuse!("tool name {} is not a valid MCP name", quoted(&name));
@@ -55,14 +56,23 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
     Ok((name, tool))
 }
 
-pub fn decode_tools(listed: Vec<wire::Tool>) -> Result<Tools, Refusal> {
-    let mut tools = Tools::new();
-    for tool in listed {
-        let (name, tool) = decode_tool(tool)?;
-        if tools.contains_key(&name) {
-            refuse!("tool {name} is listed twice");
+pub fn decode_listed(listed: Vec<wire::Tool>) -> Result<Vec<(String, Tool)>, Refusal> {
+    listed.into_iter().map(decode_tool).collect()
+}
+
+/// The first tool of each name, refused in `strict` mode for any finding
+/// `generate` would read past.
+pub fn decode_tools(listed: Vec<wire::Tool>, strict: bool) -> Result<Tools, Refusal> {
+    let listed = decode_listed(listed)?;
+    if strict {
+        let mut found = findings(&listed).into_iter();
+        if let Some(finding) = found.find(|finding| DEGRADING.contains(&finding.rule)) {
+            refuse!("{}", finding.message);
         }
-        tools.insert(name, tool);
+    }
+    let mut tools = Tools::new();
+    for (name, tool) in listed {
+        tools.entry(name).or_insert(tool);
     }
     Ok(tools)
 }

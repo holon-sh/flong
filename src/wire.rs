@@ -1,5 +1,5 @@
 use crate::hints::Hints;
-use crate::json::{Malformed, Object, Reader, Value};
+use crate::json::{Malformed, Reader, Value};
 use crate::tools::Refusal;
 
 type Read<T> = Result<T, Malformed>;
@@ -17,6 +17,8 @@ pub struct Generate {
     pub target: String,
     pub name: String,
     pub tools: Vec<Tool>,
+    /// Refuse the tools rather than read past a finding of `DEGRADING`.
+    pub strict: bool,
 }
 
 pub enum Request {
@@ -38,7 +40,7 @@ pub fn request(bytes: &[u8]) -> Result<Request, Refusal> {
             return Err(reader.malformed());
         }
         request = Some(match function.as_str() {
-            "check" => Request::Check(tools(reader, outline)?),
+            "check" => Request::Check(tools(reader)?),
             "generate" => Request::Generate(generate(reader)?),
             _ => return Err(reader.malformed()),
         });
@@ -48,24 +50,24 @@ pub fn request(bytes: &[u8]) -> Result<Request, Refusal> {
     Ok(request.ok_or(reader.malformed())?)
 }
 
-fn tools(reader: &mut Reader, schema: fn(&mut Reader) -> Read<Value>) -> Read<Vec<Tool>> {
+fn tools(reader: &mut Reader) -> Read<Vec<Tool>> {
     let mut tools = Vec::new();
     reader.array(|reader| {
-        tools.push(tool(reader, schema)?);
+        tools.push(tool(reader)?);
         Ok(())
     })?;
     Ok(tools)
 }
 
 /// Reads a [Tool](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool) as `tools/list` returns it.
-fn tool(reader: &mut Reader, schema: fn(&mut Reader) -> Read<Value>) -> Read<Tool> {
+fn tool(reader: &mut Reader) -> Read<Tool> {
     let mut tool = Tool::default();
     reader.object(|reader, key| {
         match key.as_str() {
             "name" => tool.name = reader.string()?,
             "description" if reader.at(b'"') => tool.description = Some(reader.string()?),
-            "inputSchema" => tool.input = Some(schema(reader)?),
-            "outputSchema" => tool.output = Some(schema(reader)?),
+            "inputSchema" => tool.input = Some(reader.value()?),
+            "outputSchema" => tool.output = Some(reader.value()?),
             "annotations" => tool.hints = hints(reader)?,
             _ => reader.skip()?,
         }
@@ -96,56 +98,21 @@ fn hints(reader: &mut Reader) -> Read<Hints> {
     Ok(hints)
 }
 
-/// Keeps a schema's [type](https://json-schema.org/draft/2020-12/json-schema-validation#section-6.1.1), and the [description](https://json-schema.org/draft/2020-12/json-schema-validation#section-9.1) of each of its [properties](https://json-schema.org/draft/2020-12/json-schema-core#section-10.3.2.1).
-fn outline(reader: &mut Reader) -> Read<Value> {
-    members(reader, |reader, key| match key {
-        "type" => Ok(Some(string(reader)?)),
-        "properties" => Ok(Some(members(reader, |reader, _| {
-            Ok(Some(members(reader, |reader, key| match key {
-                "description" => Ok(Some(string(reader)?)),
-                _ => Ok(None),
-            })?))
-        })?)),
-        _ => Ok(None),
-    })
-}
-
-fn members(
-    reader: &mut Reader,
-    mut member: impl FnMut(&mut Reader, &str) -> Read<Option<Value>>,
-) -> Read<Value> {
-    if !reader.at(b'{') {
-        reader.skip()?;
-        return Ok(Value::Null);
+fn boolean(reader: &mut Reader) -> Read<bool> {
+    match reader.value()? {
+        Value::Bool(value) => Ok(value),
+        _ => Err(reader.malformed()),
     }
-    let mut members = Object::new();
-    reader.object(|reader, key| {
-        match member(reader, &key)? {
-            Some(value) => {
-                members.insert(key, value);
-            }
-            None => reader.skip()?,
-        }
-        Ok(())
-    })?;
-    Ok(Value::Object(members))
-}
-
-fn string(reader: &mut Reader) -> Read<Value> {
-    if reader.at(b'"') {
-        return reader.value();
-    }
-    reader.skip()?;
-    Ok(Value::Null)
 }
 
 fn generate(reader: &mut Reader) -> Read<Generate> {
-    let (mut target, mut name, mut listed) = (None, None, None);
+    let (mut target, mut name, mut listed, mut strict) = (None, None, None, false);
     reader.object(|reader, key| {
         match key.as_str() {
             "target" => target = Some(reader.string()?),
             "name" => name = Some(reader.string()?),
-            "tools" => listed = Some(tools(reader, |reader| reader.value())?),
+            "tools" => listed = Some(tools(reader)?),
+            "strict" => strict = boolean(reader)?,
             _ => return Err(reader.malformed()),
         }
         Ok(())
@@ -155,6 +122,7 @@ fn generate(reader: &mut Reader) -> Read<Generate> {
             target,
             name,
             tools,
+            strict,
         }),
         _ => Err(reader.malformed()),
     }

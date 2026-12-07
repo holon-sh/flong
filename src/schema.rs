@@ -298,18 +298,8 @@ pub fn parse_shape(
             }
         }
     }
-    let mut pending = vec![root];
-    while let Some(value) = pending.pop() {
-        match value {
-            Value::Object(object) => {
-                if let Some(Value::String(name)) = object.get("$ref") {
-                    let _ = parser.resolve(name);
-                }
-                pending.extend(object.values());
-            }
-            Value::Array(items) => pending.extend(items),
-            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
-        }
+    for name in references(root) {
+        parser.resolve(name);
     }
     let value = parser.expand(whole, 0)?;
     let mut named = BTreeMap::new();
@@ -399,6 +389,38 @@ pub fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)
         pointer.push_str(&step);
     }
     Some((target, pointer))
+}
+
+/// Each `$ref` in a value, in document order.
+fn references(root: &Value) -> Vec<&str> {
+    let (mut found, mut pending) = (Vec::new(), vec![root]);
+    while let Some(value) = pending.pop() {
+        match value {
+            Value::Object(object) => {
+                if let Some(Value::String(name)) = object.get("$ref") {
+                    found.push(name.as_str());
+                }
+                pending.extend(object.values().rev());
+            }
+            Value::Array(items) => pending.extend(items.iter().rev()),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+        }
+    }
+    found
+}
+
+/// Each [reference](https://json-schema.org/draft/2020-12/json-schema-core#section-8.2.3.1)
+/// in a schema that points at nothing within it, once, in document order:
+/// the references that parsing the schema leaves out.
+pub fn unresolved(root: &Value) -> Vec<&str> {
+    let mut found = Vec::new();
+    for name in references(root) {
+        let resolved = name.strip_prefix('#').and_then(|at| locate(root, at));
+        if resolved.is_none() && !found.contains(&name) {
+            found.push(name);
+        }
+    }
+    found
 }
 
 fn combinator(object: &Object) -> Option<(bool, &[Value])> {
@@ -523,19 +545,14 @@ impl<'a> Parser<'a, '_> {
         })
     }
 
-    fn resolve(&mut self, name: &str) -> Result<usize, Refusal> {
-        let Some(fragment) = name.strip_prefix('#') else {
-            refuse!("external schema reference is unsupported: {name}");
-        };
-        let Some((target, pointer)) = locate(self.root, fragment) else {
-            refuse!("unresolved schema reference: {name}");
-        };
+    fn resolve(&mut self, name: &str) -> Option<usize> {
+        let (target, pointer) = locate(self.root, name.strip_prefix('#')?)?;
         let id = self.place(target, "", pointer);
         let found = &mut self.references[id];
         if found.definition.is_empty() {
             found.definition = found.pointer.to_string();
         }
-        Ok(id)
+        Some(id)
     }
 
     fn alias(&self, mut schema: &Value) -> bool {
@@ -752,7 +769,7 @@ impl<'a> Parser<'a, '_> {
         while let Some(frame) = frames.last_mut() {
             if let Some(&name) = frame.names.get(frame.next) {
                 frame.next += 1;
-                if let Ok(next) = self.resolve(name) {
+                if let Some(next) = self.resolve(name) {
                     let found = &self.references[next];
                     if found.stack_index != 0 {
                         frame.low = frame.low.min(found.stack_index);
@@ -816,9 +833,12 @@ impl<'a> Parser<'a, '_> {
             .collect()
     }
 
+    // A reference to nothing in the schema is left out, so the value is as
+    // loose as the keywords beside it say; `unresolved` names each one.
     fn object(&mut self, object: &Object, depth: usize) -> Result<Parsed, Refusal> {
-        if let Some(Value::String(reference)) = object.get("$ref") {
-            let place = self.resolve(reference)?;
+        if let Some(Value::String(reference)) = object.get("$ref")
+            && let Some(place) = self.resolve(reference)
+        {
             return self.expand(place, depth + 1);
         }
         let Some((union, items)) = combinator(object) else {
