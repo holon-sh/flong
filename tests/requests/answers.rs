@@ -34,6 +34,10 @@ fn declared<'t>(types: &'t str, prefix: &str) -> BTreeSet<&'t str> {
         .collect()
 }
 
+fn executed(execution: &str) -> String {
+    format!(r#"[{{"name": "t", "inputSchema": {{}}, "execution": {execution}}}]"#)
+}
+
 const TYPESCRIPT_INPUT: &str = "export type Input";
 const GO_INPUT: &str = "type Input";
 
@@ -81,6 +85,15 @@ fn a_request_that_breaks_a_rule_is_refused() {
         ),
         ("input of a null type", check(&tool(r#"{"type": null}"#))),
         (
+            "taskSupport the spec does not define",
+            check(&executed(r#"{"taskSupport": "Required"}"#)),
+        ),
+        (
+            "taskSupport that is not a string",
+            check(&executed(r#"{"taskSupport": null}"#)),
+        ),
+        ("execution that is not an object", check(&executed("[]"))),
+        (
             "input that is an array",
             check(&tool(r#"[{"type": "object"}]"#)),
         ),
@@ -117,7 +130,7 @@ fn a_request_that_breaks_a_rule_is_refused() {
 fn a_tool_is_read_as_tools_list_returns_it() {
     let trimmed = r#"{"name": "read", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}"#;
     let listed = format!(
-        r#"{trimmed}, "title": "Read", "icons": [{{"src": "https://example.com/i.png"}}], "_meta": {{"a": [1, {{"b": null}}]}}, "unspecified": "x"}}"#
+        r#"{trimmed}, "title": "Read", "icons": [{{"src": "https://example.com/i.png"}}], "_meta": {{"a": [1, {{"b": null}}]}}, "execution": {{"taskSupport": "optional", "unspecified": 1}}, "unspecified": "x"}}"#
     );
     let listed = format!("[{listed}]");
     assert_eq!(run(&check(&listed)), Ok("[]".into()));
@@ -225,6 +238,18 @@ fn check_and_generate_agree_on_what_a_tool_is() {
         let checked = run(&check(&tool(input)));
         let generated = run(&generate("go", "x", &tool(input)));
         assert_eq!(checked.is_ok(), generated.is_ok(), "{input}");
+    }
+    for execution in [
+        "{}",
+        r#"{"taskSupport": "forbidden"}"#,
+        r#"{"taskSupport": "required"}"#,
+        r#"{"taskSupport": "always"}"#,
+        r#"{"taskSupport": 1}"#,
+        "null",
+    ] {
+        let checked = run(&check(&executed(execution)));
+        let generated = run(&generate("go", "x", &executed(execution)));
+        assert_eq!(checked.is_ok(), generated.is_ok(), "{execution}");
     }
 }
 
@@ -914,4 +939,41 @@ fn clients_document_what_each_tools_hints_say_it_does() {
         let text = &files(&generate(target, "x", tools))[file];
         assert!(text.contains(entry), "{target} {file}: {text}");
     }
+}
+
+#[test]
+fn a_tool_that_must_run_as_a_task_is_called_as_one_or_has_no_method() {
+    // A client MUST call a tool whose taskSupport is "required" as a task.
+    // Only the TypeScript SDK makes task calls, so the Python and Go clients
+    // have no method for one, and keep its types.
+    let tools = r#"[{"name": "export", "description": "Exports the jobs.", "inputSchema": {}, "outputSchema": {}, "execution": {"taskSupport": "required"}}, {"name": "get_job", "inputSchema": {}}]"#;
+    let required = r#"\"execution\":{\"taskSupport\":\"required\"}"#;
+    let typescript = files(&generate("typescript", "jobs", tools));
+    let index = &typescript["index.d.mts"];
+    assert!(index.contains("\n// A tool tagged @taskSupport required runs as an MCP task"));
+    assert!(index.contains("  /**\n   * Exports the jobs.\n   * @taskSupport required\n"));
+    assert_eq!(typescript["index.mjs"].matches(required).count(), 1);
+    assert!(typescript["index.mjs"].contains("callToolStream(params"));
+    let plain = files(&generate("typescript", "jobs", &named(["get_job"])));
+    assert!(!plain["index.d.mts"].contains("taskSupport"));
+    assert!(!plain["index.mjs"].contains("callToolStream"));
+    let python = files(&generate("python", "jobs", tools));
+    let stub = &python["__init__.pyi"];
+    assert!(!stub.contains("def export("));
+    assert!(
+        stub.contains("    # export has no method: the server requires it to run as an MCP task")
+    );
+    assert!(python["__init__.py"].contains(
+        r#"_METHODS: _builtins.dict[_builtins.str, _builtins.str] = {"get_job": "get_job"}"#
+    ));
+    assert!(!python["__init__.py"].contains(r#"\"name\":\"export\""#));
+    assert!(python["__init__.py"].contains("    export: TypeAlias = "));
+    let go = files(&generate("go", "jobs", tools));
+    assert!(!go["client.go"].contains("func (c Client) Export("));
+    assert!(
+        go["client.go"]
+            .contains("\n// export has no method: the server requires it to run as an MCP task")
+    );
+    assert!(!go["client.go"].contains(r#"Name: "export""#));
+    assert!(go["types.go"].contains("type ExportInput "));
 }

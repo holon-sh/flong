@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::{mem, ptr};
 
+use crate::execution::{self, TaskCalls};
 use crate::generate::Files;
 use crate::hints::legend;
 use crate::json::quoted;
@@ -610,6 +611,20 @@ fn hint(name: &str) -> String {
     format!("    {name}")
 }
 
+const TASK_CALLS: TaskCalls = TaskCalls::Withheld;
+
+// What the client's stub says in place of the method it has no way to write.
+fn withheld(tool: &str, method: &str) -> String {
+    let types = [format!("Inputs.{method}"), format!("Outputs.{method}")];
+    let types = types.each_ref().map(String::as_str);
+    let lines = execution::withheld(&plain(tool), &types);
+    let lines = lines
+        .iter()
+        .flat_map(|line| wrap(&format!("      {line}"), 6));
+    let lines = lines.map(|line| format!("    #{}", &line[5..]));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 fn declare_caller(spelling: Spelling) -> String {
     let (b, t) = (spelling.builtins, spelling.typing);
     format!(
@@ -664,9 +679,22 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     };
     let alias = format!("{}TypeAlias", spelling.typing);
     let mut exports: [Vec<String>; 4] = Default::default();
+    let called: Vec<Option<&str>> = catalog
+        .tools
+        .keys()
+        .zip(&methods)
+        .map(|(name, method)| tools[name].called(TASK_CALLS).then_some(method.as_str()))
+        .collect();
+    let left_out: Vec<&str> = methods
+        .iter()
+        .zip(&called)
+        .filter(|(_, called)| called.is_none())
+        .map(|(method, _)| method.as_str())
+        .collect();
     let no_such_tool = quoted(&format!(
-        ": {}",
-        catalog.no_such_tool(methods.iter().map(String::as_str), "**")
+        ": {}{}",
+        catalog.no_such_tool(called.iter().copied(), "**"),
+        execution::left_out(&left_out)
     ));
     let mut body = vec![format!(
         "class {class}:\n    def __init__(self, caller: Caller) -> None:\n        self._caller = caller\n\n    def __getattr__(self, name: _builtins.str) -> _typing.Any:\n        tool = name if name in _METHODS else _named(name, _METHODS)\n        if tool is None:\n            raise _builtins.AttributeError(name + {no_such_tool})\n        return _builtins.getattr(self, _METHODS[tool])"
@@ -686,17 +714,21 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         let output = tool.output.as_ref();
         let output = output.map(|shape| emitter.render(&shape.value, &format!("{prefix}Output")));
         let listed = &tools[name];
-        let (defined, stub) = write_method(
-            spelling,
-            name,
-            listed,
-            method,
-            &arguments,
-            output.as_deref(),
-        );
-        body.push(defined);
-        declared.push(stub);
-        docs.extend(write_doc(method, listed));
+        if listed.called(TASK_CALLS) {
+            let (defined, stub) = write_method(
+                spelling,
+                name,
+                listed,
+                method,
+                &arguments,
+                output.as_deref(),
+            );
+            body.push(defined);
+            declared.push(stub);
+            docs.extend(write_doc(method, listed));
+        } else {
+            declared.push(withheld(name, method));
+        }
         let rendered = [input].into_iter().chain(output);
         for (i, (shape, rendered)) in tool.shapes().zip(rendered).enumerate() {
             exports[i].push(format!("    {method}: {alias} = {rendered}"));
@@ -733,14 +765,16 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     module.extend(exports.iter().cloned());
     module.push(format!(
         "TOOLS: {tools_type} = _json.loads({})",
-        quoted(&encode_tools(tools))
+        quoted(&encode_tools(tools, TASK_CALLS))
     ));
     module.push(CALLER.to_string());
     let entries: Vec<String> = catalog
         .tools
         .keys()
-        .zip(&methods)
-        .map(|(tool, method)| format!("{}: {}", quoted(tool), quoted(method)))
+        .zip(&called)
+        .filter_map(|(tool, method)| {
+            Some(format!("{}: {}", quoted(tool), quoted(method.as_ref()?)))
+        })
         .collect();
     module.push(format!(
         "_SERVER = {}\n_METHODS: _builtins.dict[_builtins.str, _builtins.str] = {{{}}}\n\n{NAMED}",

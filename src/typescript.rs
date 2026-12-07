@@ -1,5 +1,6 @@
 use std::fmt::Write;
 
+use crate::execution::{self, Execution, TaskCalls};
 use crate::generate::Files;
 use crate::hints::legend;
 use crate::json::quoted;
@@ -39,7 +40,7 @@ const named = (key, names) => {
 };
 export function client(caller) {
   const call = async (tool, structured, input) => {
-    const result = await caller.callTool({ name: tool, arguments: input });
+    const result = await send(caller, tool, input);
     const content = Array.isArray(result.content);
     if (result.isError) throw new ToolError(tool, result, (content && text(result)) || "the tool failed");
     if (structured) {
@@ -60,7 +61,31 @@ export function client(caller) {
 }
 "#;
 
-const CLIENT_TYPES: &str = "export interface Tool { readonly name: string; readonly inputSchema: { readonly [key: string]: unknown }; readonly outputSchema?: { readonly [key: string]: unknown } }
+// How a client sends a call when no tool must run as a task.
+const SEND: &str =
+    "const send = (caller, name, input) => caller.callTool({ name, arguments: input });\n";
+
+// How a client sends a call when some tool must run as a task: as the MCP
+// 2025-11-25 tool-level negotiation says, through the caller's task API, and
+// only to a server that declares tasks.requests.tools.call.
+const SEND_TASKS: &str = r#"const tasked = new Set(tools.filter(tool => tool.execution?.taskSupport === "required").map(tool => tool.name));
+const send = async (caller, name, input) => {
+  const params = { name, arguments: input };
+  if (!tasked.has(name)) return caller.callTool(params);
+  const tasks = caller.experimental?.tasks;
+  if (typeof tasks?.callToolStream !== "function") throw new ToolError(name, undefined, noTaskCalls);
+  if (!caller.getServerCapabilities?.()?.tasks?.requests?.tools?.call) throw new ToolError(name, undefined, noTasks);
+  let task;
+  for await (const message of tasks.callToolStream(params, undefined, { task: {} })) {
+    if (message.type === "taskStatus") task = message.task;
+    if (message.type === "result") return message.result;
+    if (message.type === "error") throw new ToolError(name, undefined, task?.statusMessage || message.error.message);
+  }
+  throw new ToolError(name, undefined, "the task ended without a result");
+};
+"#;
+
+const CLIENT_TYPES: &str = "export interface Tool { readonly name: string; readonly inputSchema: { readonly [key: string]: unknown }; readonly outputSchema?: { readonly [key: string]: unknown }; readonly execution?: { readonly taskSupport?: \"forbidden\" | \"optional\" | \"required\" } }
 export declare const tools: readonly Tool[];
 export interface Result { readonly [key: string]: unknown }
 /** What a tool without an output schema resolves to: the MCP content blocks of its result. The tool declares no format for their text, so text(result) joins it for you to parse. */
@@ -226,9 +251,15 @@ fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) 
     out.push(')');
 }
 
+// The tags of what the tool's server says of it: whether it must run as a
+// task, then each hint that holds, all TSDoc modifier tags.
+fn tool_tags(tool: &Tool) -> Vec<String> {
+    let task = (tool.execution == Execution::Task).then_some(execution::TAG.to_string());
+    task.into_iter().chain(tagged(&tool.hints.held())).collect()
+}
+
 fn write_summary(out: &mut String, tool: &Tool) {
-    // Each hint that holds for the tool is a TSDoc modifier tag.
-    let lines = [Vec::from_iter(summary(tool)), tagged(&tool.hints.held())].concat();
+    let lines = [Vec::from_iter(summary(tool)), tool_tags(tool)].concat();
     let mut comment = String::new();
     write_comment(&mut comment, &lines);
     for line in comment.lines() {
@@ -239,9 +270,9 @@ fn write_summary(out: &mut String, tool: &Tool) {
 fn write_doc(out: &mut String, name: &str, tool: &Tool) {
     let Doc {
         description,
-        hints,
         arguments,
         returns,
+        ..
     } = doc(tool);
     let parameter = |path: &str, note: &str| format!("@param input.{path} - {note}");
     let arguments = section(
@@ -255,7 +286,7 @@ fn write_doc(out: &mut String, name: &str, tool: &Tool) {
         &returns,
         field,
     );
-    let tags = [arguments, returns, tagged(&hints)].concat();
+    let tags = [arguments, returns, tool_tags(tool)].concat();
     let lines = paragraphs([description, tags]);
     if lines.is_empty() {
         return;
@@ -302,29 +333,56 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
     let imported = imported.join(", ");
     let untyped = catalog.tools.values().any(|tool| tool.output.is_none());
     let content_result = if untyped { IMPORT_CONTENT_RESULT } else { "" };
+    let tasks = if tasked(tools) {
+        format!("// {}\n", execution::LEGEND)
+    } else {
+        String::new()
+    };
     [
         format!(
             "import type {{ {imported} }} from \"./index.mjs\";\n{CLIENT_TYPES}{input_types}{output_types}{docs}}}\n"
         ),
         format!(
-            "{INDEX}{content_result}// Each tool's doc tags {}\n{inputs}{outputs}{types}",
+            "{INDEX}{content_result}// Each tool's doc tags {}\n{tasks}{inputs}{outputs}{types}",
             legend("@")
         ),
     ]
 }
 
+const TASK_CALLS: TaskCalls = TaskCalls::Made;
+
+fn tasked(tools: &Tools) -> bool {
+    tools.values().any(|tool| tool.execution == Execution::Task)
+}
+
 pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
     let scope = Scope::new(catalog, Allocator::reserving(&EXPORT_NAMES));
     let [client, index] = write_types(catalog, tools, &scope);
-    let no_such_tool = quoted(&catalog.no_such_tool(catalog.tools.keys().map(String::as_str), ""));
-    let tools = quoted(&encode_tools(tools));
+    let no_such_tool =
+        quoted(&catalog.no_such_tool(catalog.tools.keys().map(|name| Some(name.as_str())), ""));
+    let send = if tasked(tools) {
+        let refusal = |reason: &str| {
+            quoted(&format!(
+                "{}, {reason}; nothing was sent",
+                execution::REQUIRED
+            ))
+        };
+        format!(
+            "const noTaskCalls = {};\nconst noTasks = {};\n{SEND_TASKS}",
+            refusal("and the caller has no experimental.tasks.callToolStream"),
+            refusal("and the server declares no tasks.requests.tools.call")
+        )
+    } else {
+        SEND.to_string()
+    };
+    let tools = quoted(&encode_tools(tools, TASK_CALLS));
     let server = quoted(name);
     Ok(vec![
         ("client.d.mts", client),
         (
             "index.mjs",
             format!(
-                "export const tools = JSON.parse({tools});\nconst noSuchTool = {no_such_tool};\nconst server = {server};\n{CLIENT}"
+                "export const tools = JSON.parse({tools});\nconst noSuchTool = {no_such_tool};\nconst server = {server};\n{send}{CLIENT}"
             ),
         ),
         ("index.d.mts", index),

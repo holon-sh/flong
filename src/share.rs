@@ -172,13 +172,17 @@ impl Catalog {
         methods
     }
 
+    /// What a client says of a name that is not one of its methods. `names`
+    /// gives each tool's method, or `None` for a tool without one.
     pub fn no_such_tool<'n>(
         &self,
-        names: impl IntoIterator<Item = &'n str>,
+        names: impl IntoIterator<Item = Option<&'n str>>,
         unpack: &str,
     ) -> String {
         let declarations = &self.declarations;
-        let signatures = self.tools.values().zip(names).map(|(tool, name)| {
+        let methods = self.tools.values().zip(names);
+        let methods = methods.filter_map(|(tool, name)| Some((tool, name?)));
+        let signatures = methods.map(|(tool, name)| {
             let alternatives = match declarations.expanded(&tool.input.value) {
                 Type::Union(items) => items.as_slice(),
                 value => std::slice::from_ref(value),
