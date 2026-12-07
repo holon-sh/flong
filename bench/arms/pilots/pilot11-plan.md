@@ -223,3 +223,13 @@ Projected agent spend:
 
 The cap for stages 3 and 5 rises to $84, keeping about $18 of the key's balance in reserve. Nothing about outcomes
 was looked at.
+
+## Interim look (recorded before it was taken, 7 December, during stage 2)
+
+At the author's request, a one-page summary reports stage 1's MCPMark results (Haiku: complete and graded by
+MCPMark's scripts). Nothing that remains can change for a result:
+- stages 2 and 3 run as registered;
+- stage 5 depends only on spend;
+- the grading rule is fixed (amendment 4).
+
+No MCP-Atlas result of pilot 11 exists yet (its answers are ungraded), and no Sonnet or Opus result is looked at.
