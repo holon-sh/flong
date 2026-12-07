@@ -145,3 +145,18 @@ As in pilot 10 unless stated otherwise.
 | L11 | In every arm the first request's cache reads average under 5% of its prompt | this design |
 | G1 | Gemini, MCPMark: `flong-next` has fewer wrong-tool-name failures per episode than `raw` | pilots 7 to 10 |
 | G2 | Gemini, MCPMark: `flong-next`'s cost per successful run is below `raw`'s (point estimate; not a test) | Haiku in pilots 7 to 10 |
+
+## Amendment 1: the Gemini stage, on cost (7 December, before any stage 4 episode)
+
+The Gemini smoke test (`results/pilot-v11-gemini-smoke`, not analysed) cost $0.11 per episode on a filesystem task and
+$1.27 on a PostgreSQL task (50 turns, with no cached input: Gemini's implicit cache never hit). The registered
+fallback, one run on 26 tasks drawn from all of MCPMark, would give about four complete pairs under the $5 cap.
+That is too few to read, so the stage changes, on cost alone:
+- **Tasks:** stage 4 runs only MCPMark's 30 filesystem tasks, in this order, drawn with seed 11:
+  filesystem/papers/find_math_paper, filesystem/file_context/pattern_matching, filesystem/folder_structure/structure_analysis, filesystem/file_property/time_classification, filesystem/student_database/english_talent, filesystem/file_property/size_classification, filesystem/votenet/debugging, filesystem/file_context/file_merging, filesystem/student_database/duplicate_name, filesystem/desktop/music_report, filesystem/file_context/uppercase, filesystem/file_context/file_splitting, filesystem/desktop/project_management, filesystem/desktop/timeline_extraction, filesystem/desktop_template/contact_information, filesystem/threestudio/requirements_completion, filesystem/desktop_template/budget_computation, filesystem/papers/organize_legacy_papers, filesystem/legal_document/dispute_review, filesystem/student_database/gradebased_score, filesystem/desktop_template/file_arrangement, filesystem/file_context/duplicates_searching, filesystem/papers/author_folders, filesystem/legal_document/individual_comments, filesystem/threestudio/output_analysis, filesystem/votenet/requirements_writing, filesystem/threestudio/code_locating, filesystem/legal_document/solution_tracing, filesystem/votenet/dataset_comparison, filesystem/folder_structure/structure_mirror.
+- **Arms and runs:** `raw` and `flong-next`, one run, both arms of a task back to back, as registered.
+- **Cap:** $4.50, lower than registered, because about $5 of Gemini credit remains.
+- **Analysis:** complete pairs only, as registered. G1 and G2 apply to these tasks.
+- **Smoke test:** its second PostgreSQL episode was stopped to save credit. The smoke test is not analysed.
+
+Nothing about any outcome has been seen: no stage 4 episode has run.
