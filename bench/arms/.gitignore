@@ -3,3 +3,4 @@ results/*/*/workspaces/
 .work/
 .venv/
 __pycache__/
+results/**/runs.jsonl.lock
