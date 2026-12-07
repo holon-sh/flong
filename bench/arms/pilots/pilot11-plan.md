@@ -205,3 +205,21 @@ is used throughout (`src/judge-gemini.mts`; outputs in `results/pilot-v*/judge-m
 - **Already known:** the earlier pilots' outcomes are known under both Sonnet and Gemini at default temperature, with
   the same direction everywhere.
 - **Reporting:** the paper reports both judges for every comparison.
+
+## Amendment 5: the agent budget for stage 3, on cost (7 December, during stage 2, before any Opus episode)
+
+Stage 2's gate passed:
+- no harness errors;
+- no first-request cache reads;
+- MCPMark within 6% of its estimate;
+- MCP-Atlas 18-40% over its estimate, because the 19 working tasks cost more than the 35-task average the estimate
+  used.
+
+Projected agent spend:
+- Haiku: $22.7 (actual);
+- Sonnet: $24.4;
+- Opus: $32.2;
+- total: $79.3, just over the $78 cap. The guard would stop stage 3's last jobs and leave Opus incomplete.
+
+The cap for stages 3 and 5 rises to $84, keeping about $18 of the key's balance in reserve. Nothing about outcomes
+was looked at.
