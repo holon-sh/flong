@@ -153,12 +153,12 @@ pub struct Shape {
 
 pub struct Tool {
     pub input: Shape,
-    pub output: Option<Shape>,
+    pub returns: Returns<Shape>,
 }
 
 impl Tool {
     pub fn shapes(&self) -> impl Iterator<Item = &Shape> {
-        iter::once(&self.input).chain(&self.output)
+        iter::once(&self.input).chain(self.returns.output())
     }
 }
 
@@ -175,37 +175,30 @@ pub enum Returns<T> {
     /// SDK answers it: its content blocks, and its structured content of the output schema. A tool whose output is a
     /// single string field resolves to this: programs read a result through its content blocks
     /// (`result.content[0].text`) before its declared type, and a structured `{content: string}` broke them.
-    Result,
+    Result(T),
     /// The whole result, its content blocks: the tool declares no output schema.
     Content,
 }
 
 impl<T> Returns<T> {
-    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Returns<U> {
+    /// The output schema, unless the tool declares none.
+    pub fn output(&self) -> Option<&T> {
+        match self {
+            Returns::Structured(output) | Returns::Result(output) => Some(output),
+            Returns::Content => None,
+        }
+    }
+
+    pub fn map<'t, U>(&'t self, f: impl FnOnce(&'t T) -> U) -> Returns<U> {
         match self {
             Returns::Structured(output) => Returns::Structured(f(output)),
-            Returns::Result => Returns::Result,
+            Returns::Result(output) => Returns::Result(f(output)),
             Returns::Content => Returns::Content,
         }
     }
 }
 
 impl Catalog {
-    pub fn returns<'c>(&self, tool: &'c Tool) -> Returns<&'c Shape> {
-        let Some(output) = &tool.output else {
-            return Returns::Content;
-        };
-        let declarations = &self.declarations;
-        let text = |field: &&Field| *declarations.expanded(&field.value) == Type::String;
-        match declarations.object(&output.value) {
-            Some(Merged {
-                fields,
-                open: false,
-            }) if matches!(fields.as_slice(), [field] if text(field)) => Returns::Result,
-            _ => Returns::Structured(output),
-        }
-    }
-
     pub fn methods(&self, name: fn(&str) -> String) -> Vec<String> {
         let mut names = Allocator::reserving(&["Caller", "Outputs"]);
         let mut methods: Vec<String> = self.tools.keys().map(|tool| name(tool)).collect();
@@ -270,12 +263,21 @@ pub fn parse_catalog(
     let mut declarations = Declarations::default();
     let inputs = share(inputs, declares, &cyclic, &mut declarations);
     let mut outputs = share(outputs, declares, &cyclic, &mut declarations).into_iter();
+    let text = |field: &&Field| *declarations.expanded(&field.value) == Type::String;
+    let one_string = |output: &Shape| {
+        matches!(declarations.object(&output.value), Some(Merged { fields, open: false })
+            if matches!(fields.as_slice(), [field] if text(field)))
+    };
     let tools = tools
         .iter()
         .zip(inputs)
         .map(|((name, tool), input)| {
-            let output = tool.output.as_ref().and_then(|_| outputs.next());
-            (name.clone(), Tool { input, output })
+            let returns = match tool.output.as_ref().and_then(|_| outputs.next()) {
+                Some(output) if one_string(&output) => Returns::Result(output),
+                Some(output) => Returns::Structured(output),
+                None => Returns::Content,
+            };
+            (name.clone(), Tool { input, returns })
         })
         .collect();
     Ok(Catalog {

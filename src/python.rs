@@ -550,7 +550,7 @@ fn write_method(
             let result = format!("_typing.cast({cast}, _structured({name}, {call}))");
             (output.as_str(), returned, result)
         }
-        Returns::Result => {
+        Returns::Result(_) => {
             let result = format!("_whole({name}, {call})");
             ("_CallToolResult", "_CallToolResult".into(), result)
         }
@@ -698,26 +698,22 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         }
         let (input, arguments) = emitter.input(&tool.input.value, &format!("{prefix}Input"));
         let output = format!("{prefix}Output");
-        let returns = catalog
-            .returns(tool)
+        let returns = tool
+            .returns
             .map(|shape| emitter.render(&shape.value, &output));
         let listed = &tools[name];
         let (defined, stub) = write_method(spelling, name, listed, method, &arguments, &returns);
         body.push(defined);
         declared.push(stub);
-        docs.extend(write_doc(
-            method,
-            listed,
-            matches!(returns, Returns::Result),
-        ));
+        let whole = matches!(returns, Returns::Result(_));
+        docs.extend(write_doc(method, listed, whole));
         let output = match returns {
-            Returns::Structured(output) => Some(output),
-            Returns::Result | Returns::Content => None,
+            Returns::Structured(output) => output,
+            Returns::Result(_) | Returns::Content => "_CallToolResult".into(),
         };
-        let untyped = output.is_none();
-        let rendered = [input].into_iter().chain(output);
-        for (i, (shape, rendered)) in tool.shapes().zip(rendered).enumerate() {
-            exports[i].push(format!("    {method}: {alias} = {rendered}"));
+        exports[0].push(format!("    {method}: {alias} = {input}"));
+        exports[1].push(format!("    {method}: {alias} = {output}"));
+        for (i, shape) in tool.shapes().enumerate() {
             let mut types = Vec::new();
             for Field { name, value, .. } in &shape.named {
                 if identifier(name) {
@@ -729,9 +725,6 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
             if !types.is_empty() {
                 exports[i + 2].push(block(&format!("    class {method}:"), &types, "        "));
             }
-        }
-        if untyped {
-            exports[1].push(format!("    {method}: {alias} = _CallToolResult"));
         }
     }
     let types = emitter.shapes;

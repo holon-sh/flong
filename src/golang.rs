@@ -409,13 +409,13 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> St
     {
         let called = quoted(name);
         let structured = format!("structured[{output}](ctx, c.Caller, {called}, input)");
-        let (returned, body, within) = match catalog.returns(shared) {
+        let (returned, body, within) = match shared.returns {
             Returns::Structured(_) => (
                 output.as_str(),
                 format!("_, output, err := {structured}\n\treturn output, err"),
                 "",
             ),
-            Returns::Result => (
+            Returns::Result(_) => (
                 "*mcp.CallToolResult",
                 format!("result, _, err := {structured}\n\treturn result, err"),
                 "StructuredContent.",

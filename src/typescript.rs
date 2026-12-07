@@ -279,7 +279,7 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
     let mut docs = String::from("export interface Docs {\n");
     for (name, tool) in &catalog.tools {
         write_summary(&mut exports[0], &tools[name]);
-        let whole = matches!(catalog.returns(tool), Returns::Result);
+        let whole = matches!(tool.returns, Returns::Result(_));
         write_doc(&mut docs, name, &tools[name], whole);
         for (index, shape) in tool.shapes().enumerate() {
             for &id in &shape.declared {
@@ -302,7 +302,7 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
             write_object(&mut exports[index + 2], &shape.named, None, scope);
             exports[index + 2].push_str(";\n");
         }
-        if tool.output.is_none() {
+        if let Returns::Content = tool.returns {
             let _ = writeln!(exports[1], "  {}: ContentResult;", key(name));
         }
     }
@@ -311,7 +311,7 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
     let untyped = catalog
         .tools
         .values()
-        .any(|tool| !matches!(catalog.returns(tool), Returns::Structured(_)));
+        .any(|tool| !matches!(tool.returns, Returns::Structured(_)));
     let content_result = if untyped { IMPORT_CONTENT_RESULT } else { "" };
     [
         format!(
@@ -331,7 +331,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     let whole = catalog
         .tools
         .iter()
-        .filter(|(_, tool)| matches!(catalog.returns(tool), Returns::Result));
+        .filter(|(_, tool)| matches!(tool.returns, Returns::Result(_)));
     let whole: Vec<String> = whole.map(|(name, _)| quoted(name)).collect();
     let whole = whole.join(", ");
     let tools = quoted(&encode_tools(tools));
