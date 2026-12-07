@@ -890,46 +890,36 @@ fn clients_document_what_each_tools_hints_say_it_does() {
 #[test]
 fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
     // Programs read a result through its content blocks before its declared
-    // type, so a tool whose output is a single string field resolves to the
-    // whole result, its structured content included. Any other output
+    // type, so a tool whose output is a single string field, however the
+    // schema composes it, resolves to the whole result. Any other output
     // resolves to its structured content.
     let text = r#"{"type": "string"}"#;
-    for (output, whole) in [
+    for (content, rest, whole) in [
+        (text, "", true),
         (
-            format!(
-                r#"{{"type": "object", "properties": {{"content": {text}}}, "required": ["content"]}}"#
-            ),
+            r##"{"$ref": "#/$defs/Text"}"##,
+            r#", "$defs": {"Text": {"type": "string"}}"#,
             true,
         ),
         (
-            format!(
-                r##"{{"type": "object", "properties": {{"content": {{"$ref": "#/$defs/Text"}}}}, "$defs": {{"Text": {text}}}}}"##
-            ),
+            text,
+            r#", "allOf": [{"properties": {"content": {"type": "string", "minLength": 1}}}]"#,
             true,
         ),
         (
-            format!(
-                r#"{{"type": "object", "properties": {{"content": {text}, "size": {{"type": "integer"}}}}}}"#
-            ),
+            text,
+            r#", "allOf": [{"properties": {"pages": {"type": "integer"}}}]"#,
             false,
         ),
         (
-            format!(
-                r#"{{"type": "object", "properties": {{"content": {text}}}, "allOf": [{{"properties": {{"pages": {{"type": "integer"}}}}, "required": ["pages"]}}]}}"#
-            ),
+            text,
+            r#", "additionalProperties": {"type": "integer"}"#,
             false,
         ),
-        (
-            format!(
-                r#"{{"type": "object", "properties": {{"content": {text}}}, "additionalProperties": {{"type": "integer"}}}}"#
-            ),
-            false,
-        ),
-        (
-            r#"{"type": "object", "properties": {"count": {"type": "integer"}}}"#.into(),
-            false,
-        ),
+        (r#"{"type": "integer"}"#, "", false),
     ] {
+        let output =
+            format!(r#"{{"type": "object", "properties": {{"content": {content}}}{rest}}}"#);
         let tools = format!(r#"[{{"name": "t", "inputSchema": {{}}, "outputSchema": {output}}}]"#);
         let index = &files(&generate("typescript", "x", &tools))["index.d.mts"];
         let resolves = index.contains("  t: ContentResult & { structuredContent: ");

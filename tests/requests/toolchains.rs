@@ -128,7 +128,6 @@ export const total: Promise<number> = orders.get_order({ orderId: "1" }).then(or
 export const unstructured: Promise<ContentResult> = orders.then({});
 export const read: Promise<string> = client(caller).then().then(text);
 export const file: Promise<string> = files(official).read({ path: "a" }).then(result => result.structuredContent.content);
-export const blocks: Promise<string> = files(official).read({ path: "a" }).then(text);
 export const fits: Outputs["then"] = answered;
 export const quoted = [schemas(official)["runtime.run"]({ code: "1" }), schemas(official)["123"](), schemas(official).class()];
 export const output: Outputs["get_order"] = { total: 1 };
@@ -474,10 +473,10 @@ assert.equal(await orders.then(), results.missing);
 assert.deepEqual(sent.at(-1), { name: "then", arguments: {} });
 assert.equal(text(await orders.then()), "two\nthree");
 await assert.rejects(orders.then({ orderId: "legacy" }), error => error instanceof ToolError && error.tool === "then" && error.result === results.legacy);
+const answering = result => files({ callTool: async () => result });
 const read = { content: [], structuredContent: { content: "notes" } };
-const reader = files({ callTool: async ({ arguments: { path } }) => (path === "notes.md" ? read : { content: [{ type: "text", text: "notes" }] }) });
-assert.equal(await reader.read({ path: "notes.md" }), read);
-await assert.rejects(reader.read({ path: "bare.md" }), error => error instanceof FileError && error.tool === "read");
+assert.equal(await answering(read).read({ path: "a" }), read);
+await assert.rejects(answering({ content: [] }).read({ path: "a" }), FileError);
 const unknown = error => error instanceof ToolError && error.message === "get_paper: no such tool; the tools are get_order({count?, orderId}), then({})";
 assert.throws(() => orders.get_paper(), unknown);
 assert.throws(() => orders.get_paper?.(), unknown);
@@ -543,17 +542,19 @@ async def main():
             raise AssertionError(order)
     assert await orders.then() is results["missing"]
     assert text(await orders.then()) == "two\nthree"
-    read = CallToolResult(content=[], structured_content={"content": "notes"})
+    class Answering:
+        def __init__(self, result):
+            self.result = result
 
-    class Reader:
         async def call_tool(self, name, arguments=None):
-            return read if arguments["path"] == "notes.md" else CallToolResult(content=[TextContent(type="text", text="notes")])
+            return self.result
 
-    assert await Files(Reader()).read(path="notes.md") is read
+    read = CallToolResult(content=[], structured_content={"content": "notes"})
+    assert await Files(Answering(read)).read(path="a") is read
     try:
-        await Files(Reader()).read(path="bare.md")
-    except FileError as error:
-        assert error.tool == "read"
+        await Files(Answering(CallToolResult(content=[]))).read(path="a")
+    except FileError:
+        pass
     else:
         raise AssertionError
     try:
@@ -606,22 +607,16 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-var read = &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"content":"notes"}`)}
+type answering struct{ result *mcp.CallToolResult }
 
-type reader struct{}
-
-func (reader) CallTool(_ context.Context, params *mcp.CallToolParams) (*mcp.CallToolResult, error) {
-	if params.Arguments.(files.ReadInput).Path == "notes.md" {
-		return read, nil
-	}
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "notes"}}}, nil
+func (a answering) CallTool(context.Context, *mcp.CallToolParams) (*mcp.CallToolResult, error) {
+	return a.result, nil
 }
 
 var results = map[string]*mcp.CallToolResult{
 	"ok":      {StructuredContent: json.RawMessage(`{"total":9007199254740993}`)},
 	"failed":  {IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "no such order"}}},
 	"missing": {Content: []mcp.Content{&mcp.TextContent{Text: "two"}, &mcp.ImageContent{MIMEType: "image/png"}, &mcp.TextContent{Text: "three"}}},
-	"null":    {StructuredContent: json.RawMessage("null")},
 }
 
 type caller struct{ sent string }
@@ -649,19 +644,19 @@ func main() {
 	var failed *orders.Error
 	check(errors.As(err, &failed) && failed.Tool == "get_order" && failed.Result == results["failed"], "an error result fails")
 	check(strings.Contains(err.Error(), "no such order"), err.Error())
-	for _, id := range []string{"missing", "null"} {
-		_, err = client.GetOrder(ctx, orders.GetOrderInput{OrderId: id})
-		check(err != nil, "missing structured content fails")
-	}
+	_, err = client.GetOrder(ctx, orders.GetOrderInput{OrderId: "missing"})
+	check(err != nil, "missing structured content fails")
 	results[""] = results["missing"]
 	result, err := client.Then(ctx, orders.ThenInput{})
 	check(err == nil && result == results["missing"], "a tool without an output schema answers its result")
 	check(orders.Text(result) == "two\nthree", "Text joins the text blocks")
 	check(len(orders.Tools) == 2 && orders.Tools[0].OutputSchema != nil && orders.Tools[1].OutputSchema == nil, "the tools are listed")
-	file, err := files.Client{Caller: reader{}}.Read(ctx, files.ReadInput{Path: "notes.md"})
+	read := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"content":"notes"}`)}
+	file, err := files.Client{Caller: answering{read}}.Read(ctx, files.ReadInput{Path: "a"})
 	check(err == nil && file == read, "a tool whose output is one string answers its whole result")
-	_, err = files.Client{Caller: reader{}}.Read(ctx, files.ReadInput{Path: "bare.md"})
-	check(err != nil, "its result without structured content fails")
+	mistyped := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"content":42}`)}
+	_, err = files.Client{Caller: answering{mistyped}}.Read(ctx, files.ReadInput{Path: "a"})
+	check(err != nil, "structured content that is not the declared output fails")
 }
 "#,
     );

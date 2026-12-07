@@ -100,6 +100,15 @@ impl Declarations {
         }
     }
 
+    /// The fields of an object type, or of an intersection of object types.
+    pub fn object<'t>(&'t self, value: &'t Type) -> Option<Merged<'t>> {
+        let items = match self.expanded(value) {
+            Type::Intersection(items) => items.as_slice(),
+            value => std::slice::from_ref(value),
+        };
+        self.merged(items, |_| true)
+    }
+
     pub fn merged<'t>(
         &'t self,
         items: &'t [Type],
@@ -187,12 +196,12 @@ impl Catalog {
             return Returns::Content;
         };
         let declarations = &self.declarations;
-        let text = |field: &Field| *declarations.expanded(&field.value) == Type::String;
-        match declarations.expanded(&output.value) {
-            Type::Object {
+        let text = |field: &&Field| *declarations.expanded(&field.value) == Type::String;
+        match declarations.object(&output.value) {
+            Some(Merged {
                 fields,
-                rest: Rest::Implicit | Rest::Closed,
-            } if matches!(fields.as_slice(), [field] if text(field)) => Returns::Result,
+                open: false,
+            }) if matches!(fields.as_slice(), [field] if text(field)) => Returns::Result,
             _ => Returns::Structured(output),
         }
     }
@@ -222,11 +231,7 @@ impl Catalog {
                 value => std::slice::from_ref(value),
             };
             let alternatives = alternatives.iter().map(|alternative| {
-                let items = match declarations.expanded(alternative) {
-                    Type::Intersection(items) => items.as_slice(),
-                    value => std::slice::from_ref(value),
-                };
-                let Some(merged) = declarations.merged(items, |_| true) else {
+                let Some(merged) = declarations.object(alternative) else {
                     return "...".to_string();
                 };
                 let fields = merged.fields.iter().map(|field| {

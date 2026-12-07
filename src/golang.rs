@@ -118,41 +118,21 @@ func call(ctx context.Context, caller Caller, name string, input any) (*mcp.Call
 }
 ";
 
-const STRUCTURED_CONTENT: &str = r#"
-func structuredContent(name string, result *mcp.CallToolResult) ([]byte, error) {
-	data, err := json.Marshal(result.StructuredContent)
-	if err == nil && string(data) == "null" {
-		err = fmt.Errorf("%s: no structured content", name)
-	}
-	return data, err
-}
-"#;
-
 const STRUCTURED: &str = r#"
-func structured[Output any](ctx context.Context, caller Caller, name string, input any) (Output, error) {
+func structured[Output any](ctx context.Context, caller Caller, name string, input any) (*mcp.CallToolResult, Output, error) {
 	var output Output
 	result, err := call(ctx, caller, name, input)
 	if err != nil {
-		return output, err
+		return nil, output, err
 	}
-	data, err := structuredContent(name, result)
+	data, err := json.Marshal(result.StructuredContent)
 	if err != nil {
-		return output, err
+		return nil, output, err
 	}
-	return output, json.Unmarshal(data, &output)
-}
-"#;
-
-const WHOLE: &str = r#"
-func whole(ctx context.Context, caller Caller, name string, input any) (*mcp.CallToolResult, error) {
-	result, err := call(ctx, caller, name, input)
-	if err != nil {
-		return nil, err
+	if string(data) == "null" {
+		return nil, output, fmt.Errorf("%s: no structured content", name)
 	}
-	if _, err := structuredContent(name, result); err != nil {
-		return nil, err
-	}
-	return result, nil
+	return result, output, json.Unmarshal(data, &output)
 }
 "#;
 
@@ -380,12 +360,7 @@ impl Writer<'_> {
     fn write_types(&mut self, catalog: &Catalog, symbols: &[[String; 3]]) -> String {
         let mut types = String::new();
         for (tool, [_, input, output]) in catalog.tools.values().zip(symbols) {
-            let typed = match catalog.returns(tool) {
-                Returns::Structured(shape) => Some(shape),
-                Returns::Result | Returns::Content => None,
-            };
-            let shapes = std::iter::once(&tool.input).chain(typed);
-            for (shape, symbol) in shapes.zip([input, output]) {
+            for (shape, symbol) in tool.shapes().zip([input, output]) {
                 for &id in &shape.declared {
                     let Declaration { value, cyclic, .. } = &catalog.declarations[id];
                     let recursive = *cyclic && self.declared(id).form != Form::Raw;
@@ -408,20 +383,12 @@ impl Writer<'_> {
 }
 
 fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> String {
-    let modes: Vec<Returns<_>> = catalog
-        .tools
-        .values()
-        .map(|tool| catalog.returns(tool))
-        .collect();
-    let structured = modes
-        .iter()
-        .any(|mode| matches!(mode, Returns::Structured(_)));
-    let whole = modes.iter().any(|mode| matches!(mode, Returns::Result));
+    let structured = tools.values().any(|tool| tool.output.is_some());
     let mut imports = vec!["\"context\""];
     if !tools.is_empty() {
         imports.push("\"encoding/json\"");
     }
-    if structured || whole {
+    if structured {
         imports.push("\"fmt\"");
     }
     imports.push("\"strings\"");
@@ -433,21 +400,31 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> St
     if !tools.is_empty() {
         client.push_str(CALL);
     }
-    if structured || whole {
-        client.push_str(STRUCTURED_CONTENT);
-    }
     if structured {
         client.push_str(STRUCTURED);
     }
-    if whole {
-        client.push_str(WHOLE);
-    }
     let mut listed = String::new();
-    for (((name, tool), [method, input, output]), mode) in tools.iter().zip(symbols).zip(&modes) {
-        let (returned, call, within) = match mode {
-            Returns::Structured(_) => (output.as_str(), format!("structured[{output}]"), ""),
-            Returns::Result => ("*mcp.CallToolResult", "whole".into(), "StructuredContent."),
-            Returns::Content => ("*mcp.CallToolResult", "call".into(), ""),
+    for (((name, tool), [method, input, output]), shared) in
+        tools.iter().zip(symbols).zip(catalog.tools.values())
+    {
+        let called = quoted(name);
+        let structured = format!("structured[{output}](ctx, c.Caller, {called}, input)");
+        let (returned, body, within) = match catalog.returns(shared) {
+            Returns::Structured(_) => (
+                output.as_str(),
+                format!("_, output, err := {structured}\n\treturn output, err"),
+                "",
+            ),
+            Returns::Result => (
+                "*mcp.CallToolResult",
+                format!("result, _, err := {structured}\n\treturn result, err"),
+                "StructuredContent.",
+            ),
+            Returns::Content => (
+                "*mcp.CallToolResult",
+                format!("return call(ctx, c.Caller, {called}, input)"),
+                "",
+            ),
         };
         let Doc {
             description,
@@ -475,14 +452,13 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> St
             let line = format!("// {line}");
             let _ = writeln!(client, "{}", line.trim_end());
         }
-        let name = quoted(name);
         let _ = write!(
             client,
-            "func (c Client) {method}(ctx context.Context, input {input}) ({returned}, error) {{\n\treturn {call}(ctx, c.Caller, {name}, input)\n}}\n"
+            "func (c Client) {method}(ctx context.Context, input {input}) ({returned}, error) {{\n\t{body}\n}}\n"
         );
         let schema = |schema: &Value| format!("json.RawMessage({})", quoted(&encode(schema)));
         let input = schema(&tool.input);
-        let _ = write!(listed, "\t{{Name: {name}, InputSchema: {input}");
+        let _ = write!(listed, "\t{{Name: {called}, InputSchema: {input}");
         if let Some(output) = &tool.output {
             let _ = write!(listed, ", OutputSchema: {}", schema(output));
         }
