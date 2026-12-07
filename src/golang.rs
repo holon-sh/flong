@@ -9,7 +9,7 @@ use crate::names::{
 };
 use crate::schema::{self, Kind as Schema, LiteralKind, Parsed};
 use crate::share::{
-    Catalog, Declaration, DeclarationId, Declarations, Field, Merged, Rest, Scope, Type,
+    Catalog, Declaration, DeclarationId, Declarations, Field, Merged, Rest, Returns, Scope, Type,
 };
 use crate::tools::{Doc, Refusal, Tools, doc, hint_section, paragraphs, plain, section};
 
@@ -118,6 +118,16 @@ func call(ctx context.Context, caller Caller, name string, input any) (*mcp.Call
 }
 ";
 
+const STRUCTURED_CONTENT: &str = r#"
+func structuredContent(name string, result *mcp.CallToolResult) ([]byte, error) {
+	data, err := json.Marshal(result.StructuredContent)
+	if err == nil && string(data) == "null" {
+		err = fmt.Errorf("%s: no structured content", name)
+	}
+	return data, err
+}
+"#;
+
 const STRUCTURED: &str = r#"
 func structured[Output any](ctx context.Context, caller Caller, name string, input any) (Output, error) {
 	var output Output
@@ -125,14 +135,24 @@ func structured[Output any](ctx context.Context, caller Caller, name string, inp
 	if err != nil {
 		return output, err
 	}
-	data, err := json.Marshal(result.StructuredContent)
+	data, err := structuredContent(name, result)
 	if err != nil {
 		return output, err
 	}
-	if string(data) == "null" {
-		return output, fmt.Errorf("%s: no structured content", name)
-	}
 	return output, json.Unmarshal(data, &output)
+}
+"#;
+
+const WHOLE: &str = r#"
+func whole(ctx context.Context, caller Caller, name string, input any) (*mcp.CallToolResult, error) {
+	result, err := call(ctx, caller, name, input)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := structuredContent(name, result); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 "#;
 
@@ -360,7 +380,12 @@ impl Writer<'_> {
     fn write_types(&mut self, catalog: &Catalog, symbols: &[[String; 3]]) -> String {
         let mut types = String::new();
         for (tool, [_, input, output]) in catalog.tools.values().zip(symbols) {
-            for (shape, symbol) in tool.shapes().zip([input, output]) {
+            let typed = match catalog.returns(tool) {
+                Returns::Structured(shape) => Some(shape),
+                Returns::Result | Returns::Content => None,
+            };
+            let shapes = std::iter::once(&tool.input).chain(typed);
+            for (shape, symbol) in shapes.zip([input, output]) {
                 for &id in &shape.declared {
                     let Declaration { value, cyclic, .. } = &catalog.declarations[id];
                     let recursive = *cyclic && self.declared(id).form != Form::Raw;
@@ -382,13 +407,21 @@ impl Writer<'_> {
     }
 }
 
-fn write_client(tools: &Tools, symbols: &[[String; 3]]) -> String {
-    let structured = tools.values().any(|tool| tool.output.is_some());
+fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> String {
+    let modes: Vec<Returns<_>> = catalog
+        .tools
+        .values()
+        .map(|tool| catalog.returns(tool))
+        .collect();
+    let structured = modes
+        .iter()
+        .any(|mode| matches!(mode, Returns::Structured(_)));
+    let whole = modes.iter().any(|mode| matches!(mode, Returns::Result));
     let mut imports = vec!["\"context\""];
     if !tools.is_empty() {
         imports.push("\"encoding/json\"");
     }
-    if structured {
+    if structured || whole {
         imports.push("\"fmt\"");
     }
     imports.push("\"strings\"");
@@ -400,14 +433,21 @@ fn write_client(tools: &Tools, symbols: &[[String; 3]]) -> String {
     if !tools.is_empty() {
         client.push_str(CALL);
     }
+    if structured || whole {
+        client.push_str(STRUCTURED_CONTENT);
+    }
     if structured {
         client.push_str(STRUCTURED);
     }
+    if whole {
+        client.push_str(WHOLE);
+    }
     let mut listed = String::new();
-    for ((name, tool), [method, input, output]) in tools.iter().zip(symbols) {
-        let (returned, call) = match tool.output {
-            Some(_) => (output.as_str(), format!("structured[{output}]")),
-            None => ("*mcp.CallToolResult", "call".to_string()),
+    for (((name, tool), [method, input, output]), mode) in tools.iter().zip(symbols).zip(&modes) {
+        let (returned, call, within) = match mode {
+            Returns::Structured(_) => (output.as_str(), format!("structured[{output}]"), ""),
+            Returns::Result => ("*mcp.CallToolResult", "whole".into(), "StructuredContent."),
+            Returns::Content => ("*mcp.CallToolResult", "call".into(), ""),
         };
         let Doc {
             description,
@@ -419,7 +459,9 @@ fn write_client(tools: &Tools, symbols: &[[String; 3]]) -> String {
         let lines = paragraphs([
             description,
             section(&["Arguments:"], &arguments, item),
-            section(&["Returns:"], &returns, item),
+            section(&["Returns:"], &returns, |path, note| {
+                item(&format!("{within}{path}"), note)
+            }),
             hint_section(&hints, |hint| format!("  - {hint}")),
         ]);
         let lead = vec![format!("{method} calls the {} tool.", plain(name))];
@@ -474,7 +516,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         json: false,
         optional: false,
     };
-    let client = write_client(tools, &symbols);
+    let client = write_client(catalog, tools, &symbols);
     let types = writer.write_types(catalog, &symbols);
     Ok(vec![
         ("client.go", format!("package {package}\n{client}")),

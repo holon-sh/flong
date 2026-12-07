@@ -8,7 +8,9 @@ use crate::names::{
     Allocator, Map, ascii_escaped, ascii_words, server_identifier, type_identifier, unusable,
 };
 use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
-use crate::share::{Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Scope, Type};
+use crate::share::{
+    Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Returns, Scope, Type,
+};
 use crate::tools::{
     Doc, Refusal, Tool, Tools, description_lines, doc, encode_tools, hint_section, paragraphs,
     plain, section, summary,
@@ -128,10 +130,13 @@ def _complete(tool: _builtins.str, result: _CallToolResult) -> _CallToolResult:
         raise ToolError(tool, result, text(result) or \"tool failed\")
     return result
 
-def _structured(tool: _builtins.str, result: _CallToolResult) -> _typing.Any:
+def _whole(tool: _builtins.str, result: _CallToolResult) -> _CallToolResult:
     if _complete(tool, result).structured_content is None:
         raise ToolError(tool, result, \"the result has no structured content\")
-    return result.structured_content";
+    return result
+
+def _structured(tool: _builtins.str, result: _CallToolResult) -> _typing.Any:
+    return _whole(tool, result).structured_content";
 
 fn identifier(name: &str) -> bool {
     let mut bytes = name.bytes();
@@ -534,18 +539,25 @@ fn write_method(
     tool: &Tool,
     method: &str,
     arguments: &[String],
-    output: Option<&str>,
+    returns: &Returns<String>,
 ) -> (String, String) {
     let name = quoted(name);
     let call = format!("await self._caller.call_tool({name}, {{**arguments}})");
-    let declared = output.unwrap_or("_CallToolResult");
-    let (returned, result) = if output.is_some() {
-        let returned = format!("Outputs.{method}");
-        let cast = quoted(&returned);
-        let result = format!("_typing.cast({cast}, _structured({name}, {call}))");
-        (returned, result)
-    } else {
-        (declared.into(), format!("_complete({name}, {call})"))
+    let (declared, returned, result) = match returns {
+        Returns::Structured(output) => {
+            let returned = format!("Outputs.{method}");
+            let cast = quoted(&returned);
+            let result = format!("_typing.cast({cast}, _structured({name}, {call}))");
+            (output.as_str(), returned, result)
+        }
+        Returns::Result => {
+            let result = format!("_whole({name}, {call})");
+            ("_CallToolResult", "_CallToolResult".into(), result)
+        }
+        Returns::Content => {
+            let result = format!("_complete({name}, {call})");
+            ("_CallToolResult", "_CallToolResult".into(), result)
+        }
     };
     let signature = |argument: &str, returned: &str| {
         format!("    async def {method}(self, /, **arguments: {argument}) -> {returned}:")
@@ -589,7 +601,7 @@ fn write_method(
 
 // A Docs member for the method: the tool's description, a note on each
 // argument and each field of its result, then its hints.
-fn write_doc(method: &str, tool: &Tool) -> Option<String> {
+fn write_doc(method: &str, tool: &Tool, whole: bool) -> Option<String> {
     let Doc {
         description,
         hints,
@@ -598,7 +610,9 @@ fn write_doc(method: &str, tool: &Tool) -> Option<String> {
     } = doc(tool);
     let item = |path: &str, note: &str| format!("    {path}: {note}");
     let arguments = section(&["Args:"], &arguments, item);
-    let returns = section(&["Returns:"], &returns, item);
+    let within = if whole { "structured_content." } else { "" };
+    let field = |path: &str, note: &str| item(&format!("{within}{path}"), note);
+    let returns = section(&["Returns:"], &returns, field);
     let hints = hint_section(&hints, hint);
     let lines = paragraphs([description, arguments, returns, hints]);
     let docstring = docstring(&lines, 4, 4);
@@ -683,20 +697,24 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
             }
         }
         let (input, arguments) = emitter.input(&tool.input.value, &format!("{prefix}Input"));
-        let output = tool.output.as_ref();
-        let output = output.map(|shape| emitter.render(&shape.value, &format!("{prefix}Output")));
+        let output = format!("{prefix}Output");
+        let returns = catalog
+            .returns(tool)
+            .map(|shape| emitter.render(&shape.value, &output));
         let listed = &tools[name];
-        let (defined, stub) = write_method(
-            spelling,
-            name,
-            listed,
-            method,
-            &arguments,
-            output.as_deref(),
-        );
+        let (defined, stub) = write_method(spelling, name, listed, method, &arguments, &returns);
         body.push(defined);
         declared.push(stub);
-        docs.extend(write_doc(method, listed));
+        docs.extend(write_doc(
+            method,
+            listed,
+            matches!(returns, Returns::Result),
+        ));
+        let output = match returns {
+            Returns::Structured(output) => Some(output),
+            Returns::Result | Returns::Content => None,
+        };
+        let untyped = output.is_none();
         let rendered = [input].into_iter().chain(output);
         for (i, (shape, rendered)) in tool.shapes().zip(rendered).enumerate() {
             exports[i].push(format!("    {method}: {alias} = {rendered}"));
@@ -712,7 +730,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
                 exports[i + 2].push(block(&format!("    class {method}:"), &types, "        "));
             }
         }
-        if tool.output.is_none() {
+        if untyped {
             exports[1].push(format!("    {method}: {alias} = _CallToolResult"));
         }
     }

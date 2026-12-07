@@ -158,7 +158,45 @@ pub struct Catalog {
     pub declarations: Declarations,
 }
 
+/// What a tool's method resolves to, `T` standing for the tool's output schema.
+pub enum Returns<T> {
+    /// The result's structured content, of the output schema.
+    Structured(T),
+    /// The whole [result](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-result), as the
+    /// SDK answers it: its content blocks, and its structured content of the output schema. A tool whose output is a
+    /// single string field resolves to this: programs read a result through its content blocks
+    /// (`result.content[0].text`) before its declared type, and a structured `{content: string}` broke them.
+    Result,
+    /// The whole result, its content blocks: the tool declares no output schema.
+    Content,
+}
+
+impl<T> Returns<T> {
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Returns<U> {
+        match self {
+            Returns::Structured(output) => Returns::Structured(f(output)),
+            Returns::Result => Returns::Result,
+            Returns::Content => Returns::Content,
+        }
+    }
+}
+
 impl Catalog {
+    pub fn returns<'c>(&self, tool: &'c Tool) -> Returns<&'c Shape> {
+        let Some(output) = &tool.output else {
+            return Returns::Content;
+        };
+        let declarations = &self.declarations;
+        let text = |field: &Field| *declarations.expanded(&field.value) == Type::String;
+        match declarations.expanded(&output.value) {
+            Type::Object {
+                fields,
+                rest: Rest::Implicit | Rest::Closed,
+            } if matches!(fields.as_slice(), [field] if text(field)) => Returns::Result,
+            _ => Returns::Structured(output),
+        }
+    }
+
     pub fn methods(&self, name: fn(&str) -> String) -> Vec<String> {
         let mut names = Allocator::reserving(&["Caller", "Outputs"]);
         let mut methods: Vec<String> = self.tools.keys().map(|tool| name(tool)).collect();

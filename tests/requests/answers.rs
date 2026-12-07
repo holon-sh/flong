@@ -915,3 +915,53 @@ fn clients_document_what_each_tools_hints_say_it_does() {
         assert!(text.contains(entry), "{target} {file}: {text}");
     }
 }
+
+#[test]
+fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
+    // Programs read a result through its content blocks before its declared
+    // type, so a tool whose output is a single string field resolves to the
+    // whole result, its structured content included. Any other output
+    // resolves to its structured content.
+    let text = r#"{"type": "string"}"#;
+    for (output, whole) in [
+        (
+            format!(
+                r#"{{"type": "object", "properties": {{"content": {text}}}, "required": ["content"]}}"#
+            ),
+            true,
+        ),
+        (
+            format!(
+                r##"{{"type": "object", "properties": {{"content": {{"$ref": "#/$defs/Text"}}}}, "$defs": {{"Text": {text}}}}}"##
+            ),
+            true,
+        ),
+        (
+            format!(
+                r#"{{"type": "object", "properties": {{"content": {text}, "size": {{"type": "integer"}}}}}}"#
+            ),
+            false,
+        ),
+        (
+            format!(
+                r#"{{"type": "object", "properties": {{"content": {text}}}, "allOf": [{{"properties": {{"pages": {{"type": "integer"}}}}, "required": ["pages"]}}]}}"#
+            ),
+            false,
+        ),
+        (
+            format!(
+                r#"{{"type": "object", "properties": {{"content": {text}}}, "additionalProperties": {{"type": "integer"}}}}"#
+            ),
+            false,
+        ),
+        (
+            r#"{"type": "object", "properties": {"count": {"type": "integer"}}}"#.into(),
+            false,
+        ),
+    ] {
+        let tools = format!(r#"[{{"name": "t", "inputSchema": {{}}, "outputSchema": {output}}}]"#);
+        let index = &files(&generate("typescript", "x", &tools))["index.d.mts"];
+        let resolves = index.contains("  t: ContentResult & { structuredContent: ");
+        assert_eq!(resolves, whole, "{output}: {index}");
+    }
+}

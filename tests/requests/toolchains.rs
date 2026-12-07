@@ -7,8 +7,12 @@ use crate::{TARGETS, files, generate, named, strings};
 
 const ORDERS: &str = include_str!("../../testdata/orders.json");
 
-const LISTS: [(&str, &str); 7] = [
+// read's output is a single string field, so it resolves to its whole result.
+const FILES: &str = r#"[{"name": "read", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}, "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}}]"#;
+
+const LISTS: [(&str, &str); 8] = [
     ("orders", ORDERS),
+    ("files", FILES),
     ("mysql", include_str!("../../testdata/nested-types.json")),
     ("schemas", include_str!("../../testdata/kitchen-sink.json")),
     ("shapes", include_str!("../../testdata/shapes.json")),
@@ -112,6 +116,7 @@ import { client, text, tools, ToolError, type Caller, type Client, type ContentR
 import { client as mysql } from "./mysql/index.mjs";
 import { client as empty } from "./empty/index.mjs";
 import { client as schemas } from "./schemas/index.mjs";
+import { client as files } from "./files/index.mjs";
 declare const official: Official;
 declare const answered: CallToolResult;
 const caller: Caller = official;
@@ -122,6 +127,8 @@ export const missing: Inputs["get_order"] = { count: 1 };
 export const total: Promise<number> = orders.get_order({ orderId: "1" }).then(order => order.total);
 export const unstructured: Promise<ContentResult> = orders.then({});
 export const read: Promise<string> = client(caller).then().then(text);
+export const file: Promise<string> = files(official).read({ path: "a" }).then(result => result.structuredContent.content);
+export const blocks: Promise<string> = files(official).read({ path: "a" }).then(text);
 export const fits: Outputs["then"] = answered;
 export const quoted = [schemas(official)["runtime.run"]({ code: "1" }), schemas(official)["123"](), schemas(official).class()];
 export const output: Outputs["get_order"] = { total: 1 };
@@ -223,6 +230,7 @@ fn generated_python_type_checks_against_the_official_client() {
 from mcp.client.session import ClientSession
 from mcp.types import CallToolResult
 
+from files import Files
 from orders import TOOLS, Caller, Inputs, Orders, Outputs, ToolError, text
 from recursion import Inputs as Recursion
 from schemas import Inputs as Schemas
@@ -235,6 +243,7 @@ async def use(client: Client, session: ClientSession) -> float:
     output: Outputs.get_order = await Orders(client).get_order(**minimal)
     unstructured: Outputs.then = await Orders(session).then()
     read: str = text(unstructured)
+    file: CallToolResult = await Files(client).read(path="a")
     await Orders(client).get_order(orderId=1)  # type: ignore[arg-type]
     await Orders(client).get_order()  # type: ignore[call-arg]
     await Orders(client).missing()  # type: ignore[attr-defined]
@@ -403,6 +412,7 @@ func shareCycles(cycle CycleInput, fromC CycleFromCInput, dropped DroppedCycleIn
 fn each_client_returns_what_the_tool_answered_or_fails() {
     let app = Scratch::typescript("typescript-calls");
     app.write_client("typescript", "orders", ORDERS);
+    app.write_client("typescript", "files", FILES);
     app.write_client(
         "typescript",
         "search",
@@ -419,7 +429,8 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
         "2fa-verify",
         "Then",
     ]);
-    let wikipedia = r#"[{"name": "search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "wikipedia_search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "get_article", "inputSchema": {"type": "object"}}, {"name": "wikipedia_get_article", "inputSchema": {"type": "object", "properties": {"lang": {"type": "string"}}}}]"#;
+    // The twins get_article and wikipedia_get_article differ only in an output schema.
+    let wikipedia = r#"[{"name": "search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "wikipedia_search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "get_article", "inputSchema": {"type": "object"}}, {"name": "wikipedia_get_article", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}}]"#;
     let names = r#"[
   ["met_museum", "searchItems", "searchItems"],
   ["met_museum", "search-items", "search-items"],
@@ -445,6 +456,7 @@ import { client, text, tools, ToolError } from "./orders/index.mjs";
 import { client as search } from "./search/index.mjs";
 import { client as metMuseum } from "./met_museum/index.mjs";
 import { client as wikipedia } from "./wikipedia/index.mjs";
+import { client as files, ToolError as FileError } from "./files/index.mjs";
 const sent = [];
 const results = {
   ok: { content: [], structuredContent: { total: 2 } },
@@ -462,6 +474,10 @@ assert.equal(await orders.then(), results.missing);
 assert.deepEqual(sent.at(-1), { name: "then", arguments: {} });
 assert.equal(text(await orders.then()), "two\nthree");
 await assert.rejects(orders.then({ orderId: "legacy" }), error => error instanceof ToolError && error.tool === "then" && error.result === results.legacy);
+const read = { content: [], structuredContent: { content: "notes" } };
+const reader = files({ callTool: async ({ arguments: { path } }) => (path === "notes.md" ? read : { content: [{ type: "text", text: "notes" }] }) });
+assert.equal(await reader.read({ path: "notes.md" }), read);
+await assert.rejects(reader.read({ path: "bare.md" }), error => error instanceof FileError && error.tool === "read");
 const unknown = error => error instanceof ToolError && error.message === "get_paper: no such tool; the tools are get_order({count?, orderId}), then({})";
 assert.throws(() => orders.get_paper(), unknown);
 assert.throws(() => orders.get_paper?.(), unknown);
@@ -487,6 +503,7 @@ assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["ge
 
     let app = Scratch::new("python-calls");
     app.write_client("python", "orders", ORDERS);
+    app.write_client("python", "files", FILES);
     app.write_client("python", "met_museum", &museum);
     app.write_client("python", "wikipedia", wikipedia);
     app.write("names.json", names);
@@ -495,6 +512,7 @@ assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["ge
         r#"import asyncio
 import json
 from mcp.types import CallToolResult, ImageContent, TextContent
+from files import Files, ToolError as FileError
 from met_museum import MetMuseum
 from orders import TOOLS, Orders, ToolError, text
 from wikipedia import Wikipedia
@@ -525,6 +543,19 @@ async def main():
             raise AssertionError(order)
     assert await orders.then() is results["missing"]
     assert text(await orders.then()) == "two\nthree"
+    read = CallToolResult(content=[], structured_content={"content": "notes"})
+
+    class Reader:
+        async def call_tool(self, name, arguments=None):
+            return read if arguments["path"] == "notes.md" else CallToolResult(content=[TextContent(type="text", text="notes")])
+
+    assert await Files(Reader()).read(path="notes.md") is read
+    try:
+        await Files(Reader()).read(path="bare.md")
+    except FileError as error:
+        assert error.tool == "read"
+    else:
+        raise AssertionError
     try:
         orders.get_paper
     except AttributeError as error:
@@ -559,6 +590,7 @@ asyncio.run(main())
 
     let app = Scratch::go("go-calls");
     app.write_client("go", "orders", ORDERS);
+    app.write_client("go", "files", FILES);
     app.write(
         "calls.go",
         r#"package main
@@ -569,9 +601,21 @@ import (
 	"errors"
 	"strings"
 
+	"app/files"
 	"app/orders"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+var read = &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"content":"notes"}`)}
+
+type reader struct{}
+
+func (reader) CallTool(_ context.Context, params *mcp.CallToolParams) (*mcp.CallToolResult, error) {
+	if params.Arguments.(files.ReadInput).Path == "notes.md" {
+		return read, nil
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "notes"}}}, nil
+}
 
 var results = map[string]*mcp.CallToolResult{
 	"ok":      {StructuredContent: json.RawMessage(`{"total":9007199254740993}`)},
@@ -614,6 +658,10 @@ func main() {
 	check(err == nil && result == results["missing"], "a tool without an output schema answers its result")
 	check(orders.Text(result) == "two\nthree", "Text joins the text blocks")
 	check(len(orders.Tools) == 2 && orders.Tools[0].OutputSchema != nil && orders.Tools[1].OutputSchema == nil, "the tools are listed")
+	file, err := files.Client{Caller: reader{}}.Read(ctx, files.ReadInput{Path: "notes.md"})
+	check(err == nil && file == read, "a tool whose output is one string answers its whole result")
+	_, err = files.Client{Caller: reader{}}.Read(ctx, files.ReadInput{Path: "bare.md"})
+	check(err != nil, "its result without structured content fails")
 }
 "#,
     );
