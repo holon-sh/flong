@@ -235,3 +235,50 @@ MCPMark's scripts). Nothing that remains can change for a result:
 No MCP-Atlas result of pilot 11 exists yet (its answers are ungraded), and no Sonnet or Opus result is looked at.
 - **Stage 2** (Sonnet, first 5-9 episodes per arm on each set): no harness errors; no first-request cache reads; MCPMark within 6% of its estimate, MCP-Atlas 18-40% over (the 19 working tasks cost more than the 35-task average; amendment 5). Passed.
 - **Stage 3** (Opus, first 4-7 episodes per arm on MCPMark): no harness errors; no first-request cache reads; cost 4-23% under the estimate. Agent spend at the check: $48.26, projected about $76 against the $84 cap. Passed.
+
+## Outcomes (7 December 2026, after all episodes and grading)
+
+**Episodes and spend.**
+- **Scored episodes:** 2,590, all complete, with no harness errors.
+  - MCPMark: Haiku 1,275, Sonnet 408, Opus 204.
+  - MCP-Atlas: Haiku 475, Sonnet 152, Opus 76.
+- **Agent spend:** $78.54. Stage 5 was skipped by its budget rule.
+- **Grading:**
+  - MCP-Atlas's own judge (Gemini 3.1 Pro, temperature 0) graded all 703 MCP-Atlas answers for $5.56.
+  - The Sonnet judge graded them too, for $4.97.
+  - They agree on 674 of 703 (95.9%, kappa 0.875), and no comparison changes direction between them.
+- **Outputs:** `analysis/final.sh` (e4-*).
+
+**Primary.** `flong-next` against `raw`, cost per successful run (billed), MCP-Atlas under MCP-Atlas's own grader:
+
+| Set | Haiku | Sonnet | Opus |
+| --- | --- | --- | --- |
+| MCPMark | -13.4% (-31.4, +1.8), p_H 0.23 | +4.2% (-2.6, +12.3), p_H 0.23 | -12.8% (-20.9, -5.2), p_H 0.005 |
+| MCP-Atlas (19 working tasks) | -13.9% (-25.9, -1.5) | -2.7% (-15.9, +11.6) | +0.1% (-22.7, +29.1) |
+
+**The 2x2** (geometric mean per task; brevity / typing):
+
+| Set | Haiku | Sonnet | Opus |
+| --- | --- | --- | --- |
+| MCPMark | -7.0% / -3.2% | -5.1% / +8.4% | -10.7% / +5.2% |
+| MCP-Atlas | -0.2% / -6.6% | -4.8% / +1.1% | +4.2% / +4.9% |
+
+**Predictions:**
+
+| | Outcome | Observed |
+| --- | --- | --- |
+| H1 | Not met | -13.4%, p_H 0.23 per successful run; -10.0% (-17.6, -4.0) as the per-task geometric mean |
+| H2 | Met | +4.2% |
+| H3 | Met | -12.8%, p_H 0.005 |
+| H4 | Not met | Brevity below zero in 5 of 6 cells; MCP-Atlas Haiku -0.2% (-8.9, +8.3); Opus MCP-Atlas +4.2% |
+| H5 | Not met | Typing smaller than brevity in 3 of 6 cells; Sonnet +8.4% and Opus +5.2% on MCPMark, intervals above zero |
+| H6 | Partly met | Haiku 0.33 to 0.16, Sonnet 0.30 to 0.19; Opus no wrong names in either arm |
+| H7 | Met | Sonnet envelope misreads 0.00 to 0.07 |
+| H8 | Met | Sonnet runtime guesses 0.31 against 0.01 |
+| H9 | Met | MCPMark -81.3% and -83.8%; MCP-Atlas -92.5% and -93.5% |
+| H10 | Not met | Code mode passed more runs than native tools on MCPMark (p < 0.001); typed against raw p >= 0.25 everywhere |
+| H11 | Met | No first-request cache reads in any arm |
+
+**Exploratory.**
+- On MCP-Atlas, `flong-next`'s programs failed on a tool name more often than raw JSON's: Haiku 0.15 against 0.03, Sonnet 0.24 against 0.13.
+- Sonnet's MCP-Atlas envelope misreads were 0.18 with `flong-next`, against 0.08 with raw JSON.
