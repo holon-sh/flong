@@ -55,7 +55,7 @@ pub fn check(listed: Vec<wire::Tool>) -> Result<String, Refusal> {
             );
         }
         if !tool.hints.any() {
-            let [read_only, destructive, idempotent, open_world] = hints::names();
+            let [read_only, destructive, idempotent, open_world] = hints::HINTS;
             let missing =
                 format!("declares no {read_only}, {destructive}, {idempotent} or {open_world}");
             finding("behavior-hints", "toolannotations", missing);
