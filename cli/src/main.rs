@@ -32,19 +32,13 @@ impl From<String> for Failure {
     }
 }
 
-struct Words<'w> {
-    dir: Option<&'w Path>,
-    servers: Vec<&'w str>,
-    strict: bool,
-}
-
-fn parse(words: &[String]) -> Option<Words<'_>> {
+fn parse(words: &[String]) -> Option<(Option<&Path>, Vec<&str>, bool)> {
     let (mut dir, mut servers, mut strict) = (None, Vec::new(), false);
     let mut words = words.iter();
     while let Some(word) = words.next() {
         if word == "-s" {
             servers.push(words.next()?.as_str());
-        } else if word == "--strict" && !strict {
+        } else if word == "--strict" {
             strict = true;
         } else if dir.is_none() && !word.starts_with('-') {
             dir = Some(Path::new(word));
@@ -52,11 +46,7 @@ fn parse(words: &[String]) -> Option<Words<'_>> {
             return None;
         }
     }
-    Some(Words {
-        dir,
-        servers,
-        strict,
-    })
+    Some((dir, servers, strict))
 }
 
 fn servers<'a>(words: &[&'a str]) -> Result<Vec<Server<'a>>, Failure> {
@@ -71,11 +61,7 @@ type Work<'a> = Box<dyn FnOnce() -> Result<String, Failure> + 'a>;
 
 fn command(words: &[String]) -> Option<Result<(), Failure>> {
     let (verb, rest) = words.split_first()?;
-    let Words {
-        dir,
-        servers: words,
-        strict,
-    } = parse(rest)?;
+    let (dir, words, strict) = parse(rest)?;
     let here = dir.unwrap_or(Path::new("."));
     let work: Work = match (verb.as_str(), dir, words.is_empty(), strict) {
         ("generate", _, false, _) => Box::new(move || {

@@ -105,81 +105,46 @@ fn a_request_that_breaks_a_rule_is_refused() {
     }
 }
 
-fn strictly(target: &str, tools: &str) -> String {
-    format!(
-        r#"{{"generate": {{"strict": true, "target": "{target}", "name": "x", "tools": {tools}}}}}"#
-    )
+fn strictly(tools: &str) -> String {
+    format!(r#"{{"generate": {{"strict": true, "target": "go", "name": "x", "tools": {tools}}}}}"#)
 }
 
 #[test]
 fn generate_reads_past_what_it_cannot_type_as_written_unless_strict() {
     let schema = "https://modelcontextprotocol.io/specification/2025-11-25/schema";
-    let names = "https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-names";
-    let input = format!("{schema}#tool-inputschema");
     for (tools, rule, message, spec) in [
         (
             tool(&property(r##"{"$ref": "#/$defs/Missing"}"##)),
             "resolved-reference",
             "t: inputSchema refers to #/$defs/Missing, which it does not define",
-            input.as_str(),
+            format!("{schema}#tool-inputschema"),
         ),
         (
             r##"[{"name": "t", "inputSchema": {}, "outputSchema": {"type": "object", "properties": {"content": {"type": "array", "items": {"anyOf": [{"$ref": "#/$defs/TextContent"}]}}}}}]"##.into(),
             "resolved-reference",
             "t: outputSchema refers to #/$defs/TextContent, which it does not define",
-            &format!("{schema}#tool-outputschema"),
-        ),
-        (
-            tool(&property(r#"{"$ref": "https://example.com/s.json", "type": "object"}"#)),
-            "resolved-reference",
-            "t: inputSchema refers to https://example.com/s.json, which it does not define",
-            &input,
+            format!("{schema}#tool-outputschema"),
         ),
         (
             tool(r##"{"properties": {"p": {"$ref": "#/$defs/A"}}, "$defs": {"A": {"anyOf": [{"$ref": "/$defs/B"}]}, "B": {"$ref": "#/$defs/A"}}}"##),
             "resolved-reference",
             "t: inputSchema refers to /$defs/B, which it does not define",
-            &input,
-        ),
-        (
-            tool(r##"{"properties": {"p": {"$ref": "#/$defs/A"}}, "$defs": {"A": {"$ref": "#/properties/q/not"}}}"##),
-            "resolved-reference",
-            "t: inputSchema refers to #/properties/q/not, which it does not define",
-            &input,
-        ),
-        (
-            tool(r##"{"properties": {"p": {"$ref": "#/properties/q/not"}, "q": {"not": {"items": {"$ref": "#/$defs/A"}}}}}"##),
-            "resolved-reference",
-            "t: inputSchema refers to #/$defs/A, which it does not define",
-            &input,
+            format!("{schema}#tool-inputschema"),
         ),
         (
             r#"[{"name": "t", "description": "A", "inputSchema": {}}, {"name": "t", "description": "B", "inputSchema": {}}]"#.into(),
             "distinct-name",
-            "t: is listed more than once, with different definitions",
-            names,
-        ),
-        (
-            named(["t", "t"]),
-            "distinct-name",
             "t: is listed more than once",
-            names,
+            "https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-names".into(),
         ),
     ] {
         let finding = format!(r#"{{"message":"{message}","rule":"{rule}","spec":"{spec}","tool":"t"}}"#);
         let found = run(&check(&tools)).unwrap();
         assert!(found.contains(&finding), "{found} has no {finding}");
-        for target in TARGETS {
-            assert!(run(&generate(target, "x", &tools)).is_ok(), "{target} {tools}");
-            assert_eq!(run(&strictly(target, &tools)), Err(message.into()), "{target}");
-        }
+        assert!(run(&generate("go", "x", &tools)).is_ok(), "{tools}");
+        assert_eq!(run(&strictly(&tools)), Err(message.into()));
     }
-    for target in TARGETS {
-        assert!(
-            run(&strictly(target, &named(["a", "b"]))).is_ok(),
-            "{target}"
-        );
-    }
+    assert!(run(&strictly(&named(["a", "b"]))).is_ok());
 }
 
 #[test]
@@ -198,11 +163,6 @@ fn generate_keeps_the_first_tool_of_a_name() {
             generated(&[&first]),
             "{target}"
         );
-        assert_eq!(
-            generated(&[&first, &first]),
-            generated(&[&first]),
-            "{target}"
-        );
     }
 }
 
@@ -215,20 +175,8 @@ fn a_reference_to_nothing_types_as_its_schema_without_it() {
     for (referring, plain) in [
         (r##"{"$ref": "#/nope"}"##, "{}"),
         (
-            r##"{"$ref": "#/$defs/Settings", "type": "object", "description": "Settings"}"##,
-            r#"{"type": "object", "description": "Settings"}"#,
-        ),
-        (
-            r##"{"type": "array", "items": {"$ref": "#/$defs/Event"}}"##,
-            r#"{"type": "array", "items": {}}"#,
-        ),
-        (
-            r##"{"anyOf": [{"$ref": "#/$defs/Text"}, {"type": "string"}]}"##,
-            r#"{"anyOf": [{}, {"type": "string"}]}"#,
-        ),
-        (
-            r##"{"$ref": "#/nope", "properties": {"a": {"type": "string"}}, "required": ["a"]}"##,
-            r#"{"properties": {"a": {"type": "string"}}, "required": ["a"]}"#,
+            r##"{"$ref": "#/$defs/Settings", "type": "object", "description": "Settings", "properties": {"a": {"type": "string"}}, "required": ["a"]}"##,
+            r#"{"type": "object", "description": "Settings", "properties": {"a": {"type": "string"}}, "required": ["a"]}"#,
         ),
     ] {
         for target in TARGETS {

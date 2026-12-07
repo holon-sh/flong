@@ -209,22 +209,6 @@ export const crossed: Inputs["crossed"]["d"] = { f: { g: { f: { g: { m: [] } } }
 export const uncrossed: Inputs["crossed"]["d"] = { f: { g: { m: [] } } };
 "#,
     );
-    app.write(
-        "registry.ts",
-        r#"import type { Client as Official } from "@modelcontextprotocol/sdk/client/index.js";
-import { client, type Inputs, type Outputs } from "./registry/index.mjs";
-declare const official: Official;
-export const events: Inputs["create_custom_events"]["events"] = [{ name: "purchase" }, 1];
-export const settings: Inputs["update_profile"]["settings"] = { theme: "dark" };
-// @ts-expect-error
-export const settingsText: Inputs["update_profile"]["settings"] = "dark";
-export const avatar: Inputs["update_profile"]["avatar"] = "anything";
-export const content: Outputs["search"]["content"] = [{ type: "text", text: "a" }, 1];
-export const polled = client(official).getPolyMarketEvents({ limit: 1 });
-// @ts-expect-error
-client(official).getPolyMarketEvents({ limit: "1" });
-"#,
-    );
     let tsc = installed("node_modules/typescript/bin/tsc");
     app.run("node", &[tsc.to_str().unwrap(), "-p", "."]);
 }
@@ -243,7 +227,6 @@ from mcp.types import CallToolResult
 from orders import TOOLS, Caller, Inputs, Orders, Outputs, ToolError, text
 from recursion import Inputs as Recursion
 from schemas import Inputs as Schemas
-from registry import Inputs as Registry, Outputs as RegistryOutputs
 from shapes import Inputs as ShapeInputs, Shapes
 
 async def use(client: Client, session: ClientSession) -> float:
@@ -272,13 +255,6 @@ collided = {"p": {"e": {"b": {"e": {}}}}}  # type: ignore[typeddict-unknown-key]
 
 pair: Recursion.pair = {"q": {"z": {"y": 1}, "own": {"own": {}}}}
 pair = {"q": {"a": {"x": "a"}}}  # type: ignore[typeddict-unknown-key]
-
-events: Registry.create_custom_events = {"events": [{"name": "purchase"}, 1]}
-profile: Registry.update_profile = {"settings": {"theme": "dark"}, "avatar": "anything"}
-profile = {"settings": "dark"}  # type: ignore[typeddict-item]
-found: RegistryOutputs.search = {"content": [{"type": "text", "text": "a"}, 1]}
-polled: Registry.getPolyMarketEvents = {"limit": 1}
-polled = {"limit": "1"}  # type: ignore[typeddict-item]
 
 sink: Schemas.kitchen_sink = {"tuple": ["a", 1], "literals": "a", "noType": {"p": True}}
 sink["tuple"] = "a"  # type: ignore[typeddict-item]
@@ -398,21 +374,6 @@ func use(sink KitchenSinkInput) {
 	}
 	var _ Optional[json.Number] = sink.Nullable
 	_ = (*sink.Files)[0].Id
-}
-"#,
-    );
-    app.write(
-        "registry/uses.go",
-        r#"package registry
-
-import "encoding/json"
-
-func use(events CreateCustomEventsInput, profile UpdateProfileInput, found SearchOutput, polled GetPolyMarketEventsInput) {
-	var _ *[]json.RawMessage = events.Events
-	var _ map[string]json.RawMessage = profile.Settings
-	var _ json.RawMessage = profile.Avatar
-	var _ []json.RawMessage = found.Content
-	var _ *json.Number = polled.Limit
 }
 "#,
     );

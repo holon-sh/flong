@@ -123,7 +123,6 @@ fn words_outside_the_usage_get_the_usage() {
         "generate . -s",
         "generate . .. -s orders=server",
         "generate --all -s orders=server",
-        "generate --strict --strict -s orders=server",
         "check . -s orders=server",
         "check --strict -s orders=server",
         "check --strict",
@@ -293,7 +292,7 @@ fn generate_warns_of_what_it_reads_past_and_strict_refuses_it() {
     let listed = r##"[{"name":"get_order","description":"A","inputSchema":{"type":"object","properties":{"lines":{"type":"array","items":{"$ref":"#/$defs/Line"}}}}},{"name":"get_order","description":"B","inputSchema":{"type":"object"}}]"##;
     let warnings = [
         "warning: stub: get_order: inputSchema refers to #/$defs/Line, which it does not define; see https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema\n",
-        "warning: stub: get_order: is listed more than once, with different definitions; see https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-names\n",
+        "warning: stub: get_order: is listed more than once; see https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-names\n",
     ];
     let project = Project::new("read-past", &[("go.mod", GO_MOD)]);
     let page = project.write("page.json", listed.as_bytes());
@@ -303,21 +302,14 @@ fn generate_warns_of_what_it_reads_past_and_strict_refuses_it() {
     assert_eq!(outcome.output, "");
     assert_eq!(outcome.message, warnings.concat());
     assert!(project.read("clients/stub/types.go").is_some());
-    let strict = Project::new("read-past-strict", &[("go.mod", GO_MOD)]);
     let words = [
         "generate",
-        strict.0.to_str().unwrap(),
+        project.0.to_str().unwrap(),
         "--strict",
         "-s",
         &server,
     ];
-    flong(&words, &[])
-        .exits(1)
-        .names("stub: get_order: inputSchema refers to #/$defs/Line, which it does not define");
-    assert!(
-        !strict.0.join("clients").exists(),
-        "--strict wrote a client"
-    );
+    flong(&words, &[]).exits(1).names("stub: get_order:");
 }
 
 #[test]

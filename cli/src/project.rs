@@ -7,7 +7,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use crate::server::Server;
-use crate::{Failure, shell};
+use crate::{Failure, findings, shell};
 
 struct Language {
     target: &'static str,
@@ -172,7 +172,9 @@ pub fn generate(dir: &Path, servers: &[Server], strict: bool) -> Result<String, 
                 files.push((directory.join(file), text));
             }
         }
-        warnings.push((server.name, read_past(server.name, &tools)?));
+        let mut found = findings::found(server.name, &tools)?;
+        found.retain(|finding| flong::DEGRADING.contains(&finding["rule"].as_str()));
+        warnings.push((server.name, found));
     }
     let package = clients.join("__init__.py");
     if languages.iter().any(|language| language.target == "python") && !package.exists() {
@@ -180,8 +182,8 @@ pub fn generate(dir: &Path, servers: &[Server], strict: bool) -> Result<String, 
     }
     write(&files)?;
     for (server, found) in warnings {
-        for (message, spec) in found {
-            shell::warning(server, &message, &spec);
+        for finding in found {
+            shell::warning(server, &finding["message"], &finding["spec"]);
         }
     }
     let targets: Vec<&str> = languages.iter().map(|language| language.target).collect();
@@ -193,26 +195,6 @@ pub fn generate(dir: &Path, servers: &[Server], strict: bool) -> Result<String, 
     }
     let names: Vec<&str> = servers.iter().map(|server| server.name).collect();
     Ok(format!("Generated clients for {}", names.join(", ")))
-}
-
-/// The findings of a server's tools that its clients were generated in spite
-/// of, each a message and the spec it links to.
-fn read_past(name: &str, tools: impl Display) -> Result<Vec<(String, String)>, Failure> {
-    let request = format!(r#"{{"check":{tools}}}"#);
-    let refused = |message| Failure::refused(format!("{name}: {message}"));
-    let answer = flong::run(request.into_bytes()).map_err(refused)?;
-    let found: Vec<BTreeMap<String, String>> =
-        serde_json::from_str(&answer).expect("check answers with findings");
-    let read_past = found
-        .into_iter()
-        .filter(|finding| flong::DEGRADING.contains(&finding["rule"].as_str()))
-        .map(|mut finding| {
-            (
-                finding.remove("message").unwrap(),
-                finding.remove("spec").unwrap(),
-            )
-        });
-    Ok(read_past.collect())
 }
 
 fn write(files: &[(PathBuf, String)]) -> Result<(), String> {

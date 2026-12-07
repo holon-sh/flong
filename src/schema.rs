@@ -298,18 +298,8 @@ pub fn parse_shape(
             }
         }
     }
-    let mut pending = vec![root];
-    while let Some(value) = pending.pop() {
-        match value {
-            Value::Object(object) => {
-                if let Some(Value::String(name)) = object.get("$ref") {
-                    let _ = parser.resolve(name);
-                }
-                pending.extend(object.values());
-            }
-            Value::Array(items) => pending.extend(items),
-            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
-        }
+    for name in references(root) {
+        parser.resolve(name);
     }
     let value = parser.expand(whole, 0)?;
     let mut named = BTreeMap::new();
@@ -401,64 +391,34 @@ pub fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)
     Some((target, pointer))
 }
 
-/// Keywords whose value is a schema, an array of schemas or an object of
-/// schemas, in [JSON Schema 2020-12](https://json-schema.org/draft/2020-12/json-schema-core#section-10)
-/// and the drafts MCP servers still write.
-const SUBSCHEMA: [&str; 11] = [
-    "additionalItems",
-    "additionalProperties",
-    "contains",
-    "else",
-    "if",
-    "items",
-    "not",
-    "propertyNames",
-    "then",
-    "unevaluatedItems",
-    "unevaluatedProperties",
-];
-const SUBSCHEMAS: [&str; 5] = ["allOf", "anyOf", "items", "oneOf", "prefixItems"];
-const NAMED_SUBSCHEMAS: [&str; 6] = [
-    "$defs",
-    "definitions",
-    "dependentSchemas",
-    "dependencies",
-    "patternProperties",
-    "properties",
-];
+/// Each `$ref` in a value, in document order.
+fn references(root: &Value) -> Vec<&str> {
+    let (mut found, mut pending) = (Vec::new(), vec![root]);
+    while let Some(value) = pending.pop() {
+        match value {
+            Value::Object(object) => {
+                if let Some(Value::String(name)) = object.get("$ref") {
+                    found.push(name.as_str());
+                }
+                pending.extend(object.values().rev());
+            }
+            Value::Array(items) => pending.extend(items.iter().rev()),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+        }
+    }
+    found
+}
 
 /// Each [reference](https://json-schema.org/draft/2020-12/json-schema-core#section-8.2.3.1)
-/// in a schema that points at nothing within it, once, in the order it is
-/// met. Every place the schema's references lead is searched, so this names
-/// each reference that parsing the schema leaves out.
+/// in a schema that points at nothing within it, once, in document order:
+/// the references that parsing the schema leaves out.
 pub fn unresolved(root: &Value) -> Vec<&str> {
-    let (mut found, mut seen, mut pending) = (Vec::new(), BTreeSet::new(), vec![root]);
-    while let Some(schema) = pending.pop() {
-        let Value::Object(object) = schema else {
-            continue;
-        };
-        if !seen.insert(ptr::from_ref(schema)) {
-            continue;
+    let mut found = Vec::new();
+    for name in references(root) {
+        let resolved = name.strip_prefix('#').and_then(|at| locate(root, at));
+        if resolved.is_none() && !found.contains(&name) {
+            found.push(name);
         }
-        if let Some(Value::String(name)) = object.get("$ref") {
-            match name.strip_prefix('#').and_then(|at| locate(root, at)) {
-                Some((target, _)) => pending.push(target),
-                None if !found.contains(&name.as_str()) => found.push(name.as_str()),
-                None => {}
-            }
-        }
-        let mut within = Vec::new();
-        for (key, value) in object {
-            match value {
-                Value::Array(items) if SUBSCHEMAS.contains(&key.as_str()) => within.extend(items),
-                Value::Object(named) if NAMED_SUBSCHEMAS.contains(&key.as_str()) => {
-                    within.extend(named.values());
-                }
-                _ if SUBSCHEMA.contains(&key.as_str()) => within.push(value),
-                _ => {}
-            }
-        }
-        pending.extend(within.into_iter().rev());
     }
     found
 }

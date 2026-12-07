@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::iter;
 
-use crate::findings::degraded;
+use crate::findings::{DEGRADING, findings};
 use crate::hints::Hints;
 use crate::json::{Object, Reader, Value, encode, quoted};
 use crate::schema::{DEPTH_LIMIT, locate};
@@ -16,7 +16,6 @@ macro_rules! refuse {
 }
 pub(crate) use refuse;
 
-#[derive(PartialEq)]
 pub struct Tool {
     pub description: Option<String>,
     pub input: Value,
@@ -30,7 +29,7 @@ fn valid_mcp_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 1024 && !name.contains(['\0', '\r', '\n'])
 }
 
-pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
+fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
     let name = listed.name;
     if !valid_mcp_name(&name) {
         refuse!("tool name {} is not a valid MCP name", quoted(&name));
@@ -57,15 +56,19 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
     Ok((name, tool))
 }
 
-/// The tools as listed, the first of each name, refused in `strict` mode for
-/// any finding `generate` would read past.
+pub fn decode_listed(listed: Vec<wire::Tool>) -> Result<Vec<(String, Tool)>, Refusal> {
+    listed.into_iter().map(decode_tool).collect()
+}
+
+/// The first tool of each name, refused in `strict` mode for any finding
+/// `generate` would read past.
 pub fn decode_tools(listed: Vec<wire::Tool>, strict: bool) -> Result<Tools, Refusal> {
-    let listed: Vec<(String, Tool)> = listed
-        .into_iter()
-        .map(decode_tool)
-        .collect::<Result<_, _>>()?;
-    if strict && let Some(finding) = degraded(&listed).into_iter().flatten().next() {
-        refuse!("{}", finding.message);
+    let listed = decode_listed(listed)?;
+    if strict {
+        let mut found = findings(&listed).into_iter();
+        if let Some(finding) = found.find(|finding| DEGRADING.contains(&finding.rule)) {
+            refuse!("{}", finding.message);
+        }
     }
     let mut tools = Tools::new();
     for (name, tool) in listed {

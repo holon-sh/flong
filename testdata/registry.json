@@ -182,25 +182,5 @@
         }
       }
     }
-  },
-  {
-    "name": "update_profile",
-    "description": "Update a profile.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "settings": {
-          "$ref": "#/$defs/Settings",
-          "type": "object",
-          "description": "The profile's settings."
-        },
-        "avatar": {
-          "$ref": "https://example.com/avatar.json"
-        }
-      },
-      "required": [
-        "settings"
-      ]
-    }
   }
 ]
