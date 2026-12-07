@@ -233,3 +233,5 @@ MCPMark's scripts). Nothing that remains can change for a result:
 - the grading rule is fixed (amendment 4).
 
 No MCP-Atlas result of pilot 11 exists yet (its answers are ungraded), and no Sonnet or Opus result is looked at.
+- **Stage 2** (Sonnet, first 5-9 episodes per arm on each set): no harness errors; no first-request cache reads; MCPMark within 6% of its estimate, MCP-Atlas 18-40% over (the 19 working tasks cost more than the 35-task average; amendment 5). Passed.
+- **Stage 3** (Opus, first 4-7 episodes per arm on MCPMark): no harness errors; no first-request cache reads; cost 4-23% under the estimate. Agent spend at the check: $48.26, projected about $76 against the $84 cap. Passed.
