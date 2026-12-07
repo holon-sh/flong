@@ -1,6 +1,7 @@
-// MCP-Atlas's own judge model, Gemini 3.1 Pro, through the Gemini API's batch mode (half price). Same prompt
-// and schema as the Claude judge (src/bench-atlas.mts), default generation settings, JSON output. Used only
-// as a cross-family second judge (pilots/pilot9-plan.md, amendment 5).
+// MCP-Atlas's own judge model, Gemini 3.1 Pro, through the Gemini API's batch mode (half price), graded as MCP-Atlas's
+// scorer grades (services/scoring/score_claims.py): the same prompt and schema as the Claude judge (src/bench-atlas.mts),
+// temperature 0, JSON output, and a response over 500,000 characters cut with MCP-Atlas's note. Pilots 9 and 10 used
+// Gemini's default temperature (pilots/pilot9-plan.md, amendment 5); temperature 0 from 7 December 2026.
 //
 // The key comes from GEMINI_API_KEY and is sent in a header, never in a URL.
 
@@ -22,9 +23,12 @@ async function api(method: string, url: string, body?: unknown) {
   }
 }
 
+// MCP-Atlas's cut for an oversized response, with its note.
+const truncate = (text: string) => (text.length > 500_000 ? text.slice(0, 500_000) + "\n\n[TRUNCATED — original response was too long]" : text);
+
 const request = (claim: string, text: string) => ({
   contents: [{ role: "user", parts: [{ text: judgePrompt(claim, text) }] }],
-  generationConfig: { responseMimeType: "application/json", responseJsonSchema: SCHEMA },
+  generationConfig: { temperature: 0, responseMimeType: "application/json", responseJsonSchema: SCHEMA },
 });
 
 // Like batchJudge in bench-atlas.mts: null for an answer whose claims could not all be graded. Stops sending new
@@ -42,7 +46,7 @@ export async function batchGeminiJudge(items: { claims: string[]; response: stri
       const part = todo.slice(k, k + chunk);
       if (geminiCost.usd >= capUsd) { log(`spend cap $${capUsd} reached; ${todo.length - k} claims left ungraded`); failed.push(...todo.slice(k)); break; }
       const earlier = attempt === 0 ? resume[k / chunk] : undefined;
-      const op = earlier ? await api("GET", `${API}/${earlier}`) : await api("POST", `${API}/models/${model}:batchGenerateContent`, { batch: { display_name: `atlas-judge-${Date.now()}`, input_config: { requests: { requests: part.map(([i, j]) => ({ request: request(items[i].claims[j], items[i].response.slice(0, 500_000)), metadata: { key: `i${i}-c${j}` } })) } } } });
+      const op = earlier ? await api("GET", `${API}/${earlier}`) : await api("POST", `${API}/models/${model}:batchGenerateContent`, { batch: { display_name: `atlas-judge-${Date.now()}`, input_config: { requests: { requests: part.map(([i, j]) => ({ request: request(items[i].claims[j], truncate(items[i].response)), metadata: { key: `i${i}-c${j}` } })) } } } });
       const name = op.name as string;
       log(`gemini batch ${name}: ${part.length} claims (attempt ${attempt + 1}${earlier ? ", collected from the earlier batch" : ""})`);
       let b = op;
