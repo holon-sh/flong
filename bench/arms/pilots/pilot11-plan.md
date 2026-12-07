@@ -165,3 +165,17 @@ Nothing about any outcome has been seen: no stage 4 episode has run.
 
 - **Stage 0** (smoke test, after the restart fixes): no harness errors in 19 episodes; every first request read no cached prefix, except one `flong-next` episode that met the prompt of an episode stopped mid-request when the first attempt was stopped; cost within 15% of pilot 10 on the same tasks. Passed.
 - **Stage 1** (Haiku, first 17-19 episodes per arm on MCPMark, 4-5 on MCP-Atlas): no harness errors; no first-request cache reads in any arm. Cost: code-mode arms 32-34% under the estimate on MCPMark and within 25% on MCP-Atlas. `tools` on MCPMark was 61% over its billed estimate. The estimate came from pilot 7, which recorded the flat price. At the flat price the arm is 25% under it ($0.0098). The excess is Haiku's long-prompt tier: 3 of 19 native-tools episodes sent a request over 100,000 prompt tokens. This is not a pipeline fault, so the stage continues. Passed.
+
+## Amendment 2: the agent budget, on cost (7 December, during stage 1, before any Sonnet or Opus episode)
+
+Stage 1's native-tools arm costs far more than its estimate, which used pilot 7's flat price. Billed with Haiku's
+long-prompt tier, it averages $0.031 per MCPMark episode and $0.052 per MCP-Atlas episode, where every one of
+132 tools is sent. The four code-mode arms are on their estimates. Projected agent spend:
+- Haiku: $20 (estimate $13);
+- Sonnet: $23;
+- Opus: $32;
+- total: $75, over the registered $70 cap. The guard would stop stage 3 part-way and leave Opus incomplete.
+
+The cap for stages 2, 3 and 5 rises to $78, keeping about $20 of the key's balance in reserve. Stage 5's rule is
+unchanged: it starts only if agent spend after stage 3 is at most $58, so on this projection it will not run.
+Nothing about outcomes was looked at: the decision uses cost per episode by arm only.
