@@ -9,7 +9,7 @@ error (cut at 1,500 characters) and the program (cut at 3,000). Only scored epis
 import glob, json, os, re, sys
 
 out, roots = sys.argv[1], sys.argv[2:]
-CODE_ARMS = {"raw", "raw-compact", "raw-names", "flong-full", "flong", "flong-next", "flong-next-full"}
+CODE_ARMS = {"raw", "raw-compact", "raw-names", "flong-full", "flong", "flong-next", "flong-next-full", "flong-pr"}
 
 def failed(text, err): return err or bool(re.match(r"^(\w*Error|ToolError)", text.split("=> ")[-1].strip()))
 

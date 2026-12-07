@@ -76,7 +76,7 @@ for root in roots:
             if r.get("harnessError"): ok.pop(k, None)
             else: ok[k] = r
         for (m, _, _, a) in ok:
-            if a in ("raw", "raw-compact", "raw-names", "flong-full", "flong", "flong-next", "flong-next-full"): eps[(group(root.split("/")[-1]), bench, m.split("-")[1], a)] += 1
+            if a in ("raw", "raw-compact", "raw-names", "flong-full", "flong", "flong-next", "flong-next-full", "flong-pr"): eps[(group(root.split("/")[-1]), bench, m.split("-")[1], a)] += 1
 
 counts = collections.Counter(); names = collections.defaultdict(collections.Counter)
 for r in rows:

@@ -11,7 +11,7 @@ root = sys.argv[1].rstrip("/")
 # --cost costUsdTiered prices each request as billed (pilot 9 on); the default is the flat price every pilot recorded.
 COST = sys.argv[sys.argv.index("--cost") + 1] if "--cost" in sys.argv else "costUsd"
 B = 10_000
-NAMES = {"tools": "native tools", "raw": "raw JSON", "raw-compact": "raw JSON, compact", "raw-names": "raw JSON, compact, forgiving names", "flong-next": "flong, new build", "flong-full": "flong, full docs", "flong-next-full": "flong, new build, full docs", "flong": "flong", "raw-py": "raw JSON, Python", "flong-py": "flong, Python", "flong-next-py": "flong next, Python"}
+NAMES = {"tools": "native tools", "raw": "raw JSON", "raw-compact": "raw JSON, compact", "raw-names": "raw JSON, compact, forgiving names", "flong-next": "flong, new build", "flong-full": "flong, full docs", "flong-next-full": "flong, new build, full docs", "flong-pr": "flong, a proposed build", "flong": "flong", "raw-py": "raw JSON, Python", "flong-py": "flong, Python", "flong-next-py": "flong next, Python"}
 
 def runs(bench):
     try: return [r for r in map(json.loads, open(f"{root}/{bench}/runs.jsonl")) if not r.get("harnessError")]
@@ -70,7 +70,7 @@ for bench in ("mcpmark", "atlas-all", "atlas"):
                 "hit_limit": sum(r["stop"] in ("max_turns", "max_tool_calls", "max_tokens") for r in a)}
             cov = f"{s['coverage']:.3f}" if s["coverage"] is not None else "-"
             print(f"  {arm:6} runs {s['runs']:3} passed {s['passed']:3} cov {cov} $/1k {s['usd_per_1000']:.2f} tokens {s['tokens']:,.0f} out {s['output']:,.0f} turns {s['turns']:.1f} median_s {s['median_s']:.0f} limit {s['hit_limit']}")
-        for a, b in (("raw", "flong-next"), ("raw-compact", "raw-names"), ("raw-names", "flong"), ("flong", "flong-next"), ("raw-names", "flong-next"), ("raw", "raw-names"), ("raw", "flong"), ("tools", "flong"), ("tools", "raw"), ("raw", "raw-compact"), ("raw", "flong-full"), ("raw-compact", "flong"), ("flong-full", "flong"), ("raw", "flong-next-full"), ("raw-compact", "flong-next"), ("flong-next-full", "flong-next"), ("tools", "flong-next"), ("raw-py", "flong-py"), ("raw-py", "flong-next-py"), ("flong-py", "flong-next-py")):
+        for a, b in (("raw", "flong-next"), ("raw-compact", "raw-names"), ("raw-names", "flong"), ("flong", "flong-next"), ("raw-names", "flong-next"), ("raw", "raw-names"), ("raw", "flong"), ("tools", "flong"), ("tools", "raw"), ("raw", "raw-compact"), ("raw", "flong-full"), ("raw-compact", "flong"), ("flong-full", "flong"), ("raw", "flong-next-full"), ("raw-compact", "flong-next"), ("flong-next-full", "flong-next"), ("tools", "flong-next"), ("raw", "flong-pr"), ("flong-next", "flong-pr"), ("raw-py", "flong-py"), ("raw-py", "flong-next-py"), ("flong-py", "flong-next-py")):
             per = pairs(m, a, b)
             if len(per) < 2: continue
             ps, pr, g, (bm, cm, pm) = boot(per, per_success), boot(per, per_run), geo(per), mcnemar(per)

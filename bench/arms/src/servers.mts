@@ -64,7 +64,7 @@ export const language = (arm: Arm): Language => (arm.endsWith("-py") ? "Python" 
 // The flong build each flong arm uses: FLONG_NEXT is the build flong-next compares, FLONG_PY the build
 // the Python arm runs, and FLONG_PY_NEXT the build flong-next-py compares with it.
 export const flongBinary = (arm: string) => {
-  const variable = ({ "flong-next": "FLONG_NEXT", "raw-names": "FLONG_NEXT", "flong-next-full": "FLONG_NEXT", "flong-py": "FLONG_PY", "flong-next-py": "FLONG_PY_NEXT" } as Record<string, string>)[arm];
+  const variable = ({ "flong-next": "FLONG_NEXT", "raw-names": "FLONG_NEXT", "flong-next-full": "FLONG_NEXT", "flong-pr": "FLONG_PR", "flong-py": "FLONG_PY", "flong-next-py": "FLONG_PY_NEXT" } as Record<string, string>)[arm];
   if (!variable) return FLONG;
   if (!process.env[variable]) throw new Error(`the ${arm} arm needs ${variable}, the path of the flong build it uses`);
   return process.env[variable];
