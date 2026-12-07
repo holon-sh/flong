@@ -840,35 +840,26 @@ fn clients_document_what_each_tools_hints_say_it_does() {
     // Only the hints a tool declares true are named: one it leaves out, or
     // gives as anything but a boolean, is not, whatever the spec's default.
     // Destructive and idempotent mean nothing of a read-only tool.
-    for (annotations, held) in [
-        ("", [].as_slice()),
-        (
-            r#", "annotations": {"readOnlyHint": true, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}"#,
-            &["@readOnlyHint"],
-        ),
-        (
-            r#", "annotations": {"destructiveHint": false, "idempotentHint": true}"#,
-            &["@idempotentHint"],
-        ),
+    let doc = |tags: &str| format!("  /**\n   * Reads an order.\n{tags}   */\n  t: ");
+    for (annotations, entry) in [
+        ("", "  /** Reads an order. */\n  t: ".to_string()),
         (
             r#", "annotations": {"readOnlyHint": "yes", "openWorldHint": null}"#,
-            &[],
+            "  /** Reads an order. */\n  t: ".to_string(),
         ),
         (
-            r#", "annotations": {"openWorldHint": true}"#,
-            &["@openWorldHint"],
+            r#", "annotations": {"readOnlyHint": true, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}"#,
+            doc("   * @readOnlyHint\n"),
+        ),
+        (
+            r#", "annotations": {"destructiveHint": false, "idempotentHint": true, "openWorldHint": true}"#,
+            doc("   * @idempotentHint\n   * @openWorldHint\n"),
         ),
     ] {
         let tools = format!(
             r#"[{{"name": "t", "description": "Reads an order.", "inputSchema": {{}}{annotations}}}]"#
         );
         let index = &files(&generate("typescript", "x", &tools))["index.d.mts"];
-        let entry = if held.is_empty() {
-            "  /** Reads an order. */\n  t: ".to_string()
-        } else {
-            let tags: String = held.iter().map(|tag| format!("   * {tag}\n")).collect();
-            format!("  /**\n   * Reads an order.\n{tags}   */\n  t: ")
-        };
         assert!(index.contains(&entry), "{annotations}: {index}");
     }
     let tools = r#"[{"name": "t", "inputSchema": {}, "annotations": {"readOnlyHint": true}}]"#;
@@ -897,41 +888,26 @@ fn clients_document_what_each_tools_hints_say_it_does() {
 }
 
 #[test]
-fn a_structured_result_of_one_string_resolves_to_its_content_blocks() {
+fn a_result_of_one_string_field_is_generated_as_its_content_blocks() {
     // One string field only repeats the text a tool sends as content, and an
     // agent reads a result's content blocks before its declared type: such a
     // tool is generated as one without an output schema. Any other output
-    // schema keeps its structured result.
-    let tools = r#"[{"name": "read", "inputSchema": {}, "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}}, {"name": "stat", "inputSchema": {}, "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}, "size": {"type": "integer"}}}}, {"name": "count", "inputSchema": {}, "outputSchema": {"type": "object", "properties": {"n": {"type": "integer"}}}}]"#;
-    let typescript = files(&generate("typescript", "x", tools));
-    let index = &typescript["index.d.mts"];
-    assert!(index.contains("  read: ContentResult;\n"), "{index}");
-    assert!(
-        !index.contains("  stat: ContentResult;") && !index.contains("  count: ContentResult;"),
-        "{index}"
+    // schema keeps its structured result, and check still sees the schema.
+    let listed = |output: &str| format!(r#"[{{"name": "t", "inputSchema": {{}}{output}}}]"#);
+    let untyped = listed("");
+    let text = listed(
+        r#", "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}"#,
     );
-    let runtime = &typescript["index.mjs"];
-    assert!(
-        !runtime.contains(r#"\"name\":\"read\",\"outputSchema\""#),
-        "{runtime}"
-    );
-    assert!(
-        runtime.contains(r#"\"name\":\"stat\",\"outputSchema\""#),
-        "{runtime}"
-    );
-    let stub = &files(&generate("python", "x", tools))["__init__.pyi"];
-    assert!(
-        stub.contains("async def read(self, /, **arguments: object) -> _CallToolResult"),
-        "{stub}"
-    );
-    assert!(
-        stub.contains("async def count(self, /, **arguments: object) -> CountOutput"),
-        "{stub}"
-    );
-    // check still reports the schema the server lists.
-    let findings = run(&check(tools)).unwrap();
-    assert!(
-        !findings.contains("read: has no outputSchema"),
-        "{findings}"
-    );
+    for target in TARGETS {
+        let content = files(&generate(target, "x", &untyped));
+        assert_eq!(files(&generate(target, "x", &text)), content, "{target}");
+        for output in [
+            r#", "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}, "size": {"type": "integer"}}}"#,
+            r#", "outputSchema": {"type": "object", "properties": {"n": {"type": "integer"}}}"#,
+        ] {
+            let structured = files(&generate(target, "x", &listed(output)));
+            assert_ne!(structured, content, "{target} {output}");
+        }
+    }
+    assert_ne!(run(&check(&text)), run(&check(&untyped)));
 }

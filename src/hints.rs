@@ -1,5 +1,5 @@
 /// The hints of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations), in the spec's order.
-const HINTS: [&str; 4] = [
+pub const HINTS: [&str; 4] = [
     "readOnlyHint",
     "destructiveHint",
     "idempotentHint",
@@ -9,10 +9,6 @@ const HINTS: [&str; 4] = [
 /// The hints a tool gives, each in the place of its name in `HINTS`.
 #[derive(Clone, Copy, Default)]
 pub struct Hints([Option<bool>; 4]);
-
-pub fn names() -> [&'static str; 4] {
-    HINTS
-}
 
 impl Hints {
     /// Gives the hint `name`, if it is one; `None` takes it back.
@@ -40,8 +36,9 @@ impl Hints {
             idempotent && !read_only,
             open_world,
         ];
-        let names = names().into_iter().zip(held);
-        names
+        HINTS
+            .into_iter()
+            .zip(held)
             .filter_map(|(name, holds)| holds.then_some(name))
             .collect()
     }
@@ -51,7 +48,7 @@ impl Hints {
 /// `mark`.
 pub fn legend(mark: &str) -> String {
     let [read_only, destructive, idempotent, open_world] =
-        names().map(|name| format!("{mark}{name}"));
+        HINTS.map(|name| format!("{mark}{name}"));
     format!(
         "which of the MCP behavior hints {read_only}, {destructive}, {idempotent} and {open_world} the server declares; a hint it leaves out is not named. Servers give them as hints, not guarantees."
     )
