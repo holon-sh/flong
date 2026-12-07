@@ -160,3 +160,8 @@ That is too few to read, so the stage changes, on cost alone:
 - **Smoke test:** its second PostgreSQL episode was stopped to save credit. The smoke test is not analysed.
 
 Nothing about any outcome has been seen: no stage 4 episode has run.
+
+## Gate log
+
+- **Stage 0** (smoke test, after the restart fixes): no harness errors in 19 episodes; every first request read no cached prefix, except one `flong-next` episode that met the prompt of an episode stopped mid-request when the first attempt was stopped; cost within 15% of pilot 10 on the same tasks. Passed.
+- **Stage 1** (Haiku, first 17-19 episodes per arm on MCPMark, 4-5 on MCP-Atlas): no harness errors; no first-request cache reads in any arm. Cost: code-mode arms 32-34% under the estimate on MCPMark and within 25% on MCP-Atlas. `tools` on MCPMark was 61% over its billed estimate. The estimate came from pilot 7, which recorded the flat price. At the flat price the arm is 25% under it ($0.0098). The excess is Haiku's long-prompt tier: 3 of 19 native-tools episodes sent a request over 100,000 prompt tokens. This is not a pipeline fault, so the stage continues. Passed.
