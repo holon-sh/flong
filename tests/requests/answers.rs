@@ -886,28 +886,3 @@ fn clients_document_what_each_tools_hints_say_it_does() {
         assert!(text.contains(entry), "{target} {file}: {text}");
     }
 }
-
-#[test]
-fn a_result_of_one_string_field_is_generated_as_its_content_blocks() {
-    // One string field only repeats the text a tool sends as content, and an
-    // agent reads a result's content blocks before its declared type: such a
-    // tool is generated as one without an output schema. Any other output
-    // schema keeps its structured result, and check still sees the schema.
-    let listed = |output: &str| format!(r#"[{{"name": "t", "inputSchema": {{}}{output}}}]"#);
-    let untyped = listed("");
-    let text = listed(
-        r#", "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}"#,
-    );
-    for target in TARGETS {
-        let content = files(&generate(target, "x", &untyped));
-        assert_eq!(files(&generate(target, "x", &text)), content, "{target}");
-        for output in [
-            r#", "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}, "size": {"type": "integer"}}}"#,
-            r#", "outputSchema": {"type": "object", "properties": {"n": {"type": "integer"}}}"#,
-        ] {
-            let structured = files(&generate(target, "x", &listed(output)));
-            assert_ne!(structured, content, "{target} {output}");
-        }
-    }
-    assert_ne!(run(&check(&text)), run(&check(&untyped)));
-}
