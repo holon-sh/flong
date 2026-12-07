@@ -7,7 +7,7 @@ const HINTS: [(&str, bool); 4] = [
 ];
 
 /// The hints a tool gives, each in the place of its name in `HINTS`.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub struct Hints([Option<bool>; 4]);
 
 pub fn names() -> [&'static str; 4] {

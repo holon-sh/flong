@@ -23,6 +23,10 @@ const files = generate("go", "orders", tools);
 if (!files["client.go"].includes("package orders")) throw files;
 if (!Object.values(files).join("").includes("é")) throw files;
 
+const repeated = [...tools, { ...tools[0], description: "Read again" }];
+if (JSON.stringify(generate("go", "orders", repeated)) !== JSON.stringify(files)) throw files;
+if (!refused(() => generate("go", "orders", repeated, { strict: true }))) throw files;
+
 // @ts-expect-error
 if (!refused(() => generate("rust", "orders", tools))) throw files;
 if (!refused(() => check([{ name: "read" }]))) throw files;

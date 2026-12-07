@@ -56,6 +56,10 @@ fn a_request_that_breaks_a_rule_is_refused() {
         ("tools null", generate("go", "x", "null")),
         ("unknown member", generate("go", "x", r#"[], "app": "a""#)),
         (
+            "strict not a boolean",
+            generate("go", "x", r#"[], "strict": 1"#),
+        ),
+        (
             "no target",
             r#"{"generate": {"name": "x", "tools": []}}"#.into(),
         ),
@@ -66,10 +70,6 @@ fn a_request_that_breaks_a_rule_is_refused() {
         (
             "no tools",
             r#"{"generate": {"target": "typescript", "name": "x"}}"#.into(),
-        ),
-        (
-            "tool listed twice",
-            generate("go", "x", &named(["read", "read"])),
         ),
         (
             "output null",
@@ -83,14 +83,6 @@ fn a_request_that_breaks_a_rule_is_refused() {
         (
             "input that is an array",
             check(&tool(r#"[{"type": "object"}]"#)),
-        ),
-        ("unresolved reference", property(r##"{"$ref": "#/nope"}"##)),
-        (
-            "external reference in a cycle",
-            input(
-                "go",
-                r##"{"type": "object", "properties": {"p": {"$ref": "#/$defs/A"}}, "$defs": {"A": {"anyOf": [{"$ref": "/$defs/B"}]}, "B": {"$ref": "#/$defs/A"}}}"##,
-            ),
         ),
         ("schema number", property("5")),
         (
@@ -110,6 +102,142 @@ fn a_request_that_breaks_a_rule_is_refused() {
         ),
     ] {
         assert!(run(&request).is_err(), "{rule} was accepted");
+    }
+}
+
+fn strictly(target: &str, tools: &str) -> String {
+    format!(
+        r#"{{"generate": {{"strict": true, "target": "{target}", "name": "x", "tools": {tools}}}}}"#
+    )
+}
+
+#[test]
+fn generate_reads_past_what_it_cannot_type_as_written_unless_strict() {
+    let schema = "https://modelcontextprotocol.io/specification/2025-11-25/schema";
+    let names = "https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-names";
+    let input = format!("{schema}#tool-inputschema");
+    for (tools, rule, message, spec) in [
+        (
+            tool(&property(r##"{"$ref": "#/$defs/Missing"}"##)),
+            "resolved-reference",
+            "t: inputSchema refers to #/$defs/Missing, which it does not define",
+            input.as_str(),
+        ),
+        (
+            r##"[{"name": "t", "inputSchema": {}, "outputSchema": {"type": "object", "properties": {"content": {"type": "array", "items": {"anyOf": [{"$ref": "#/$defs/TextContent"}]}}}}}]"##.into(),
+            "resolved-reference",
+            "t: outputSchema refers to #/$defs/TextContent, which it does not define",
+            &format!("{schema}#tool-outputschema"),
+        ),
+        (
+            tool(&property(r#"{"$ref": "https://example.com/s.json", "type": "object"}"#)),
+            "resolved-reference",
+            "t: inputSchema refers to https://example.com/s.json, which it does not define",
+            &input,
+        ),
+        (
+            tool(r##"{"properties": {"p": {"$ref": "#/$defs/A"}}, "$defs": {"A": {"anyOf": [{"$ref": "/$defs/B"}]}, "B": {"$ref": "#/$defs/A"}}}"##),
+            "resolved-reference",
+            "t: inputSchema refers to /$defs/B, which it does not define",
+            &input,
+        ),
+        (
+            tool(r##"{"properties": {"p": {"$ref": "#/$defs/A"}}, "$defs": {"A": {"$ref": "#/properties/q/not"}}}"##),
+            "resolved-reference",
+            "t: inputSchema refers to #/properties/q/not, which it does not define",
+            &input,
+        ),
+        (
+            tool(r##"{"properties": {"p": {"$ref": "#/properties/q/not"}, "q": {"not": {"items": {"$ref": "#/$defs/A"}}}}}"##),
+            "resolved-reference",
+            "t: inputSchema refers to #/$defs/A, which it does not define",
+            &input,
+        ),
+        (
+            r#"[{"name": "t", "description": "A", "inputSchema": {}}, {"name": "t", "description": "B", "inputSchema": {}}]"#.into(),
+            "distinct-name",
+            "t: is listed more than once, with different definitions",
+            names,
+        ),
+        (
+            named(["t", "t"]),
+            "distinct-name",
+            "t: is listed more than once",
+            names,
+        ),
+    ] {
+        let finding = format!(r#"{{"message":"{message}","rule":"{rule}","spec":"{spec}","tool":"t"}}"#);
+        let found = run(&check(&tools)).unwrap();
+        assert!(found.contains(&finding), "{found} has no {finding}");
+        for target in TARGETS {
+            assert!(run(&generate(target, "x", &tools)).is_ok(), "{target} {tools}");
+            assert_eq!(run(&strictly(target, &tools)), Err(message.into()), "{target}");
+        }
+    }
+    for target in TARGETS {
+        assert!(
+            run(&strictly(target, &named(["a", "b"]))).is_ok(),
+            "{target}"
+        );
+    }
+}
+
+#[test]
+fn generate_keeps_the_first_tool_of_a_name() {
+    let tool = |description: &str| {
+        format!(
+            r#"{{"name": "t", "description": "{description}", "inputSchema": {{"properties": {{"{description}": {{"type": "string"}}}}}}}}"#
+        )
+    };
+    let (first, second) = (tool("first"), tool("second"));
+    for target in TARGETS {
+        let generated =
+            |tools: &[&str]| files(&generate(target, "x", &format!("[{}]", tools.join(","))));
+        assert_eq!(
+            generated(&[&first, &second]),
+            generated(&[&first]),
+            "{target}"
+        );
+        assert_eq!(
+            generated(&[&first, &first]),
+            generated(&[&first]),
+            "{target}"
+        );
+    }
+}
+
+#[test]
+fn a_reference_to_nothing_types_as_its_schema_without_it() {
+    let untyped = |types: String| {
+        let lines = types.lines().filter(|line| !line.contains("_json.loads("));
+        lines.collect::<Vec<_>>().join("\n")
+    };
+    for (referring, plain) in [
+        (r##"{"$ref": "#/nope"}"##, "{}"),
+        (
+            r##"{"$ref": "#/$defs/Settings", "type": "object", "description": "Settings"}"##,
+            r#"{"type": "object", "description": "Settings"}"#,
+        ),
+        (
+            r##"{"type": "array", "items": {"$ref": "#/$defs/Event"}}"##,
+            r#"{"type": "array", "items": {}}"#,
+        ),
+        (
+            r##"{"anyOf": [{"$ref": "#/$defs/Text"}, {"type": "string"}]}"##,
+            r#"{"anyOf": [{}, {"type": "string"}]}"#,
+        ),
+        (
+            r##"{"$ref": "#/nope", "properties": {"a": {"type": "string"}}, "required": ["a"]}"##,
+            r#"{"properties": {"a": {"type": "string"}}, "required": ["a"]}"#,
+        ),
+    ] {
+        for target in TARGETS {
+            assert_eq!(
+                untyped(types(target, &property(referring))),
+                untyped(types(target, &property(plain))),
+                "{target} {referring}"
+            );
+        }
     }
 }
 

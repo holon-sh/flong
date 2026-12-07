@@ -131,22 +131,24 @@ fn client(
     language: &Language,
     name: &str,
     tools: impl Display,
+    strict: bool,
 ) -> Result<BTreeMap<String, String>, Failure> {
     let (target, quoted) = (json!(language.target), json!(name));
-    let request =
-        format!(r#"{{"generate":{{"target":{target},"name":{quoted},"tools":{tools}}}}}"#);
+    let request = format!(
+        r#"{{"generate":{{"target":{target},"name":{quoted},"tools":{tools},"strict":{strict}}}}}"#
+    );
     let refused = |message| Failure::refused(format!("{name}: {message}"));
     let answer = flong::run(request.into_bytes()).map_err(refused)?;
     Ok(serde_json::from_str(&answer).expect("generate answers with files"))
 }
 
-pub fn generate(dir: &Path, servers: &[Server]) -> Result<String, Failure> {
+pub fn generate(dir: &Path, servers: &[Server], strict: bool) -> Result<String, Failure> {
     let languages = languages(dir)?;
     let mut directories = BTreeSet::new();
     for server in servers {
         let directory = server.directory();
         for language in &languages {
-            client(language, server.name, "[]")?;
+            client(language, server.name, "[]", strict)?;
             if language.unusable.contains(&directory.as_str()) {
                 return Err(Failure::refused(format!(
                     "{}: {} cannot import clients/{directory}; choose another name",
@@ -159,23 +161,29 @@ pub fn generate(dir: &Path, servers: &[Server]) -> Result<String, Failure> {
         }
     }
     let clients = dir.join("clients");
-    let (mut files, mut generated) = (Vec::new(), Vec::new());
+    let (mut files, mut generated, mut warnings) = (Vec::new(), Vec::new(), Vec::new());
     for server in servers {
         let tools = server.tools()?;
         let directory = clients.join(server.directory());
         let shown = directory.strip_prefix(".").unwrap_or(&directory);
         generated.push(format!("{} from {}", shown.display(), tools.count()));
         for language in &languages {
-            for (file, text) in client(language, server.name, &tools)? {
+            for (file, text) in client(language, server.name, &tools, strict)? {
                 files.push((directory.join(file), text));
             }
         }
+        warnings.push((server.name, read_past(server.name, &tools)?));
     }
     let package = clients.join("__init__.py");
     if languages.iter().any(|language| language.target == "python") && !package.exists() {
         files.push((package, String::new()));
     }
     write(&files)?;
+    for (server, found) in warnings {
+        for (message, spec) in found {
+            shell::warning(server, &message, &spec);
+        }
+    }
     let targets: Vec<&str> = languages.iter().map(|language| language.target).collect();
     for clients in generated {
         shell::status(
@@ -185,6 +193,26 @@ pub fn generate(dir: &Path, servers: &[Server]) -> Result<String, Failure> {
     }
     let names: Vec<&str> = servers.iter().map(|server| server.name).collect();
     Ok(format!("Generated clients for {}", names.join(", ")))
+}
+
+/// The findings of a server's tools that its clients were generated in spite
+/// of, each a message and the spec it links to.
+fn read_past(name: &str, tools: impl Display) -> Result<Vec<(String, String)>, Failure> {
+    let request = format!(r#"{{"check":{tools}}}"#);
+    let refused = |message| Failure::refused(format!("{name}: {message}"));
+    let answer = flong::run(request.into_bytes()).map_err(refused)?;
+    let found: Vec<BTreeMap<String, String>> =
+        serde_json::from_str(&answer).expect("check answers with findings");
+    let read_past = found
+        .into_iter()
+        .filter(|finding| flong::DEGRADING.contains(&finding["rule"].as_str()))
+        .map(|mut finding| {
+            (
+                finding.remove("message").unwrap(),
+                finding.remove("spec").unwrap(),
+            )
+        });
+    Ok(read_past.collect())
 }
 
 fn write(files: &[(PathBuf, String)]) -> Result<(), String> {

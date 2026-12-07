@@ -15,6 +15,7 @@ mod wire;
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
+pub use findings::DEGRADING;
 pub use python::KEYWORDS as PYTHON_KEYWORDS;
 use tools::Refusal;
 use wire::Request;

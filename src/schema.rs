@@ -401,6 +401,68 @@ pub fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)
     Some((target, pointer))
 }
 
+/// Keywords whose value is a schema, an array of schemas or an object of
+/// schemas, in [JSON Schema 2020-12](https://json-schema.org/draft/2020-12/json-schema-core#section-10)
+/// and the drafts MCP servers still write.
+const SUBSCHEMA: [&str; 11] = [
+    "additionalItems",
+    "additionalProperties",
+    "contains",
+    "else",
+    "if",
+    "items",
+    "not",
+    "propertyNames",
+    "then",
+    "unevaluatedItems",
+    "unevaluatedProperties",
+];
+const SUBSCHEMAS: [&str; 5] = ["allOf", "anyOf", "items", "oneOf", "prefixItems"];
+const NAMED_SUBSCHEMAS: [&str; 6] = [
+    "$defs",
+    "definitions",
+    "dependentSchemas",
+    "dependencies",
+    "patternProperties",
+    "properties",
+];
+
+/// Each [reference](https://json-schema.org/draft/2020-12/json-schema-core#section-8.2.3.1)
+/// in a schema that points at nothing within it, once, in the order it is
+/// met. Every place the schema's references lead is searched, so this names
+/// each reference that parsing the schema leaves out.
+pub fn unresolved(root: &Value) -> Vec<&str> {
+    let (mut found, mut seen, mut pending) = (Vec::new(), BTreeSet::new(), vec![root]);
+    while let Some(schema) = pending.pop() {
+        let Value::Object(object) = schema else {
+            continue;
+        };
+        if !seen.insert(ptr::from_ref(schema)) {
+            continue;
+        }
+        if let Some(Value::String(name)) = object.get("$ref") {
+            match name.strip_prefix('#').and_then(|at| locate(root, at)) {
+                Some((target, _)) => pending.push(target),
+                None if !found.contains(&name.as_str()) => found.push(name.as_str()),
+                None => {}
+            }
+        }
+        let mut within = Vec::new();
+        for (key, value) in object {
+            match value {
+                Value::Array(items) if SUBSCHEMAS.contains(&key.as_str()) => within.extend(items),
+                Value::Object(named) if NAMED_SUBSCHEMAS.contains(&key.as_str()) => {
+                    within.extend(named.values());
+                }
+                _ if SUBSCHEMA.contains(&key.as_str()) => within.push(value),
+                _ => {}
+            }
+        }
+        pending.extend(within.into_iter().rev());
+    }
+    found
+}
+
 fn combinator(object: &Object) -> Option<(bool, &[Value])> {
     [("anyOf", true), ("oneOf", true), ("allOf", false)]
         .into_iter()
@@ -523,19 +585,14 @@ impl<'a> Parser<'a, '_> {
         })
     }
 
-    fn resolve(&mut self, name: &str) -> Result<usize, Refusal> {
-        let Some(fragment) = name.strip_prefix('#') else {
-            refuse!("external schema reference is unsupported: {name}");
-        };
-        let Some((target, pointer)) = locate(self.root, fragment) else {
-            refuse!("unresolved schema reference: {name}");
-        };
+    fn resolve(&mut self, name: &str) -> Option<usize> {
+        let (target, pointer) = locate(self.root, name.strip_prefix('#')?)?;
         let id = self.place(target, "", pointer);
         let found = &mut self.references[id];
         if found.definition.is_empty() {
             found.definition = found.pointer.to_string();
         }
-        Ok(id)
+        Some(id)
     }
 
     fn alias(&self, mut schema: &Value) -> bool {
@@ -752,7 +809,7 @@ impl<'a> Parser<'a, '_> {
         while let Some(frame) = frames.last_mut() {
             if let Some(&name) = frame.names.get(frame.next) {
                 frame.next += 1;
-                if let Ok(next) = self.resolve(name) {
+                if let Some(next) = self.resolve(name) {
                     let found = &self.references[next];
                     if found.stack_index != 0 {
                         frame.low = frame.low.min(found.stack_index);
@@ -816,9 +873,12 @@ impl<'a> Parser<'a, '_> {
             .collect()
     }
 
+    // A reference to nothing in the schema is left out, so the value is as
+    // loose as the keywords beside it say; `unresolved` names each one.
     fn object(&mut self, object: &Object, depth: usize) -> Result<Parsed, Refusal> {
-        if let Some(Value::String(reference)) = object.get("$ref") {
-            let place = self.resolve(reference)?;
+        if let Some(Value::String(reference)) = object.get("$ref")
+            && let Some(place) = self.resolve(reference)
+        {
             return self.expand(place, depth + 1);
         }
         let Some((union, items)) = combinator(object) else {

@@ -89,7 +89,7 @@ await huggingface.hub_search({ query: "llama" });
 ## Usage
 
 ```
-flong generate [DIR] -s NAME=SERVER [-s NAME=SERVER]...
+flong generate [DIR] [--strict] -s NAME=SERVER [-s NAME=SERVER]...
 flong check [DIR]
 flong check -s NAME=SERVER [-s NAME=SERVER]...
 flong run
@@ -108,6 +108,16 @@ huggingface: hub_repo_details: has no outputSchema; see https://modelcontextprot
 huggingface: hf_fs: parameter operations has no description; see https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema
 ```
 
+### A server whose tools are broken
+
+Some servers list a tool twice, or give a schema a `$ref` to a definition it leaves out. `generate` still writes a client: it keeps the first tool of each name, and types a reference to nothing as loosely as the keywords beside it allow, so `{"$ref": "#/$defs/Event"}` is `unknown` and `{"$ref": "#/$defs/Settings", "type": "object"}` is `{ [key: string]: unknown }`. It warns of each one, naming the tool:
+
+```
+warning: onesignal: create_custom_events: inputSchema refers to #/$defs/CustomEventInput, which it does not define; see https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema
+```
+
+`check -s` reports the same findings. In CI, `generate --strict` fails on them instead.
+
 ### A server you're writing
 
 Give the command that starts it instead of a URL:
@@ -125,6 +135,7 @@ flong check -s bar="python bar/server.py"
 from flong import check, generate
 
 files = generate("go", "orders", tools)  # {"client.go": ..., "types.go": ...}
+generate("go", "orders", tools, strict=True)  # raises flong.Refused if a tool is listed twice, or refers to nothing
 findings = check(tools)  # [Finding(rule="output-schema", tool="get_order", message="get_order: has no outputSchema", spec="https://modelcontextprotocol.io/..."), ...]
 ```
 
@@ -134,5 +145,6 @@ findings = check(tools)  # [Finding(rule="output-schema", tool="get_order", mess
 import { check, generate } from "@holon-sh/flong";
 
 const files = generate("go", "orders", tools); // { "client.go": ..., "types.go": ... }
+generate("go", "orders", tools, { strict: true }); // throws Refused if a tool is listed twice, or refers to nothing
 const findings = check(tools); // [{ rule: "output-schema", tool: "get_order", message: "get_order: has no outputSchema", spec: "https://modelcontextprotocol.io/..." }, ...]
 ```
