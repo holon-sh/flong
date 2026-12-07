@@ -13,7 +13,8 @@ root = sys.argv[1].rstrip("/")
 PRICE = {"claude-haiku-5-5": (0.1, 0.5, 0.01), "claude-sonnet-5-5": (2, 10, 0.1), "claude-opus-5-5": (4, 20, 0.2)}
 TIER = {"claude-haiku-5-5": (100_000, 5)}
 STEPS = (("raw", "flong-next"), ("raw", "raw-compact"), ("raw-compact", "raw-names"), ("raw-names", "flong"), ("flong", "flong-next"), ("raw-names", "flong-next"),
-         ("raw", "flong"), ("raw-compact", "flong"), ("flong-full", "flong"), ("raw", "flong-full"))  # the last four: the main run's 2x2
+         ("raw", "flong"), ("raw-compact", "flong"), ("flong-full", "flong"), ("raw", "flong-full"),  # the main run's 2x2
+         ("raw-compact", "flong-next"), ("flong-next-full", "flong-next"), ("raw", "flong-next-full"))  # pilot 11's
 FACTORIAL = {"brevity": ((1, "raw-compact"), (1, "flong"), (-1, "raw"), (-1, "flong-full")),
              "typing": ((1, "flong-full"), (1, "flong"), (-1, "raw"), (-1, "raw-compact")),
              "interaction": ((2, "raw"), (2, "flong"), (-2, "raw-compact"), (-2, "flong-full"))}  # each sum is halved below; the same effects as compare.py's 2x2
@@ -51,12 +52,14 @@ for bench in ("mcpmark", "atlas-all", "atlas"):
                 return (cb / pb) / (ca / pa) - 1 if pa and pb else None
             rng = random.Random(7); ys = sorted(y for y in (per_success([rng.choice(ts) for _ in ts]) for _ in range(10_000)) if y is not None)
             cell.setdefault("per_success", {})[f"{b} vs {a}"] = [per_success(ts), ys[int(0.025 * len(ys))], ys[int(0.975 * len(ys)) - 1]]
-        ts = [t for t in per if all(per[t][x] for x in ("raw", "raw-compact", "flong", "flong-full"))]
-        if len(ts) >= 2:
+        for full, short in (("flong-full", "flong"), ("flong-next-full", "flong-next")):
+            ts = [t for t in per if all(per[t][x] for x in ("raw", "raw-compact", short, full))]
+            if len(ts) < 2: continue
+            swap = {"flong": short, "flong-full": full}
             for name, terms in FACTORIAL.items():
-                lr = {t: sum(w * math.log(st.mean(per[t][x])) for w, x in terms) / 2 for t in ts}
+                lr = {t: sum(w * math.log(st.mean(per[t][swap.get(x, x)])) for w, x in terms) / 2 for t in ts}
                 rng = random.Random(7); xs = sorted(st.mean(lr[rng.choice(ts)] for _ in ts) for _ in range(10_000))
-                cell[name] = [math.exp(st.mean(lr.values())) - 1, math.exp(xs[250]) - 1, math.exp(xs[9749]) - 1]
+                cell[name if short == "flong" else f"{name} ({short})"] = [math.exp(st.mean(lr.values())) - 1, math.exp(xs[250]) - 1, math.exp(xs[9749]) - 1]
         print(f"{bench}|{model}: " + "; ".join(f"{k} {100*v[0]:+.1f}% [{100*v[1]:+.1f}, {100*v[2]:+.1f}]" for k, v in cell.items() if k != "per_success"))
         print("  per success: " + "; ".join(f"{k} {100*v[0]:+.1f}% [{100*v[1]:+.1f}, {100*v[2]:+.1f}]" for k, v in cell["per_success"].items() if k in ("flong vs raw", "flong-next vs raw")))
 if "--json" in sys.argv: json.dump(out, open(sys.argv[sys.argv.index("--json") + 1], "w"), indent=1)

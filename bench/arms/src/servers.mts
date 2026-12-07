@@ -6,6 +6,7 @@
 //   raw-compact: servers/<name>/tools.json  one line per tool: its name, its description's first sentence,
 //                and its arguments (and result) with their types and facts, as JSON
 //   flong-full:  servers/<name>/index.d.mts flong's index followed by client.d.mts's full documentation
+//   flong-next-full: as flong-full, with FLONG_NEXT
 //   raw-py:   the same tools.json
 //   flong-py: servers/<name>/__init__.pyi flong's Python declarations, with each tool's documentation
 //             servers/<name>/__init__.py  flong's Python client, which the program runs against
@@ -63,7 +64,7 @@ export const language = (arm: Arm): Language => (arm.endsWith("-py") ? "Python" 
 // The flong build each flong arm uses: FLONG_NEXT is the build flong-next compares, FLONG_PY the build
 // the Python arm runs, and FLONG_PY_NEXT the build flong-next-py compares with it.
 export const flongBinary = (arm: string) => {
-  const variable = ({ "flong-next": "FLONG_NEXT", "raw-names": "FLONG_NEXT", "flong-py": "FLONG_PY", "flong-next-py": "FLONG_PY_NEXT" } as Record<string, string>)[arm];
+  const variable = ({ "flong-next": "FLONG_NEXT", "raw-names": "FLONG_NEXT", "flong-next-full": "FLONG_NEXT", "flong-py": "FLONG_PY", "flong-next-py": "FLONG_PY_NEXT" } as Record<string, string>)[arm];
   if (!variable) return FLONG;
   if (!process.env[variable]) throw new Error(`the ${arm} arm needs ${variable}, the path of the flong build it uses`);
   return process.env[variable];
@@ -126,7 +127,7 @@ export function writeWorkspace(dir: string, arm: Arm, servers: Pick<Connected, "
     }
     if (!typed(arm)) continue;
     const files = flongClient(s.name, s.tools, flongBinary(arm), language(arm));
-    if (arm === "flong-full") {
+    if (arm === "flong-full" || arm === "flong-next-full") {
       // One file with the types and the full documentation: the index, then client.d.mts without its header and import.
       const docs = files["client.d.mts"].split("\n").filter((line) => !line.startsWith("//") && !line.startsWith("import ")).join("\n");
       files["index.d.mts"] = `${files["index.d.mts"].replace(" Full docs: client.d.mts.", "").trimEnd()}\n${docs.trimStart()}`;

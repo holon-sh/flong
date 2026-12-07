@@ -11,7 +11,7 @@ root = sys.argv[1].rstrip("/")
 # --cost costUsdTiered prices each request as billed (pilot 9 on); the default is the flat price every pilot recorded.
 COST = sys.argv[sys.argv.index("--cost") + 1] if "--cost" in sys.argv else "costUsd"
 B = 10_000
-NAMES = {"tools": "native tools", "raw": "raw JSON", "raw-compact": "raw JSON, compact", "raw-names": "raw JSON, compact, forgiving names", "flong-next": "flong, new build", "flong-full": "flong, full docs", "flong": "flong", "raw-py": "raw JSON, Python", "flong-py": "flong, Python", "flong-next-py": "flong next, Python"}
+NAMES = {"tools": "native tools", "raw": "raw JSON", "raw-compact": "raw JSON, compact", "raw-names": "raw JSON, compact, forgiving names", "flong-next": "flong, new build", "flong-full": "flong, full docs", "flong-next-full": "flong, new build, full docs", "flong": "flong", "raw-py": "raw JSON, Python", "flong-py": "flong, Python", "flong-next-py": "flong next, Python"}
 
 def runs(bench):
     try: return [r for r in map(json.loads, open(f"{root}/{bench}/runs.jsonl")) if not r.get("harnessError")]
@@ -70,7 +70,7 @@ for bench in ("mcpmark", "atlas-all", "atlas"):
                 "hit_limit": sum(r["stop"] in ("max_turns", "max_tool_calls", "max_tokens") for r in a)}
             cov = f"{s['coverage']:.3f}" if s["coverage"] is not None else "-"
             print(f"  {arm:6} runs {s['runs']:3} passed {s['passed']:3} cov {cov} $/1k {s['usd_per_1000']:.2f} tokens {s['tokens']:,.0f} out {s['output']:,.0f} turns {s['turns']:.1f} median_s {s['median_s']:.0f} limit {s['hit_limit']}")
-        for a, b in (("raw", "flong-next"), ("raw-compact", "raw-names"), ("raw-names", "flong"), ("flong", "flong-next"), ("raw-names", "flong-next"), ("raw", "raw-names"), ("raw", "flong"), ("tools", "flong"), ("tools", "raw"), ("raw", "raw-compact"), ("raw", "flong-full"), ("raw-compact", "flong"), ("flong-full", "flong"), ("raw-py", "flong-py"), ("raw-py", "flong-next-py"), ("flong-py", "flong-next-py")):
+        for a, b in (("raw", "flong-next"), ("raw-compact", "raw-names"), ("raw-names", "flong"), ("flong", "flong-next"), ("raw-names", "flong-next"), ("raw", "raw-names"), ("raw", "flong"), ("tools", "flong"), ("tools", "raw"), ("raw", "raw-compact"), ("raw", "flong-full"), ("raw-compact", "flong"), ("flong-full", "flong"), ("raw", "flong-next-full"), ("raw-compact", "flong-next"), ("flong-next-full", "flong-next"), ("tools", "flong-next"), ("raw-py", "flong-py"), ("raw-py", "flong-next-py"), ("flong-py", "flong-next-py")):
             per = pairs(m, a, b)
             if len(per) < 2: continue
             ps, pr, g, (bm, cm, pm) = boot(per, per_success), boot(per, per_run), geo(per), mcnemar(per)
@@ -79,21 +79,23 @@ for bench in ("mcpmark", "atlas-all", "atlas"):
             k = sum(x < 1 for x in ratios)
             cell["pairs"][f"{b} vs {a}"] = {"per_success": ps, "per_run": pr, "geo": g, "cheaper": [k, len(ratios), sign(k, len(ratios))], "mcnemar": [bm, cm, pm], "per_task": per_task}
             print(f"  {b} vs {a}: per success {pct(ps[0])} [{pct(ps[1])}, {pct(ps[2])}] p={ps[3]:.4f} | per run {pct(pr[0])} [{pct(pr[1])}, {pct(pr[2])}] | geo {pct(g[0])} [{pct(g[1])}, {pct(g[2])}] | cheaper {k}/{len(ratios)} | passes B-only {bm} A-only {cm} McNemar p={pm:.3f}")
-        if all(a in cell["arms"] for a in ("raw", "raw-compact", "flong-full", "flong")):
+        for full, short in (("flong-full", "flong"), ("flong-next-full", "flong-next")):
+            if not all(a in cell["arms"] for a in ("raw", "raw-compact", full, short)): continue
             # The 2x2: brevity (full -> short) and typing (JSON + callTool -> flong's client), as mean per-task log cost ratios.
+            arms4 = ("raw", "raw-compact", full, short)
             per = collections.defaultdict(lambda: collections.defaultdict(list))
             for r in m: per[r["task"]][r["arm"]].append(r[COST])
-            ts = sorted(t for t in per if all(per[t][a] for a in ("raw", "raw-compact", "flong-full", "flong")))
-            lg = {t: {a: math.log(st.mean(per[t][a])) for a in ("raw", "raw-compact", "flong-full", "flong")} for t in ts}
-            effects = {"brevity": lambda d: ((d["raw-compact"] - d["raw"]) + (d["flong"] - d["flong-full"])) / 2,
-                       "typing": lambda d: ((d["flong-full"] - d["raw"]) + (d["flong"] - d["raw-compact"])) / 2,
-                       "interaction": lambda d: (d["flong"] - d["flong-full"]) - (d["raw-compact"] - d["raw"])}
-            rng = random.Random(7); cell["factorial"] = {}
+            ts = sorted(t for t in per if all(per[t][a] for a in arms4))
+            lg = {t: {a: math.log(st.mean(per[t][a])) for a in arms4} for t in ts}
+            effects = {"brevity": lambda d: ((d["raw-compact"] - d["raw"]) + (d[short] - d[full])) / 2,
+                       "typing": lambda d: ((d[full] - d["raw"]) + (d[short] - d["raw-compact"])) / 2,
+                       "interaction": lambda d: (d[short] - d[full]) - (d["raw-compact"] - d["raw"])}
+            rng = random.Random(7); fac = cell["factorial" if short == "flong" else f"factorial {short}"] = {}
             for name, f in effects.items():
                 est = st.mean(f(lg[t]) for t in ts)
                 xs = sorted(st.mean(f(lg[rng.choice(ts)]) for _ in ts) for _ in range(B))
-                cell["factorial"][name] = [math.exp(est) - 1, math.exp(xs[int(0.025 * B)]) - 1, math.exp(xs[int(0.975 * B) - 1]) - 1]
-            print("  2x2 (per-task mean cost):", {k: f"{pct(v[0])} [{pct(v[1])}, {pct(v[2])}]" for k, v in cell["factorial"].items()})
+                fac[name] = [math.exp(est) - 1, math.exp(xs[int(0.025 * B)]) - 1, math.exp(xs[int(0.975 * B) - 1]) - 1]
+            print(f"  2x2 with {short} (per-task mean cost):", {k: f"{pct(v[0])} [{pct(v[1])}, {pct(v[2])}]" for k, v in fac.items()})
         prim = sorted([(n, cell["pairs"][n]["per_success"][3]) for n in ("flong vs raw", "flong vs tools") if n in cell["pairs"]], key=lambda x: x[1])
         if len(prim) == 2:
             h = [min(1, 2 * prim[0][1]), max(min(1, 2 * prim[0][1]), prim[1][1])]

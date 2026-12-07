@@ -1,0 +1,147 @@
+# Pilot 11: the whole design on one harness
+
+Written and committed before any pilot 11 episode. Its purpose is to close the paper's limitations that a run can
+close (all but "seen tasks", which needs new tasks). Each change below names the limitation it answers.
+
+## Question
+
+On the current harness (pilot 10's), with no prompt-cache sharing between arms and no broken tools:
+1. Does flong's typed client cost less than raw JSON per successful run, for each of Haiku, Sonnet and Opus?
+2. How much of any difference is a shorter description (brevity) and how much the typed client (typing)?
+3. What do agents fail at in each arm, measured with a failure classifier checked by hand?
+4. Does code mode still cost less than native tools on this harness (Haiku)?
+5. Does flong's effect hold for a model outside the Claude family (Gemini 3.8 Flash, MCPMark)?
+
+## What changes since pilot 10, and why
+
+| Limitation in the paper | Change |
+| --- | --- |
+| Partial designs: the main run's Sonnet and Opus ran MCPMark only, once; pilot 10 had no Opus and no 2x2 | All three models run the full 2x2 on both sets |
+| Harness versions: the 2x2 and the native-tools comparison ran on older harnesses | Everything runs on pilot 10's harness, including native tools (Haiku) |
+| Prompt caching: arms with identical instructions shared cached prompt prefixes | Every arm's instructions differ: `flong-next-full` says its file holds each tool's documentation in full. A gate checks that no arm's first request reads a cached prefix |
+| Broken tools: 16 of 35 keyless MCP-Atlas tasks reference a tool that fails in this network | MCP-Atlas uses the 19 tasks whose reference trajectory uses no broken tool |
+| Exploratory mechanisms: failures sorted by an unchecked regex classifier | The classifier was checked by hand, revised once and checked again on a fresh sample (below); this plan freezes it and registers predictions about failure kinds |
+| One model family | Gemini 3.8 Flash runs raw JSON against flong on MCPMark |
+| Variance | Haiku runs five times; Sonnet twice, three times if the budget allows; Opus once |
+
+### The broken tools, checked on 7 December
+
+`src/probe-atlas-tools.mts` calls each tool `atlas/prepare.py` lists as broken, in this network (now unrestricted):
+- DuckDuckGo search answers that its bot detection blocked the query.
+- Wikipedia search gets HTTP 429 from Wikipedia, inside the container and from the host, with the server's own
+  User-Agent or another, through the proxy or not: Wikipedia rate-limits this network's shared address.
+- whois needs TCP port 43, which the network refuses.
+- The weather server does not start.
+
+None can be repaired from here, so the run uses the 19 tasks that need none of them:
+689e0b1d9c8e2ac413c1f25c, 688ba1b3e95696e72dd93e8a, 689f4d693e212e8ef339071f, 68993ef3cf3e953b8ab83fa9,
+68993ef3cf3e953b8ab83fd3, 686bdf0ca7f3bf48518a1738, 6897a6002b64a8c831efa2fb, 686d2c79e1db37ea23ddd9fa,
+688ba1b3e95696e72dd93eaf, 689e0b1d9c8e2ac413c1f23b, 689f4d693e212e8ef3390740, 6897a6002b64a8c831efa317,
+689e0b1d9c8e2ac413c1f202, 689cd6f8522029b7ad7b2017, 6897a6002b64a8c831efa30c, 689cd6f8522029b7ad7b2026,
+6896416f7b30e5d8ccd7c8c6, 686d2c79e1db37ea23ddda26, 688706e2ca6b330849710721.
+
+### The failure classifier, checked by hand
+
+- **Version 1** (pilots 7 to 10): a seeded sample of pilot 10's failed calls, up to 10 per category (seed 11, 90 calls),
+  read by the author against the error and the program (`results/pilot-v10/analysis/classifier-check-v1.jsonl`).
+  76 of 90 agreed. Wrong tool name, bad arguments, runtime guess, outside workspace, wrong path and tool failed were
+  10 of 10 each. Misread result was 6 of 10 (four were the program's own logic), syntax 6 of 10 (four were JSON
+  parse failures on a tool's text), other 4 of 10.
+- **Version 2** (`analysis/fail_taxonomy.py` as committed with this plan; `--v1` gives version 1):
+  - a JSON parse failure is a misread result;
+  - other TypeErrors count as misreads only when the program reads a result's envelope or parses JSON, and the
+    rest are a new category, program error;
+  - pydantic errors are bad arguments;
+  - the harness's read tool refusing a path counts as outside workspace;
+  - the harness's "unknown tool" counts as a wrong tool name;
+  - a sub-count, envelope misreads, is a misread whose program reads `.content[0]` or maps over `.content`.
+- **Version 2, checked on a fresh sample:** up to 8 per category (seed 12, 75 calls, disjoint from the first),
+  shown in random order with the labels hidden, read the same way (`classifier-check-v2.jsonl`). 66 of 75 agreed
+  (88%). Six categories were 8 of 8; misread result was 5 of 8; other 3 of 8, mostly git path errors. Of the 13
+  envelope misreads in the two samples, the reader called 10 misreads.
+- Version 2 is frozen for this pilot.
+
+## Arms
+
+| Arm | Models |
+| --- | --- |
+| `raw`: the server's `tools/list` JSON, `callTool`, the MCP SDK's result | all |
+| `raw-compact`: one line per tool, `callTool` | Haiku, Sonnet, Opus |
+| `flong-next-full`: flong's client (e453404) with every tool's full documentation in `index.d.mts` | Haiku, Sonnet, Opus |
+| `flong-next`: flong's client (e453404) | all |
+| `tools`: every tool as a native tool | Haiku |
+
+flong is the e453404 build (binary sha256 f71abc43d7d2), as in pilot 10. The harness is pilot 10's, plus the
+`flong-next-full` arm and the Gemini client below; every record carries the harness commit. Arm order rotates as in
+pilot 10.
+
+**Gemini.** `src/gemini-agent.mts` puts Gemini behind the one call the harness makes, so the episode loop, sandbox,
+limits and grading are unchanged. Thinking level medium (Claude runs at effort medium). Price: the introductory
+$0.75 / $3.75 per million input / output tokens, $0.075 cached, through 31 December 2026.
+
+## Sets, models, runs
+
+| Stage | Model | Sets | Arms | Runs |
+| --- | --- | --- | --- | --- |
+| 0, smoke | Haiku; Gemini | 2 MCPMark + 2 MCP-Atlas tasks; Gemini 2 MCPMark tasks | all of the model's | 1 |
+| 1 | Haiku | MCPMark (51), MCP-Atlas runnable (19), all servers | 5 | 5 |
+| 2 | Sonnet | both | 4 | 2 |
+| 3 | Opus | both | 4 | 1 |
+| 4 | Gemini 3.8 Flash | MCPMark | raw, flong-next | as the Gemini budget allows, up to 3 |
+| 5 | Sonnet | both | 4 | a third run, only under the budget rule below |
+
+MCP-Atlas runs every keyless server (the `atlas-all` variant) as in pilots 9 and 10.
+
+## Budget and stopping
+
+- **Claude agents:** `BUDGET_USD=70`, counted from this plan's commit time. Estimated: Haiku $13, Sonnet $23,
+  Opus $32.
+- **Judging:** batched Sonnet on every MCP-Atlas answer, about $6. An Opus second judge on a 20% sample
+  (seed 11), about $1.
+- **Stage 5** starts only if the recorded agent spend after stage 3 is at most $58, so that the pilot stays within
+  $70.
+- **Gemini agent:** at most $5. After the smoke test, the number of full MCPMark runs is
+  floor(5 / (1.2 x the smoke test's cost per run)), at most 3. If that is 0, one run on 26 tasks drawn with seed 11.
+- **Rule:** no stage stops, starts or changes for a result. Gates check only the pipeline and cost.
+
+**Gates** (after stage 0, and after each stage's first 20 episodes):
+- harness errors under 2%;
+- cost per episode within 40% of the estimate;
+- in every arm, the first request's cache reads average under 5% of its prompt (the prompt-cache design).
+
+## Measures and analysis
+
+As in pilot 10 unless stated otherwise.
+- **Groups:** complete groups only.
+- **Cost:** cost per successful run, as billed (`costUsdTiered`). 95% intervals over tasks, 10,000 bootstrap draws.
+- **Primary:** `flong-next` against `raw` on MCPMark, Holm over the three Claude models.
+- **The 2x2** (`raw`, `raw-compact`, `flong-next-full`, `flong-next`) for each model and set: brevity, typing and
+  interaction, as geometric means of per-task cost ratios.
+- **Native tools (Haiku):** `raw` and `flong-next` against `tools`, cost per successful run.
+- **Success:** McNemar for each comparison.
+- **Failure kinds:** classifier version 2, per episode, by arm, with envelope misreads.
+- **Sensitivity:**
+  - leave one task out;
+  - flat price;
+  - without the first request's input side (`analysis/prefix_sensitivity.py`), which should now change little;
+  - the Opus second judge's agreement and kappa, and whether `flong-next` against `raw` keeps its direction.
+- **Gemini:** `flong-next` against `raw`, cost per successful run and per run, and failure kinds. Exploratory: one
+  model, few runs.
+
+## Predictions
+
+| | Prediction | From |
+| --- | --- | --- |
+| L1 | MCPMark, Haiku: `flong-next` costs less than `raw` per successful run, Holm p < 0.05 | pilot 10, -11.6% (corrected -9.1%) |
+| L2 | MCPMark, Sonnet: `flong-next` does not cost less than `raw`; point estimate at or above zero | pilot 10, +7.6% |
+| L3 | MCPMark, Opus: `flong-next` costs less than `raw`; point estimate below zero | main run, -11.7% corrected (old build) |
+| L4 | Brevity saves in all six model-by-set cells (point estimate below zero); interval excludes zero on MCP-Atlas with Haiku | main run |
+| L5 | Typing is smaller than brevity in at least four of six cells; typing's interval includes zero for Sonnet and Opus on MCPMark | main run, corrected |
+| L6 | MCPMark: `flong-next` has fewer wrong-tool-name failures per episode than `raw` with each of the three models | pilots 7 to 10 |
+| L7 | MCPMark, Sonnet: envelope misreads per episode are higher with `flong-next` than with `raw` | pilot 10, 0.08 against 0.00 |
+| L8 | MCPMark, Sonnet: runtime guesses per episode are higher with `raw` than with `flong-next` | pilot 10, 0.30 against 0.03 |
+| L9 | Haiku: `raw` and `flong-next` each cost less per successful run than native tools on both sets, interval excluding zero | pilot 7 |
+| L10 | No comparison above changes success detectably (McNemar p at least 0.05) | all studies |
+| L11 | In every arm the first request's cache reads average under 5% of its prompt | this design |
+| G1 | Gemini, MCPMark: `flong-next` has fewer wrong-tool-name failures per episode than `raw` | pilots 7 to 10 |
+| G2 | Gemini, MCPMark: `flong-next`'s cost per successful run is below `raw`'s (point estimate; not a test) | Haiku in pilots 7 to 10 |

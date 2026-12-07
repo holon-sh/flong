@@ -10,6 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { geminiClient } from "./gemini-agent.mts";
 import Anthropic from "@anthropic-ai/sdk";
 import { ARMS, runEpisode, type Arm, type Episode } from "./agent.mts";
 import { pythonRuntime } from "./sandbox.mts";
@@ -75,7 +76,9 @@ const harnessCommit = (() => {
 const builds = Object.fromEntries(arms.map((a) => [a, buildOf(flongBinary(a))]));
 for (const a of arms.filter((a) => a.startsWith("flong"))) console.log(`${a}: flong ${builds[a].commit.slice(0, 7)} (binary sha256 ${builds[a].sha256.slice(0, 12)})`);
 if (arms.some((a) => language(a) === "Python")) await pythonRuntime();  // before any episode, so a failure costs nothing
-const client = new Anthropic({ maxRetries: 8, timeout: 600_000 });
+const anthropic = new Anthropic({ maxRetries: 8, timeout: 600_000 });
+// A Gemini model runs behind the same call (src/gemini-agent.mts).
+const clientFor = (model: string) => (model.startsWith("gemini") ? (geminiClient() as unknown as Anthropic) : anthropic);
 
 const jobs: { model: string; task: BenchTask; rep: number; taskIndex: number }[] = [];
 for (let rep = 0; rep < Number(opt.reps); rep++) for (const model of opt.models!.split(",")) for (const [taskIndex, task] of tasks.entries()) jobs.push({ model, task, rep, taskIndex });
@@ -103,7 +106,7 @@ async function job({ model, task, rep, taskIndex }: (typeof jobs)[number], slot:
       for (const spec of prepared.servers) servers.push(await connect(spec));
       const workspace = path.join(out, "workspaces", slot);
       writeWorkspace(workspace, arm, servers);
-      ep = await runEpisode({ client, model, arm, system: adapter.system, prompt: task.prompt, servers, workspace, maxTurns: adapter.maxTurns, maxToolCalls: adapter.maxToolCalls, maxTokens: adapter.maxTokens, toolTimeoutMs: adapter.toolTimeoutMs, effort: opt.effort, thinkingDisplay: (opt["thinking-display"] || undefined) as any });
+      ep = await runEpisode({ client: clientFor(model), model, arm, system: adapter.system, prompt: task.prompt, servers, workspace, maxTurns: adapter.maxTurns, maxToolCalls: adapter.maxToolCalls, maxTokens: adapter.maxTokens, toolTimeoutMs: adapter.toolTimeoutMs, effort: opt.effort, thinkingDisplay: (opt["thinking-display"] || undefined) as any });
       grade = await adapter.grade(task, ep, prepared!);
     } catch (e) {
       error = (e as Error).stack?.slice(0, 1500) ?? String(e);
