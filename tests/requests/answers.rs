@@ -711,11 +711,7 @@ fn clients_document_descriptions_and_limits_their_types_cannot_show() {
         "{index}"
     );
     for entry in [
-        "  /**
-   * Lists orders.
-   * @destructiveHint
-   * @openWorldHint
-   */
+        "  /** Lists orders. */
   t: {
     /** @minimum 0 */
     after?: (number | null);
@@ -810,21 +806,9 @@ Attributes:
 "#,
         "class WOutput(TypedDict):\n    total: NotRequired[float]\n",
         r#"    async def t(self, /, **arguments: Unpack[TInput]) -> _CallToolResult:
-        """
-        Lists orders.
-
-        Hints:
-            destructiveHint
-            openWorldHint
-        """
+        """Lists orders."""
 "#,
-        r#"    async def w(self, /, **arguments: Unpack[WInput]) -> WOutput:
-        """
-        Hints:
-            destructiveHint
-            openWorldHint
-        """
-"#,
+        "    async def w(self, /, **arguments: Unpack[WInput]) -> WOutput: ...\n",
     ] {
         assert!(stub.contains(entry), "{stub}");
     }
@@ -844,10 +828,6 @@ Attributes:
 
     Returns:
         total: Sum. (minimum 0)
-
-    Hints:
-        destructiveHint
-        openWorldHint
     """
 "#,
     ] {
@@ -857,59 +837,50 @@ Attributes:
 
 #[test]
 fn clients_document_what_each_tools_hints_say_it_does() {
-    // A hint a tool leaves out, or gives as anything but a boolean, takes the
-    // spec's default. Destructive and idempotent mean nothing of a read-only
-    // tool.
-    for (annotations, held) in [
-        ("", ["@destructiveHint", "@openWorldHint"].as_slice()),
-        (
-            r#", "annotations": {"readOnlyHint": true, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}"#,
-            &["@readOnlyHint"],
-        ),
-        (
-            r#", "annotations": {"destructiveHint": false, "idempotentHint": true}"#,
-            &["@idempotentHint", "@openWorldHint"],
-        ),
+    // Only the hints a tool declares true are named: one it leaves out, or
+    // gives as anything but a boolean, is not, whatever the spec's default.
+    // Destructive and idempotent mean nothing of a read-only tool.
+    let doc = |tags: &str| format!("  /**\n   * Reads an order.\n{tags}   */\n  t: ");
+    for (annotations, entry) in [
+        ("", "  /** Reads an order. */\n  t: ".to_string()),
         (
             r#", "annotations": {"readOnlyHint": "yes", "openWorldHint": null}"#,
-            &["@destructiveHint", "@openWorldHint"],
+            "  /** Reads an order. */\n  t: ".to_string(),
+        ),
+        (
+            r#", "annotations": {"readOnlyHint": true, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}"#,
+            doc("   * @readOnlyHint\n"),
+        ),
+        (
+            r#", "annotations": {"destructiveHint": false, "idempotentHint": true, "openWorldHint": true}"#,
+            doc("   * @idempotentHint\n   * @openWorldHint\n"),
         ),
     ] {
         let tools = format!(
             r#"[{{"name": "t", "description": "Reads an order.", "inputSchema": {{}}{annotations}}}]"#
         );
         let index = &files(&generate("typescript", "x", &tools))["index.d.mts"];
-        let tags: String = held.iter().map(|tag| format!("   * {tag}\n")).collect();
-        let entry = format!("  /**\n   * Reads an order.\n{tags}   */\n  t: ");
         assert!(index.contains(&entry), "{annotations}: {index}");
     }
     let tools = r#"[{"name": "t", "inputSchema": {}, "annotations": {"readOnlyHint": true}}]"#;
     for (target, file, entry) in [
-        (
-            "typescript",
-            "index.d.mts",
-            "  /**\n   * @readOnlyHint\n   * @openWorldHint\n   */\n  t: ",
-        ),
+        ("typescript", "index.d.mts", "  /** @readOnlyHint */\n  t: "),
         (
             "typescript",
             "client.d.mts",
-            "  /**\n   * @readOnlyHint\n   * @openWorldHint\n   */\n  t: ",
+            "  /**\n   * @readOnlyHint\n   */\n  t: ",
         ),
         (
             "python",
             "__init__.pyi",
-            "        \"\"\"\n        Hints:\n            readOnlyHint\n            openWorldHint\n        \"\"\"\n",
+            "        \"\"\"\n        Hints:\n            readOnlyHint\n        \"\"\"\n",
         ),
         (
             "python",
             "client.pyi",
-            "    \"\"\"\n    Hints:\n        readOnlyHint\n        openWorldHint\n    \"\"\"\n",
+            "    \"\"\"\n    Hints:\n        readOnlyHint\n    \"\"\"\n",
         ),
-        (
-            "go",
-            "client.go",
-            "// Hints:\n//   - readOnlyHint\n//   - openWorldHint\nfunc ",
-        ),
+        ("go", "client.go", "// Hints:\n//   - readOnlyHint\nfunc "),
     ] {
         let text = &files(&generate(target, "x", tools))[file];
         assert!(text.contains(entry), "{target} {file}: {text}");
