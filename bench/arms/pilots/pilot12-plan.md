@@ -63,3 +63,37 @@ and runs, a day earlier.
 | E3 | `flong-pr` against `raw`, cost per successful run: point estimate below pilot 11's +4.2% (not a test) |
 | E4 | Wrong-tool-name failures per episode are lower with `flong-pr` than with `raw` |
 | E5 | Success does not differ detectably (McNemar p >= 0.05) |
+
+## Outcomes (7 December 2026)
+
+**Episodes and spend.**
+- **Scored episodes:** 204 of 204.
+- **Harness errors:** two, in one job: a PostgreSQL task's setup crashed in both arms of the same run. Both were run
+  again, as registered.
+- **Agent spend:** $8.74.
+
+**Primary.** `flong-pr` against `raw`, cost per successful run:
+- -3.6% (-12.6, +6.4), p = 0.45;
+- per run -4.6% (-11.5, +3.3), per-task geometric mean -2.8%;
+- cheaper on 32 of 51 tasks;
+- success 94 against 95 of 102 (McNemar p = 1.0).
+
+| Sonnet, MCPMark, per episode | Pilot 11 `raw` | Pilot 11 `flong-next` | Pilot 12 `raw` | Pilot 12 `flong-pr` |
+| --- | --- | --- | --- | --- |
+| Envelope misreads | 0.00 | 0.07 | 0.00 | 0.00 |
+| Wrong tool names | 0.30 | 0.19 | 0.31 | 0.17 |
+| Runtime guesses | 0.31 | 0.01 | 0.31 | 0.05 |
+| Program output (characters) | 6,779 | 8,638 | 7,773 | 7,811 |
+| JSON escapes | 16 | 140 | 18 | 71 |
+| First action reads the description | 14% | 34% | 12% | 34% |
+| Tokens | 29,044 | 30,460 | 30,047 | 27,489 |
+
+**Predictions:**
+
+| | Outcome | Observed |
+| --- | --- | --- |
+| E1 | Met | 0.00 envelope misreads |
+| E2 | Met | 7,811 characters, level with `raw` in the same run |
+| E3 | Met | -3.6% against pilot 11's +4.2% (point estimates; the interval includes zero) |
+| E4 | Met | 0.17 against 0.31 |
+| E5 | Met | McNemar p = 1.0 |
