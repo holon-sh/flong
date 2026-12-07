@@ -179,3 +179,12 @@ long-prompt tier, it averages $0.031 per MCPMark episode and $0.052 per MCP-Atla
 The cap for stages 2, 3 and 5 rises to $78, keeping about $20 of the key's balance in reserve. Stage 5's rule is
 unchanged: it starts only if agent spend after stage 3 is at most $58, so on this projection it will not run.
 Nothing about outcomes was looked at: the decision uses cost per episode by arm only.
+
+## Amendment 3: no Gemini stage (7 December, during stage 1, before any stage 4 episode)
+
+The author dropped stage 4. Gemini 3.8 Flash does not run, so G1 and G2 are not tested, and the study's agents
+are Claude models only. No stage 4 episode ran, and the Gemini smoke test is not analysed.
+
+Without the Gemini stage, each benchmark's stages run in sequence on their own: Sonnet starts on a benchmark when
+Haiku's runner for it ends, and Opus when Sonnet's ends. Runners on different benchmarks never shared state, so this
+changes only the timing. Stage 5's rule is unchanged.
