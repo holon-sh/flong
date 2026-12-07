@@ -711,11 +711,7 @@ fn clients_document_descriptions_and_limits_their_types_cannot_show() {
         "{index}"
     );
     for entry in [
-        "  /**
-   * Lists orders.
-   * @destructiveHint
-   * @openWorldHint
-   */
+        "  /** Lists orders. */
   t: {
     /** @minimum 0 */
     after?: (number | null);
@@ -810,21 +806,9 @@ Attributes:
 "#,
         "class WOutput(TypedDict):\n    total: NotRequired[float]\n",
         r#"    async def t(self, /, **arguments: Unpack[TInput]) -> _CallToolResult:
-        """
-        Lists orders.
-
-        Hints:
-            destructiveHint
-            openWorldHint
-        """
+        """Lists orders."""
 "#,
-        r#"    async def w(self, /, **arguments: Unpack[WInput]) -> WOutput:
-        """
-        Hints:
-            destructiveHint
-            openWorldHint
-        """
-"#,
+        "    async def w(self, /, **arguments: Unpack[WInput]) -> WOutput: ...\n",
     ] {
         assert!(stub.contains(entry), "{stub}");
     }
@@ -844,10 +828,6 @@ Attributes:
 
     Returns:
         total: Sum. (minimum 0)
-
-    Hints:
-        destructiveHint
-        openWorldHint
     """
 "#,
     ] {
@@ -857,61 +837,101 @@ Attributes:
 
 #[test]
 fn clients_document_what_each_tools_hints_say_it_does() {
-    // A hint a tool leaves out, or gives as anything but a boolean, takes the
-    // spec's default. Destructive and idempotent mean nothing of a read-only
-    // tool.
+    // Only the hints a tool declares true are named: one it leaves out, or
+    // gives as anything but a boolean, is not, whatever the spec's default.
+    // Destructive and idempotent mean nothing of a read-only tool.
     for (annotations, held) in [
-        ("", ["@destructiveHint", "@openWorldHint"].as_slice()),
+        ("", [].as_slice()),
         (
             r#", "annotations": {"readOnlyHint": true, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}"#,
             &["@readOnlyHint"],
         ),
         (
             r#", "annotations": {"destructiveHint": false, "idempotentHint": true}"#,
-            &["@idempotentHint", "@openWorldHint"],
+            &["@idempotentHint"],
         ),
         (
             r#", "annotations": {"readOnlyHint": "yes", "openWorldHint": null}"#,
-            &["@destructiveHint", "@openWorldHint"],
+            &[],
+        ),
+        (
+            r#", "annotations": {"openWorldHint": true}"#,
+            &["@openWorldHint"],
         ),
     ] {
         let tools = format!(
             r#"[{{"name": "t", "description": "Reads an order.", "inputSchema": {{}}{annotations}}}]"#
         );
         let index = &files(&generate("typescript", "x", &tools))["index.d.mts"];
-        let tags: String = held.iter().map(|tag| format!("   * {tag}\n")).collect();
-        let entry = format!("  /**\n   * Reads an order.\n{tags}   */\n  t: ");
+        let entry = if held.is_empty() {
+            "  /** Reads an order. */\n  t: ".to_string()
+        } else {
+            let tags: String = held.iter().map(|tag| format!("   * {tag}\n")).collect();
+            format!("  /**\n   * Reads an order.\n{tags}   */\n  t: ")
+        };
         assert!(index.contains(&entry), "{annotations}: {index}");
     }
     let tools = r#"[{"name": "t", "inputSchema": {}, "annotations": {"readOnlyHint": true}}]"#;
     for (target, file, entry) in [
-        (
-            "typescript",
-            "index.d.mts",
-            "  /**\n   * @readOnlyHint\n   * @openWorldHint\n   */\n  t: ",
-        ),
+        ("typescript", "index.d.mts", "  /** @readOnlyHint */\n  t: "),
         (
             "typescript",
             "client.d.mts",
-            "  /**\n   * @readOnlyHint\n   * @openWorldHint\n   */\n  t: ",
+            "  /**\n   * @readOnlyHint\n   */\n  t: ",
         ),
         (
             "python",
             "__init__.pyi",
-            "        \"\"\"\n        Hints:\n            readOnlyHint\n            openWorldHint\n        \"\"\"\n",
+            "        \"\"\"\n        Hints:\n            readOnlyHint\n        \"\"\"\n",
         ),
         (
             "python",
             "client.pyi",
-            "    \"\"\"\n    Hints:\n        readOnlyHint\n        openWorldHint\n    \"\"\"\n",
+            "    \"\"\"\n    Hints:\n        readOnlyHint\n    \"\"\"\n",
         ),
-        (
-            "go",
-            "client.go",
-            "// Hints:\n//   - readOnlyHint\n//   - openWorldHint\nfunc ",
-        ),
+        ("go", "client.go", "// Hints:\n//   - readOnlyHint\nfunc "),
     ] {
         let text = &files(&generate(target, "x", tools))[file];
         assert!(text.contains(entry), "{target} {file}: {text}");
     }
+}
+
+#[test]
+fn a_structured_result_of_one_string_resolves_to_its_content_blocks() {
+    // One string field only repeats the text a tool sends as content, and an
+    // agent reads a result's content blocks before its declared type: such a
+    // tool is generated as one without an output schema. Any other output
+    // schema keeps its structured result.
+    let tools = r#"[{"name": "read", "inputSchema": {}, "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}}, {"name": "stat", "inputSchema": {}, "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}, "size": {"type": "integer"}}}}, {"name": "count", "inputSchema": {}, "outputSchema": {"type": "object", "properties": {"n": {"type": "integer"}}}}]"#;
+    let typescript = files(&generate("typescript", "x", tools));
+    let index = &typescript["index.d.mts"];
+    assert!(index.contains("  read: ContentResult;\n"), "{index}");
+    assert!(
+        !index.contains("  stat: ContentResult;") && !index.contains("  count: ContentResult;"),
+        "{index}"
+    );
+    let runtime = &typescript["index.mjs"];
+    assert!(
+        !runtime.contains(r#"\"name\":\"read\",\"outputSchema\""#),
+        "{runtime}"
+    );
+    assert!(
+        runtime.contains(r#"\"name\":\"stat\",\"outputSchema\""#),
+        "{runtime}"
+    );
+    let stub = &files(&generate("python", "x", tools))["__init__.pyi"];
+    assert!(
+        stub.contains("async def read(self, /, **arguments: object) -> _CallToolResult"),
+        "{stub}"
+    );
+    assert!(
+        stub.contains("async def count(self, /, **arguments: object) -> CountOutput"),
+        "{stub}"
+    );
+    // check still reports the schema the server lists.
+    let findings = run(&check(tools)).unwrap();
+    assert!(
+        !findings.contains("read: has no outputSchema"),
+        "{findings}"
+    );
 }

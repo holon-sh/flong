@@ -67,6 +67,34 @@ pub fn decode_tools(listed: Vec<wire::Tool>) -> Result<Tools, Refusal> {
     Ok(tools)
 }
 
+/// Treats each tool whose output schema is an object of a single string field as one without an output schema, so
+/// its client resolves to the result's content blocks. Such a field only repeats the text the tool sends as content,
+/// and agents read a result's content blocks before they read its declared type: a filesystem server's
+/// `{content: string}` meets `result.content[0].text`, which fails on the structured value.
+pub fn content_only(mut tools: Tools) -> Tools {
+    for tool in tools.values_mut() {
+        if tool.output.as_ref().is_some_and(wraps_text) {
+            tool.output = None;
+        }
+    }
+    tools
+}
+
+/// Whether a schema is an object of exactly one property, of type string.
+fn wraps_text(schema: &Value) -> bool {
+    let Value::Object(schema) = schema else {
+        return false;
+    };
+    let Some(Value::Object(properties)) = schema.get("properties") else {
+        return false;
+    };
+    let mut fields = properties.values();
+    let (Some(Value::Object(field)), None) = (fields.next(), fields.next()) else {
+        return false;
+    };
+    matches!(field.get("type"), Some(Value::String(kind)) if kind == "string")
+}
+
 pub fn encode_tools(tools: &Tools) -> String {
     let tools: Vec<String> = tools
         .iter()
