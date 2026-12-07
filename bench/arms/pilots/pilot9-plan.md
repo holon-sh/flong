@@ -267,8 +267,8 @@ No harness error remains. Outputs: `analysis/compare.py --cost costUsdTiered` an
 - Haiku MCPMark by run: no difference in runs 1 and 2, -9% to -25% in runs 3 to 5. The swing comes from pass counts and a few costly episodes; turns, tokens and cache use did not change between the periods before and after the credit stop.
 
 **Judges.**
-- **Gemini 3.1 Pro** (cross-family, `results/pilot-v9/judge-gemini.jsonl`) graded all 1,000 MCP-Atlas answers for $10.02. On the pre-registered 20% sample it agreed with the Sonnet judge on 196 of 200 pass/fail calls (98%, kappa 0.96). flong against raw JSON had the same direction under both judges in both sets.
-- **The Opus 5.5 second judge's batch** was still queued at the time of writing.
+- **Gemini 3.1 Pro** (cross-family, `results/pilot-v9/judge-gemini.jsonl`) graded all 1,000 MCP-Atlas answers for $10.02. On the pre-registered 20% sample it agreed with the Sonnet judge on 196 of 200 pass/fail calls (98%, kappa 0.96). With Gemini's grades for every answer (`analysis/judge_sensitivity.py`), flong against raw JSON, cost per successful run, is -20.2% (-30.4, -7.9) on all servers and -15.8% (-26.1, -7.6) with each task's tools, against -22.5% and -11.7% with the Sonnet judge.
+- **Opus 5.5** (`results/pilot-v9/judge-second.jsonl`, $3.27 batched) graded the same sample: 193 of 200 pass/fail calls agree (96.5%, kappa 0.93), and flong against raw JSON keeps its direction in both sets. Its batch finished after the first write-up and was collected from the API without sending it again.
 
 **Added check (after the data, while writing the paper): the shared prompt cache.** `flong` and `flong-full` get identical instructions, so they shared cached prompt prefixes across episodes; each JSON arm had its own. On the first request, MCPMark `flong` wrote 700 to 860 tokens of the prefix to the cache, `flong-full` about 1,100, `raw` and `raw-compact` about 1,900 (MCP-Atlas: about 500 against 1,000). Pilot 10 found the same artifact; `analysis/prefix_sensitivity.py` leaves the first request's input side, which holds no descriptions, out. Corrected (`--json`, complete groups):
 

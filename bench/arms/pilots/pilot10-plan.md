@@ -200,6 +200,10 @@ Success did not differ in any cell (McNemar p from 0.39 to 1.0).
 - **What changes.** compact → names becomes -1.5% (MCPMark Sonnet) and -4.5% (Atlas Sonnet), not detectable. names → flong-next for Sonnet shrinks to +11.1% (+4.9, +17.5) and +9.1% (-4.4, +23.7).
 - **The primary comparison, corrected.** Cost per successful run, MCPMark: Sonnet +8.5% (-0.5, +19.5), uncorrected +7.6%; Haiku -9.1% (-18.5, -0.5), uncorrected -11.6%. Atlas: Haiku -12.0%, Sonnet -5.2%. Per run (geometric mean), MCPMark Sonnet +8.4% (+2.6, +14.7) and Haiku -5.1% (-9.6, -0.4). With Sonnet `raw` and `flong-next` each have instructions of their own, so the estimate barely moves; with Haiku part of `flong-next`'s saving came from sharing with `flong`.
 
+**Judges.**
+- **Opus 5.5** (`results/pilot-v10/judge-second.jsonl`, $2.61 batched) graded the planned 20% sample, 161 answers (21 per arm with Haiku, 14 with Sonnet). It agreed with the Sonnet judge on 158 pass/fail calls (98.1%, kappa 0.96); `flong-next` against `raw` kept its direction with both models. Its batch finished after a container restart and was collected from the API without sending it again.
+- **Gemini 3.1 Pro** (`results/pilot-v10/judge-gemini.jsonl`) grades the sample and then every other answer. The restart stopped its first run after 7 of its batches; a resume (`--resume-batch`) collects those and sends only the rest.
+
 **Sensitivity (as planned).** Leave one task out never changes a sign: MCPMark Sonnet +4.7 to +9.2%, Haiku -12.4 to -7.9%. At the flat price (no long-prompt tier) Haiku's MCPMark estimate is -12.6%; the others are unchanged. On the 9 runnable MCP-Atlas tasks: Haiku -6.3%, Sonnet +11.3%, both intervals spanning zero.
 
 **Predictions:**

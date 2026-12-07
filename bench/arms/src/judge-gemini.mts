@@ -28,8 +28,10 @@ const request = (claim: string, text: string) => ({
 });
 
 // Like batchJudge in bench-atlas.mts: null for an answer whose claims could not all be graded. Stops sending new
-// batches once the recorded spend reaches capUsd, and leaves the rest ungraded.
-export async function batchGeminiJudge(items: { claims: string[]; response: string }[], { model = GEMINI_JUDGE, capUsd = Infinity, chunk = 300, log = console.log } = {}) {
+// batches once the recorded spend reaches capUsd, and leaves the rest ungraded. With resume, the first attempt's
+// chunks are not sent again: chunk k collects the earlier batch resume[k], sent for the same items in the same order
+// (same runs, seed and options), and is refused unless that batch holds exactly the chunk's claims.
+export async function batchGeminiJudge(items: { claims: string[]; response: string }[], { model = GEMINI_JUDGE, capUsd = Infinity, chunk = 300, log = console.log, resume = [] as string[] } = {}) {
   const res = items.map((it) => (!it.response.trim() || it.response.startsWith("ERROR:"))
     ? { perClaim: it.claims.map((claim) => ({ claim, outcome: "not_fulfilled", reason: "empty response" })), usd: 0, done: true }
     : { perClaim: it.claims.map((claim) => ({ claim, outcome: "", reason: "" })), usd: 0, done: false });
@@ -39,12 +41,17 @@ export async function batchGeminiJudge(items: { claims: string[]; response: stri
     for (let k = 0; k < todo.length; k += chunk) {
       const part = todo.slice(k, k + chunk);
       if (geminiCost.usd >= capUsd) { log(`spend cap $${capUsd} reached; ${todo.length - k} claims left ungraded`); failed.push(...todo.slice(k)); break; }
-      const op = await api("POST", `${API}/models/${model}:batchGenerateContent`, { batch: { display_name: `atlas-judge-${Date.now()}`, input_config: { requests: { requests: part.map(([i, j]) => ({ request: request(items[i].claims[j], items[i].response.slice(0, 500_000)), metadata: { key: `i${i}-c${j}` } })) } } } });
+      const earlier = attempt === 0 ? resume[k / chunk] : undefined;
+      const op = earlier ? await api("GET", `${API}/${earlier}`) : await api("POST", `${API}/models/${model}:batchGenerateContent`, { batch: { display_name: `atlas-judge-${Date.now()}`, input_config: { requests: { requests: part.map(([i, j]) => ({ request: request(items[i].claims[j], items[i].response.slice(0, 500_000)), metadata: { key: `i${i}-c${j}` } })) } } } });
       const name = op.name as string;
-      log(`gemini batch ${name}: ${part.length} claims (attempt ${attempt + 1})`);
+      log(`gemini batch ${name}: ${part.length} claims (attempt ${attempt + 1}${earlier ? ", collected from the earlier batch" : ""})`);
       let b = op;
       while (!b.done) { await new Promise((r) => setTimeout(r, 30_000)); b = await api("GET", `${API}/${name}`); }
       const out = b.response?.inlinedResponses?.inlinedResponses ?? b.metadata?.output?.inlinedResponses?.inlinedResponses ?? [];
+      if (earlier) {
+        const want = part.map(([i, j]) => `i${i}-c${j}`).sort().join(), got = out.map((r: any) => r.metadata?.key ?? "").sort().join();
+        if (want !== got) throw new Error(`${earlier} does not hold this chunk's claims; were the runs, seed or options changed?`);
+      }
       const seen = new Set<string>();
       for (const [n, r] of out.entries()) {
         const key: string = r.metadata?.key ?? (part[n] ? `i${part[n][0]}-c${part[n][1]}` : "");

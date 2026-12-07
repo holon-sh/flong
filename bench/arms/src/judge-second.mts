@@ -4,12 +4,14 @@
 //
 //   node src/judge-second.mts --runs results/pilot-v9/atlas-all/runs.jsonl,results/pilot-v9/atlas/runs.jsonl \
 //     [--share 0.2] [--seed 9] [--judge claude-opus-5-5] [--out results/pilot-v9/judge-second.jsonl]
-//     [--then-all] [--cap 22]
+//     [--then-all] [--cap 22] [--resume-batch <id>[,<id>...]]
 //
 // Rows already in --out are kept, so a stopped run resumes. A row is written only when the judge
 // graded every claim. Requests go through the batch APIs, at half the price. A judge named gemini-* goes to
 // the Gemini API (src/judge-gemini.mts, key in GEMINI_API_KEY), with --cap as its spend limit. With --then-all,
 // every other answer is graded after the sample, so a spend limit cuts the extra answers, never the sample.
+// --resume-batch collects batches an interrupted run already sent, with the same runs, seed and options, instead of
+// sending them again: one Anthropic batch id, or the Gemini batch names in the order the earlier run logged them.
 
 import fs from "node:fs";
 import { parseArgs } from "node:util";
@@ -57,7 +59,7 @@ const tasks = new Map((await adapter.tasks([...new Set(queue.map((r) => r.task))
 // Graded in batches (half price); an answer whose claims could not all be graded is left for a resume.
 const todo = queue.filter((r) => !done.has(key(r)));
 const items = todo.map((r) => ({ claims: (tasks.get(r.task) as any).claims, response: r.lastText ?? r.finalText ?? "" }));
-const graded = !todo.length ? [] : opt.judge!.startsWith("gemini") ? await batchGeminiJudge(items, { model: opt.judge, capUsd: Number(opt.cap) }) : await batchJudge(items, opt.judge, console.log, opt["resume-batch"] || undefined);
+const graded = !todo.length ? [] : opt.judge!.startsWith("gemini") ? await batchGeminiJudge(items, { model: opt.judge, capUsd: Number(opt.cap), resume: opt["resume-batch"] ? opt["resume-batch"].split(",") : [] }) : await batchJudge(items, opt.judge, console.log, opt["resume-batch"] || undefined);
 let failed = 0;
 for (const [i, r] of todo.entries()) {
   const g = graded[i];
@@ -75,9 +77,15 @@ console.log(`graded ${rows.length} of ${sample.length} sampled answers${failed ?
 console.log(`pass/fail agreement ${agree}/${rows.length} (${(100 * po).toFixed(1)}%), Cohen's kappa ${((po - pe) / (1 - pe)).toFixed(3)}`);
 for (const g of new Set(rows.map((r) => `${r.bench}|${r.model}`))) {
   const rate = (arm: string, f: string) => { const xs = rows.filter((r) => `${r.bench}|${r.model}` === g && r.arm === arm); return xs.filter((r) => r[f]).length / xs.length; };
-  const line = ["raw", "raw-compact", "flong-full", "flong"].map((a) => `${a} ${rate(a, "firstPass").toFixed(2)}/${rate(a, "secondPass").toFixed(2)}`).join(", ");
-  const d1 = Math.sign(rate("flong", "firstPass") - rate("raw", "firstPass")), d2 = Math.sign(rate("flong", "secondPass") - rate("raw", "secondPass"));
-  console.log(`${g}: pass rate, first/second judge: ${line}; flong vs raw ${d1 === d2 ? "same direction" : "changes direction"}`);
+  const arms = [...new Set(rows.filter((r) => `${r.bench}|${r.model}` === g).map((r) => r.arm as string))].sort();
+  const line = arms.map((a) => `${a} ${rate(a, "firstPass").toFixed(2)}/${rate(a, "secondPass").toFixed(2)}`).join(", ");
+  // flong's client against raw JSON, for each flong build in the run (flong-full is the 2x2's full-docs arm, not a build).
+  const typed = arms.filter((a) => a.startsWith("flong") && a !== "flong-full" && arms.includes("raw"));
+  const same = typed.map((a) => {
+    const d1 = Math.sign(rate(a, "firstPass") - rate("raw", "firstPass")), d2 = Math.sign(rate(a, "secondPass") - rate("raw", "secondPass"));
+    return `${a} vs raw ${d1 === d2 ? "same direction" : "changes direction"}`;
+  });
+  console.log(`${g}: pass rate, first/second judge: ${line}${same.length ? `; ${same.join(", ")}` : ""}`);
 }
 const extra = everyone.filter((r) => !inSample.has(key(r)) && done.has(key(r))).length;
 if (opt["then-all"]) console.log(`also graded ${extra} of ${everyone.length - sample.length} answers outside the sample`);
