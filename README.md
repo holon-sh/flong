@@ -30,8 +30,8 @@
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/check-dark.gif">
-  <img src=".github/check-light.gif" alt="A terminal runs flong check -s huggingface=https://huggingface.co/mcp. While flong lists the server's tools, a spinner turns; then it warns that hub_repo_details has no outputSchema and that hf_fs's parameter operations has no description, each with a link to its section of the MCP specification, and counts 3 tools and 2 findings. Command-clicking the first link opens a browser at outputSchema, an optional JSON Schema object defining the structure of the tool's output returned in the structuredContent field of a CallToolResult, and beside it hub_repo_details as the server lists it: a name, a description and an inputSchema, with outputSchema missing.">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/flong-check-dark.gif">
+  <img src=".github/flong-check-light.gif" alt="A terminal runs flong check -s huggingface=https://huggingface.co/mcp. While flong lists the server's tools, a spinner turns; then it warns that hub_repo_details has no outputSchema and that hf_fs's parameter operations has no description, each with a link to its section of the MCP specification, and counts 3 tools and 2 findings. Command-clicking the first link opens a browser at outputSchema, an optional JSON Schema object defining the structure of the tool's output returned in the structuredContent field of a CallToolResult, and beside it hub_repo_details as the server lists it: a name, a description and an inputSchema, with outputSchema missing.">
 </picture>
 
 ## Install
