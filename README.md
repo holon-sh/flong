@@ -24,6 +24,8 @@
   <i>Median time to write a client for one MCP server with 100 tools.</i>
 </p>
 
+<p align="center">flong’s compact typed clients make code-mode MCP agents <a href="https://holonlabs.ai/blog/code-mode-mcp-agents">cheaper and more reliable</a>.</p>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/typecheck-dark.gif">
   <img src=".github/typecheck-light.gif" alt="An editor connecting to Hugging Face's MCP server with the official SDK, in Python, then TypeScript. In each, completion lists the server's tools, then passing one repository ID to hub_repo_details as a string, and calling a misspelled hub_search, are underlined with what mypy and tsc say of them: in TypeScript, Type 'string' is not assignable to type 'string[]', and Property 'hub_search' does not exist.">
