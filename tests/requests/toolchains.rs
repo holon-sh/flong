@@ -106,12 +106,11 @@ fn generated_typescript_type_checks_against_the_official_client() {
     app.write_clients("typescript");
     app.write(
         "tsconfig.json",
-        r#"{"compilerOptions":{"strict":true,"noEmit":true,"skipLibCheck":false,"allowJs":true,"target":"ES2023","module":"NodeNext","moduleResolution":"NodeNext","exactOptionalPropertyTypes":true,"noUncheckedIndexedAccess":true}}"#,
+        r#"{"compilerOptions":{"strict":true,"noEmit":true,"skipLibCheck":false,"allowJs":true,"target":"ES2023","module":"NodeNext","moduleResolution":"NodeNext","types":["node"],"exactOptionalPropertyTypes":true,"noUncheckedIndexedAccess":true}}"#,
     );
     app.write(
         "orders.ts",
-        r#"import { Client as Official } from "@modelcontextprotocol/sdk/client/index.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+        r#"import { Client as Official, type CallToolResult } from "@modelcontextprotocol/client";
 import { client, text, tools, ToolError, type Caller, type Client, type ContentResult, type Inputs, type Outputs, type Result, type Tool } from "./orders/index.mjs";
 import { client as mysql } from "./mysql/index.mjs";
 import { client as empty } from "./empty/index.mjs";
