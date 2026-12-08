@@ -110,7 +110,7 @@ huggingface: hf_fs: parameter operations has no description; see https://modelco
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/check-dark.gif">
-  <img src=".github/check-light.gif" alt="A terminal runs flong check -s huggingface=https://huggingface.co/mcp, in front of a browser open at the MCP specification. While flong lists the server's tools, a spinner turns; then it warns that hub_repo_details has no outputSchema and that hf_fs's parameter operations has no description, each with a link to its section of the specification, and counts 3 tools and 2 findings. Command-clicking the first link brings the browser forward with outputSchema lit: An optional JSON Schema object defining the structure of the tool's output returned in the structuredContent field of a CallToolResult.">
+  <img src=".github/check-light.gif" alt="A terminal runs flong check -s huggingface=https://huggingface.co/mcp. While flong lists the server's tools, a spinner turns; then it warns that hub_repo_details has no outputSchema and that hf_fs's parameter operations has no description, each with a link to its section of the MCP specification, and counts 3 tools and 2 findings. Command-clicking the first link opens a browser at outputSchema, an optional JSON Schema object defining the structure of the tool's output returned in the structuredContent field of a CallToolResult, and beside it hub_repo_details as the server lists it: a name, a description and an inputSchema, with outputSchema missing.">
 </picture>
 
 ### A server you're writing
