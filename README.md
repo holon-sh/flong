@@ -2,7 +2,7 @@
 
 <h1 align="center">flong</h1>
 
-<p align="center"><code>flong</code> generates type-safe, <a href="#check-a-server-against-the-mcp-specification">spec-checked</a> clients for <a href="https://modelcontextprotocol.io/docs/learn/server-concepts">MCP servers</a>, in Python, TypeScript and Go.</p>
+<p align="center"><code>flong</code> provides type-safe, <a href="#check-a-server-against-the-mcp-specification">spec-checked</a> MCPs, <em>really fast</em>, and makes <a href="https://blog.cloudflare.com/code-mode/">code-mode</a> MCP agents <a href="https://holonlabs.ai/blog/code-mode-mcp-agents">cheaper and more reliable</a>.</p>
 
 <p align="center">
 <a href="https://github.com/holon-sh/flong/actions/workflows/ci.yml"><img src="https://github.com/holon-sh/flong/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
