@@ -34,7 +34,7 @@ def launcher(version: str, out: Path) -> None:
     shutil.copy(LAUNCHER / "flong.js", out / "flong")
     tooling = ROOT / "tooling/node_modules"
     tsc = [tooling / ".bin/tsc", "--strict", "--declaration", "--module", "nodenext", "--target", "es2022"]
-    subprocess.run([*tsc, "--typeRoots", tooling / "@types", "--outDir", out / "flong", LAUNCHER / "index.ts"], check=True)
+    subprocess.run([*tsc, "--typeRoots", tooling / "@types", "--types", "node", "--outDir", out / "flong", LAUNCHER / "index.ts"], check=True)
 
 
 def platform_package(binary: Path, library: Path, version: str, platform: str, addon: str, out: Path) -> None:
