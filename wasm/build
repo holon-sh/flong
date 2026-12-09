@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+output=$(mkdir -p "$1" && cd "$1" && pwd)
+cd "$(dirname "$0")/.."
+cargo build --locked --release --manifest-path wasm/Cargo.toml \
+  --target wasm32-unknown-unknown \
+  --config "build.rustflags = ['--remap-path-prefix=$PWD=flong', '-Clink-arg=-zstack-size=8388608']"
+cp wasm/target/wasm32-unknown-unknown/release/flong_wasm.wasm "$output/flong.wasm"
