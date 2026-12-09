@@ -346,11 +346,10 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
         .values()
         .any(|tool| !matches!(tool.returns, Returns::Structured(_)));
     let content_result = if untyped { IMPORT_CONTENT_RESULT } else { "" };
-    let hinted = |name| !tools[name].hints.held().is_empty();
-    let legend = match catalog.tools.keys().any(hinted) {
-        true => format!("// Each tool's doc tags {}\n", legend("@")),
-        false => String::new(),
-    };
+    let legend = legend(tools, "Each tool's doc tags", "@");
+    let legend = legend
+        .map(|legend| format!("// {legend}\n"))
+        .unwrap_or_default();
     [
         format!(
             "import type {{ {imported} }} from \"./index.mjs\";\n{CLIENT_TYPES}{input_types}{output_types}{docs}}}\n"
