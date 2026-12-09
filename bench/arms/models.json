@@ -1,0 +1,54 @@
+{
+  "asOf": "2026-12-09",
+  "about": "Every model the harness may run: who serves it, what a token costs, and the settings fixed for the study. usd is $ per million tokens: in (uncached input), write (input written to the prompt cache), read (input read from it), out (output, thinking included). Where a vendor has no write fee, write equals in. long is the whole-request price when a request's prompt passes `above` tokens. episodeCapUsd ends an episode whose billed cost reaches it (stop: max_cost). request is merged into every request to a model that is not Claude or Gemini, and replaces --effort for it. A model that is not listed here cannot be run.",
+  "models": {
+    "claude-haiku-5-5": {
+      "provider": "anthropic",
+      "usd": { "in": 0.1, "write": 0.125, "read": 0.01, "out": 0.5 },
+      "long": { "above": 100000, "usd": { "in": 0.5, "write": 0.625, "read": 0.05, "out": 2.5 } },
+      "episodeCapUsd": 1,
+      "source": "pilots/pilot9-plan.md; the long-prompt price is five times the base price"
+    },
+    "claude-sonnet-5-5": {
+      "provider": "anthropic",
+      "usd": { "in": 2, "write": 2.5, "read": 0.1, "out": 10 },
+      "episodeCapUsd": 1.5,
+      "source": "pilots/pilot9-plan.md"
+    },
+    "claude-opus-5-5": {
+      "provider": "anthropic",
+      "usd": { "in": 4, "write": 5, "read": 0.2, "out": 20 },
+      "episodeCapUsd": 3,
+      "source": "pilots/pilot9-plan.md"
+    },
+    "gemini-3.8-flash": {
+      "provider": "gemini",
+      "usd": { "in": 0.75, "write": 0.75, "read": 0.075, "out": 3.75 },
+      "episodeCapUsd": 1.5,
+      "source": "pilots/pilot11-plan.md; introductory price through 31 December 2026; thinking is billed as output"
+    },
+    "gpt-6.2-sol": {
+      "provider": "openai",
+      "usd": { "in": 2, "write": 2.5, "read": 0.1, "out": 10 },
+      "long": { "above": 272000, "usd": { "in": 4, "write": 5, "read": 0.2, "out": 15 } },
+      "request": { "reasoning": { "effort": "medium" } },
+      "episodeCapUsd": 2,
+      "source": "https://developers.openai.com/api/docs/pricing and /models/gpt-6.2-sol, read 2026-12-09; write is the 30-minute cache, the default"
+    },
+    "glm-5.4": {
+      "provider": "zai",
+      "usd": { "in": 1.4, "write": 1.4, "read": 0.26, "out": 4.4 },
+      "request": { "reasoning_effort": "high" },
+      "episodeCapUsd": 1.5,
+      "source": "https://docs.z.ai/guides/overview/pricing, read 2026-12-09; cached-input storage is free for a limited time; reasoning_effort takes only low, high or max for this model (its default is max)"
+    },
+    "deepseek-v4.1-flash": {
+      "provider": "together",
+      "apiModel": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "usd": { "in": 0.3, "write": 0.3, "read": 0.006, "out": 1.2 },
+      "request": {},
+      "episodeCapUsd": 1,
+      "source": "https://www.together.ai/lp/model/deepseek-v4-1-flash-1017, read 2026-12-09; the page gives no name for the reasoning-effort setting, so none is sent and the model runs at Together's default"
+    }
+  }
+}
