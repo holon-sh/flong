@@ -40,6 +40,15 @@ jobs:
           uv sync --locked --project tooling
           go -C tooling mod download
       - run: cargo test --locked -- --include-ignored
+      - name: The embedded WebAssembly matches packaging/wasm, and the Go library passes
+        run: |
+          out=$(mktemp -d)
+          packaging/wasm "$out/flong.wasm"
+          cmp "$out/flong.wasm" go/flong.wasm
+          test ! -x go/flong.wasm
+          test -z "$(gofmt -l go)"
+          go -C go vet ./...
+          go -C go test -race ./...
   binary:
     uses: ./.github/workflows/binary.yml
     with:

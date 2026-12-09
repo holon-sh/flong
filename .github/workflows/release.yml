@@ -31,6 +31,10 @@ jobs:
           for asset in *; do sha256sum "$asset" > "$asset.sha256"; done
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --notes ""
           gh release upload "$GITHUB_REF_NAME" * --clobber
+      - name: Tag the Go module unless this version is tagged
+        run: |
+          tag="go/$GITHUB_REF_NAME"
+          git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null 2>&1 || (git tag "$tag" "$GITHUB_SHA" && git push origin "refs/tags/$tag")
   npm:
     needs: release
     runs-on: ubuntu-24.04
