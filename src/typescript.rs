@@ -272,7 +272,6 @@ fn write_doc(out: &mut String, name: &str, tool: &Tool, whole: bool) {
     let _ = writeln!(out, "   */\n  {}: Client[{}];", key(name), quoted(name));
 }
 
-// What a tool resolves to: whether it is the whole result, and its output's type.
 fn result(tool: &crate::share::Tool) -> (bool, Option<&Type>) {
     let whole = matches!(tool.returns, Returns::Result(_));
     (whole, tool.returns.output().map(|shape| &shape.value))
@@ -283,7 +282,6 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
     let mut imported = vec!["Inputs", "Outputs"];
     let mut exports = EXPORT_NAMES.map(|name| format!("export interface {name} {{\n"));
     let mut docs = String::from("export interface Docs {\n");
-    // A result that most tools resolve to is written once, as what Outputs extends, and the others are listed.
     let shared = catalog.tools.values().map(result).find(|shared| {
         let tools = catalog.tools.values().map(result);
         let tools = tools.filter(|result| result == shared).count();
@@ -348,7 +346,6 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
         .values()
         .any(|tool| !matches!(tool.returns, Returns::Structured(_)));
     let content_result = if untyped { IMPORT_CONTENT_RESULT } else { "" };
-    // The legend of the hint tags is for an index that has one.
     let hinted = |name| !tools[name].hints.held().is_empty();
     let legend = match catalog.tools.keys().any(hinted) {
         true => format!("// Each tool's doc tags {}\n", legend("@")),
