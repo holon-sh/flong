@@ -762,9 +762,12 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     let sdk = "from mcp.types import CallToolResult as _CallToolResult";
     let exported = EXPORT_NAMES.iter().chain(&MODULE_NAMES);
     let exported = exported.map(|name| format!("{name} as {name}"));
+    let legend = legend(tools, "Each method's docstring lists under Hints", "");
     let mut stub = vec![format!(
-        "{STUB_IMPORTS}\n# Each method's docstring lists under Hints {}\n{}\n\n{sdk}\nfrom .client import {}",
-        legend(""),
+        "{STUB_IMPORTS}\n{}{}\n\n{sdk}\nfrom .client import {}",
+        legend
+            .map(|legend| format!("# {legend}\n"))
+            .unwrap_or_default(),
         spelling.imports(&STUB_TYPING),
         exported.collect::<Vec<_>>().join(", ")
     )];

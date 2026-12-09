@@ -1,3 +1,5 @@
+use crate::tools::Tools;
+
 /// The hints of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations), in the spec's order.
 pub const HINTS: [&str; 4] = [
     "readOnlyHint",
@@ -44,12 +46,14 @@ impl Hints {
     }
 }
 
-/// What a client says once of the hints it names on each tool, written after
-/// `mark`.
-pub fn legend(mark: &str) -> String {
+/// What a client says once of the hints it names on each tool: `lead`, then
+/// the hints, each written after `mark`. A client that names no hint on any
+/// tool says nothing.
+pub fn legend(tools: &Tools, lead: &str, mark: &str) -> Option<String> {
     let [read_only, destructive, idempotent, open_world] =
         HINTS.map(|name| format!("{mark}{name}"));
-    format!(
-        "which of the MCP behavior hints {read_only}, {destructive}, {idempotent} and {open_world} the server declares; a hint it leaves out is not named. Servers give them as hints, not guarantees."
-    )
+    let named = tools.values().any(|tool| !tool.hints.held().is_empty());
+    named.then(|| format!(
+        "{lead} which of the MCP behavior hints {read_only}, {destructive}, {idempotent} and {open_world} the server declares; a hint it leaves out is not named. Servers give them as hints, not guarantees."
+    ))
 }

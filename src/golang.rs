@@ -392,10 +392,13 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> St
         imports.push("\"fmt\"");
     }
     imports.push("\"strings\"");
+    let legend = legend(tools, "Each method's doc lists under Hints", "");
     let mut client = format!(
-        "\nimport (\n\t{}\n\n\t\"github.com/modelcontextprotocol/go-sdk/mcp\"\n)\n\n{CALLER}\n// Client calls the server's tools. Each method's doc lists under Hints {}\n{CLIENT}",
+        "\nimport (\n\t{}\n\n\t\"github.com/modelcontextprotocol/go-sdk/mcp\"\n)\n\n{CALLER}\n// Client calls the server's tools.{}\n{CLIENT}",
         imports.join("\n\t"),
-        legend("")
+        legend
+            .map(|legend| format!(" {legend}"))
+            .unwrap_or_default()
     );
     if !tools.is_empty() {
         client.push_str(CALL);
