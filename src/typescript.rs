@@ -1,11 +1,12 @@
 use std::fmt::Write;
+use std::iter;
 
 use crate::generate::Files;
 use crate::hints::legend;
 use crate::json::quoted;
-use crate::names::Allocator;
+use crate::names::{Allocator, Map};
 use crate::schema::{Literal, LiteralKind};
-use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Returns, Scope, Type};
+use crate::share::{Catalog, DeclarationId, EXPORT_NAMES, Field, Rest, Returns, Scope, Type};
 use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, section, summary};
 
 const INDEX: &str = "// client(caller).<tool>(Inputs[tool]) resolves to Outputs[tool] and throws ToolError if the tool fails. Full docs: client.d.mts.
@@ -272,39 +273,114 @@ fn write_doc(out: &mut String, name: &str, tool: &Tool, whole: bool) {
     let _ = writeln!(out, "   */\n  {}: Client[{}];", key(name), quoted(name));
 }
 
+fn count_uses(value: &Type, uses: &mut Map<DeclarationId, usize>) {
+    let rest = |rest: &Rest, uses: &mut Map<DeclarationId, usize>| {
+        if let Rest::Open { value, .. } = rest {
+            count_uses(value, uses);
+        }
+    };
+    match value {
+        Type::Declared(id) => *uses.entry(*id).or_default() += 1,
+        Type::Array(item) => count_uses(item, uses),
+        Type::Union(items) | Type::Intersection(items) => {
+            items.iter().for_each(|item| count_uses(item, uses));
+        }
+        Type::Tuple {
+            prefix, rest: open, ..
+        } => {
+            prefix.iter().for_each(|item| count_uses(item, uses));
+            rest(open, uses);
+        }
+        Type::Object { fields, rest: open } => {
+            fields
+                .iter()
+                .for_each(|field| count_uses(&field.value, uses));
+            rest(open, uses);
+        }
+        _ => {}
+    }
+}
+
 fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
     let mut types = String::new();
     let mut imported = vec!["Inputs", "Outputs"];
     let mut exports = EXPORT_NAMES.map(|name| format!("export interface {name} {{\n"));
     let mut docs = String::from("export interface Docs {\n");
+    let mut uses = Map::<DeclarationId, usize>::default();
+    for shape in catalog.tools.values().flat_map(|tool| tool.shapes()) {
+        let named = shape.named.iter().map(|field| &field.value);
+        let declared = shape
+            .declared
+            .iter()
+            .map(|&id| &catalog.declarations[id].value);
+        for value in iter::once(&shape.value).chain(named).chain(declared) {
+            count_uses(value, &mut uses);
+        }
+    }
+    let mut outputs = Vec::<(&String, String)>::new();
     for (name, tool) in &catalog.tools {
         write_summary(&mut exports[0], &tools[name]);
         let whole = matches!(tool.returns, Returns::Result(_));
         write_doc(&mut docs, name, &tools[name], whole);
         for (index, shape) in tool.shapes().enumerate() {
+            // A name for a tool's whole value that nothing else uses says no more than Inputs[tool].
+            let whole_value = match &shape.value {
+                Type::Declared(id) if uses[id] == 1 && !catalog.declarations[*id].cyclic => {
+                    Some(*id)
+                }
+                _ => None,
+            };
             for &id in &shape.declared {
+                if whole_value == Some(id) {
+                    continue;
+                }
                 imported.push(scope.name(id));
                 let _ = write!(types, "export type {} = ", scope.name(id));
                 write_type(&mut types, &catalog.declarations[id].value, scope);
                 types.push_str(";\n");
             }
-            let name = key(name);
+            let property = key(name);
             let mut value = String::new();
-            write_type(&mut value, &shape.value, scope);
+            let inlined = whole_value.map(|id| &catalog.declarations[id].value);
+            write_type(&mut value, inlined.unwrap_or(&shape.value), scope);
             if whole && index == 1 {
                 value = format!("ContentResult & {{ structuredContent: {value} }}");
             }
-            let _ = writeln!(exports[index], "  {name}: {};", indented(&value));
+            if index == 0 {
+                let _ = writeln!(exports[0], "  {property}: {};", indented(&value));
+            } else {
+                outputs.push((name, value));
+            }
             if shape.named.is_empty() {
                 continue;
             }
-            let _ = write!(exports[index + 2], "  {name}: ");
+            let _ = write!(exports[index + 2], "  {property}: ");
             write_object(&mut exports[index + 2], &shape.named, None, scope);
             exports[index + 2].push_str(";\n");
         }
         if let Returns::Content = tool.returns {
-            let _ = writeln!(exports[1], "  {}: ContentResult;", key(name));
+            outputs.push((name, "ContentResult".into()));
         }
+    }
+    // A result that most tools resolve to is written once, as what Outputs extends, and the others are listed.
+    let shared = outputs.iter().map(|(_, value)| value).find(|value| {
+        let tools = outputs.iter().filter(|(_, other)| other == *value).count();
+        tools > 1 && tools * 2 > outputs.len()
+    });
+    let mut listed = Vec::new();
+    for (name, value) in &outputs {
+        if shared != Some(value) {
+            let _ = writeln!(exports[1], "  {}: {};", key(name), indented(value));
+            listed.push(quoted(name));
+        }
+    }
+    if let Some(value) = shared {
+        let tools = match listed.as_slice() {
+            [] => "keyof Inputs".to_string(),
+            listed => format!("Exclude<keyof Inputs, {}>", listed.join(" | ")),
+        };
+        let heritage = format!("Outputs extends Record<{tools}, {value}>");
+        exports[1] = exports[1].replacen("Outputs", &heritage, 1);
     }
     let [inputs, outputs, input_types, output_types] = exports.map(|export| export + "}\n");
     let imported = imported.join(", ");
@@ -313,14 +389,21 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
         .values()
         .any(|tool| !matches!(tool.returns, Returns::Structured(_)));
     let content_result = if untyped { IMPORT_CONTENT_RESULT } else { "" };
+    // The legend of the hint tags is for an index that has one.
+    let hinted = catalog
+        .tools
+        .keys()
+        .any(|name| !tools[name].hints.held().is_empty());
+    let legend = if hinted {
+        format!("// Each tool's doc tags {}\n", legend("@"))
+    } else {
+        String::new()
+    };
     [
         format!(
             "import type {{ {imported} }} from \"./index.mjs\";\n{CLIENT_TYPES}{input_types}{output_types}{docs}}}\n"
         ),
-        format!(
-            "{INDEX}{content_result}// Each tool's doc tags {}\n{inputs}{outputs}{types}",
-            legend("@")
-        ),
+        format!("{INDEX}{content_result}{legend}{inputs}{outputs}{types}"),
     ]
 }
 
