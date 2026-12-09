@@ -1,0 +1,55 @@
+/// The hints of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations), in the spec's order.
+pub const HINTS: [&str; 4] = [
+    "readOnlyHint",
+    "destructiveHint",
+    "idempotentHint",
+    "openWorldHint",
+];
+
+/// The hints a tool gives, each in the place of its name in `HINTS`.
+#[derive(Clone, Copy, Default)]
+pub struct Hints([Option<bool>; 4]);
+
+impl Hints {
+    /// Gives the hint `name`, if it is one; `None` takes it back.
+    pub fn give(&mut self, name: &str, value: Option<bool>) {
+        if let Some(at) = HINTS.iter().position(|hint| *hint == name) {
+            self.0[at] = value;
+        }
+    }
+
+    pub fn any(self) -> bool {
+        self.0.iter().any(Option::is_some)
+    }
+
+    /// The names of the hints the tool declares true. A hint it leaves out is
+    /// not named: the spec's defaults would tag every tool of a server that
+    /// declares none as destructive and open-world, read-only tools included.
+    /// Destructive and idempotent mean nothing of a read-only tool, so they
+    /// never hold for one.
+    pub fn held(self) -> Vec<&'static str> {
+        let [read_only, destructive, idempotent, open_world] =
+            self.0.map(|hint| hint == Some(true));
+        let held = [
+            read_only,
+            destructive && !read_only,
+            idempotent && !read_only,
+            open_world,
+        ];
+        HINTS
+            .into_iter()
+            .zip(held)
+            .filter_map(|(name, holds)| holds.then_some(name))
+            .collect()
+    }
+}
+
+/// What a client says once of the hints it names on each tool, written after
+/// `mark`.
+pub fn legend(mark: &str) -> String {
+    let [read_only, destructive, idempotent, open_world] =
+        HINTS.map(|name| format!("{mark}{name}"));
+    format!(
+        "which of the MCP behavior hints {read_only}, {destructive}, {idempotent} and {open_world} the server declares; a hint it leaves out is not named. Servers give them as hints, not guarantees."
+    )
+}

@@ -2,16 +2,16 @@
 
 <h1 align="center">flong</h1>
 
-<p align="center"><code>flong</code> generates type-safe clients for <a href="https://modelcontextprotocol.io/docs/learn/server-concepts">MCP servers</a>, in Python, TypeScript and Go.</p>
+<p align="center"><code>flong</code> provides type-safe, <a href="#check-a-server-against-the-mcp-specification">spec-checked</a> MCPs, <em>really fast</em>, and makes <a href="https://blog.cloudflare.com/code-mode/">code-mode</a> MCP agents <a href="https://holonlabs.ai/blog/code-mode-mcp-agents">cheaper and more reliable</a>.</p>
 
 <p align="center">
 <a href="https://github.com/holon-sh/flong/actions/workflows/ci.yml"><img src="https://github.com/holon-sh/flong/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-<a href="https://www.npmjs.com/package/@holon-sh/flong"><img src="https://img.shields.io/npm/v/@holon-sh/flong?logo=npm" alt="npm"></a>
-<a href="https://pypi.org/project/flong/"><img src="https://img.shields.io/pypi/v/flong?logo=pypi&logoColor=white" alt="PyPI"></a>
+<a href="https://www.npmjs.com/package/@holon-sh/flong"><img src="https://img.shields.io/npm/v/@holon-sh/flong?logo=npm&color=CB3837" alt="npm"></a>
+<a href="https://pypi.org/project/flong/"><img src="https://img.shields.io/pypi/v/flong?logo=pypi&logoColor=white&color=3775A9" alt="PyPI"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
 </p>
 
-<p align="center"><a href="https://flong.holon.tools">Try it in your browser</a> · <a href="https://flong.holon.tools/docs/">Docs</a> · <a href="https://flong.holon.tools/docs/library/">Library</a></p>
+<p align="center"><a href="https://flong.holon.tools">Try it in your browser</a> · <a href="https://flong.holon.tools/docs/">Docs</a> · <a href="https://flong.holon.tools/docs/library/">Library</a> · <a href="https://flong.holon.tools/docs/reference/">Reference</a></p>
 
 <p align="center">
   <picture>
@@ -23,6 +23,16 @@
 <p align="center">
   <i>Median time to write a client for one MCP server with 100 tools.</i>
 </p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/typecheck-dark.gif">
+  <img src=".github/typecheck-light.gif" alt="An editor connecting to Hugging Face's MCP server with the official SDK, in Python, then TypeScript. In each, completion lists the server's tools, then passing one repository ID to hub_repo_details as a string, and calling a misspelled hub_search, are underlined with what mypy and tsc say of them: in TypeScript, Type 'string' is not assignable to type 'string[]', and Property 'hub_search' does not exist.">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/flong-check-dark.gif">
+  <img src=".github/flong-check-light.gif" alt="A terminal runs flong check -s huggingface=https://huggingface.co/mcp. While flong lists the server's tools, a spinner turns; then it warns that hub_repo_details has no outputSchema and that hf_fs's parameter operations has no description, each with a link to its section of the MCP specification, and counts 3 tools and 2 findings. Command-clicking the first link opens a browser at outputSchema, an optional JSON Schema object defining the structure of the tool's output returned in the structuredContent field of a CallToolResult, and beside it hub_repo_details as the server lists it: a name, a description and an inputSchema, with outputSchema missing.">
+</picture>
 
 ## Install
 
@@ -53,37 +63,32 @@ A generated client calls its server through the language's official MCP SDK, and
 ### Python
 
 ```python
+from mcp import Client
+
 from clients.huggingface import Huggingface
 
-huggingface = Huggingface(client)
-await huggingface.hub_repo_search(query="llama")
+async with Client("https://huggingface.co/mcp") as client:
+    huggingface = Huggingface(client)
+    await huggingface.hub_repo_details(repo_ids=["openai/gpt-oss-120b"])
 
-await huggingface.hub_repo_details()
-# error: Missing named argument "repo_ids" for "hub_repo_details" of "Huggingface"  [call-arg]
+    await huggingface.hub_repo_details(repo_ids="openai/gpt-oss-120b")
+    # error: Argument "repo_ids" to "hub_repo_details" of "Huggingface" has incompatible type "str"; expected "list[str]"  [arg-type]
 ```
 
 ### TypeScript
 
 ```ts
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { client } from "./clients/huggingface/index.mjs";
 
+const mcp = new Client({ name: "app", version: "1.0.0" });
+await mcp.connect(new StreamableHTTPClientTransport(new URL("https://huggingface.co/mcp")));
+
 const huggingface = client(mcp);
-await huggingface.hub_repo_search({ query: "llama" });
+await huggingface.hub_repo_details({ repo_ids: ["openai/gpt-oss-120b"] });
 
-await huggingface.hub_repo_search({ limit: "3" });
-// error TS2322: Type 'string' is not assignable to type 'number'.
-```
-
-### Go
-
-```go
-import "example.com/app/clients/huggingface"
-
-client := huggingface.Client{Caller: session}
-client.HubRepoSearch(ctx, huggingface.HubRepoSearchInput{Query: &query})
-
-client.HubSearch(ctx, huggingface.HubRepoSearchInput{Query: &query})
-// client.HubSearch undefined (type huggingface.Client has no field or method HubSearch)
+await huggingface.hub_search({ query: "llama" });
+// error TS2339: Property 'hub_search' does not exist on type 'Client'.
 ```
 
 ## Usage
@@ -91,10 +96,22 @@ client.HubSearch(ctx, huggingface.HubRepoSearchInput{Query: &query})
 ```
 flong generate [DIR] -s NAME=SERVER [-s NAME=SERVER]...
 flong check [DIR]
+flong check -s NAME=SERVER [-s NAME=SERVER]...
 flong run
 ```
 
-`generate` writes a client for each `SERVER` to `DIR/clients/NAME`, in each language whose manifest depends on the official MCP SDK. `check` type-checks `DIR` with `tsc`, `mypy` and `go vet`. `run` answers one request from stdin, such as those in [examples/](examples). A server at a URL gets the token in `NAME_MCP_TOKEN`, if it's set.
+### Check a server against the MCP specification
+
+`check -s` prints what each tool leaves out that the [MCP specification](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool) asks for, with a link to its section:
+
+```sh
+flong check -s huggingface=https://huggingface.co/mcp
+```
+
+```
+huggingface: hub_repo_details: has no outputSchema; see https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-outputschema
+huggingface: hf_fs: parameter operations has no description; see https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema
+```
 
 ### A server you're writing
 
@@ -102,22 +119,25 @@ Give the command that starts it instead of a URL:
 
 ```sh
 flong generate -s bar="python bar/server.py"
+flong check -s bar="python bar/server.py"
 ```
 
 ## Library
 
+### Python
+
 ```python
-from flong import generate
+from flong import check, generate
 
 files = generate("go", "orders", tools)  # {"client.go": ..., "types.go": ...}
+findings = check(tools)  # [Finding(rule="output-schema", tool="get_order", message="get_order: has no outputSchema", spec="https://modelcontextprotocol.io/..."), ...]
 ```
 
-TypeScript imports the same `generate` from `@holon-sh/flong`. Go and C link `libflong` from each [release](https://github.com/holon-sh/flong/releases), and Rust calls `flong::run`.
+### TypeScript
 
-## Docs
+```ts
+import { check, generate } from "@holon-sh/flong";
 
-[Quickstart](https://flong.holon.tools/docs/) · [Library](https://flong.holon.tools/docs/library/) · [Reference](https://flong.holon.tools/docs/reference/)
-
-## License
-
-[MIT](LICENSE).
+const files = generate("go", "orders", tools); // { "client.go": ..., "types.go": ... }
+const findings = check(tools); // [{ rule: "output-schema", tool: "get_order", message: "get_order: has no outputSchema", spec: "https://modelcontextprotocol.io/..." }, ...]
+```

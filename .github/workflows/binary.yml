@@ -67,6 +67,7 @@ jobs:
           merge-multiple: true
       - name: Build the npm packages and the wheels
         run: |
+          npm ci --prefix tooling
           python3 packaging/package.py ${{ inputs.tag }} binaries packages
           npm pack ./packages/*/ --pack-destination packages
       - name: npx and uvx run the packaged binary
@@ -76,7 +77,7 @@ jobs:
       - name: The library has types
         run: |
           uv run --locked --project tooling --with ./packages/flong-*-manylinux_2_17_x86_64.whl python -m mypy --strict packaging/library_test.py
-          npm install --prefix consumer ./packages/holon-sh-flong-[0-9]*.tgz typescript@5.9.3
+          npm install --prefix consumer ./packages/holon-sh-flong-[0-9]*.tgz typescript@7.0.2
           cp packaging/library_test.mts consumer
           cd consumer && npx tsc --noEmit --strict --module nodenext library_test.mts
       - uses: actions/upload-artifact@v7

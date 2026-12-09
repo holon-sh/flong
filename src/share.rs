@@ -46,6 +46,7 @@ pub struct Field {
     pub name: String,
     pub value: Type,
     pub required: bool,
+    pub tags: Vec<String>,
 }
 
 impl Type {
@@ -92,6 +93,22 @@ impl Index<DeclarationId> for Declarations {
 }
 
 impl Declarations {
+    fn expanded<'t>(&'t self, value: &'t Type) -> &'t Type {
+        match value.unwrapped() {
+            Type::Declared(id) => self[*id].value.unwrapped(),
+            value => value,
+        }
+    }
+
+    /// The fields of an object type, or of an intersection of object types.
+    pub fn object<'t>(&'t self, value: &'t Type) -> Option<Merged<'t>> {
+        let items = match self.expanded(value) {
+            Type::Intersection(items) => items.as_slice(),
+            value => std::slice::from_ref(value),
+        };
+        self.merged(items, |_| true)
+    }
+
     pub fn merged<'t>(
         &'t self,
         items: &'t [Type],
@@ -110,7 +127,10 @@ impl Declarations {
             open |= matches!(rest, Rest::Open { .. });
             for field in own {
                 let previous: Option<&Field> = fields.insert(field.name.as_str(), field);
-                if previous.is_some_and(|previous| previous != field) {
+                let differs = |previous: &Field| {
+                    (previous.required, &previous.value) != (field.required, &field.value)
+                };
+                if previous.is_some_and(differs) {
                     return None;
                 }
             }
@@ -133,12 +153,12 @@ pub struct Shape {
 
 pub struct Tool {
     pub input: Shape,
-    pub output: Option<Shape>,
+    pub returns: Returns<Shape>,
 }
 
 impl Tool {
     pub fn shapes(&self) -> impl Iterator<Item = &Shape> {
-        iter::once(&self.input).chain(&self.output)
+        iter::once(&self.input).chain(self.returns.output())
     }
 }
 
@@ -147,11 +167,76 @@ pub struct Catalog {
     pub declarations: Declarations,
 }
 
+/// What a tool's method resolves to, `T` standing for the tool's output schema.
+pub enum Returns<T> {
+    /// The result's structured content, of the output schema.
+    Structured(T),
+    /// The whole [result](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-result), as the
+    /// SDK answers it: its content blocks, and its structured content of the output schema. A tool whose output is a
+    /// single string field resolves to this: programs read a result through its content blocks
+    /// (`result.content[0].text`) before its declared type, and a structured `{content: string}` broke them.
+    Result(T),
+    /// The whole result, its content blocks: the tool declares no output schema.
+    Content,
+}
+
+impl<T> Returns<T> {
+    /// The output schema, unless the tool declares none.
+    pub fn output(&self) -> Option<&T> {
+        match self {
+            Returns::Structured(output) | Returns::Result(output) => Some(output),
+            Returns::Content => None,
+        }
+    }
+
+    pub fn map<'t, U>(&'t self, f: impl FnOnce(&'t T) -> U) -> Returns<U> {
+        match self {
+            Returns::Structured(output) => Returns::Structured(f(output)),
+            Returns::Result(output) => Returns::Result(f(output)),
+            Returns::Content => Returns::Content,
+        }
+    }
+}
+
 impl Catalog {
     pub fn methods(&self, name: fn(&str) -> String) -> Vec<String> {
         let mut names = Allocator::reserving(&["Caller", "Outputs"]);
-        let tools = self.tools.keys();
-        tools.map(|tool| names.unique(&name(tool))).collect()
+        let mut methods: Vec<String> = self.tools.keys().map(|tool| name(tool)).collect();
+        let (own, derived): (Vec<_>, Vec<_>) = methods
+            .iter_mut()
+            .zip(self.tools.keys())
+            .partition(|(method, tool)| method == tool);
+        for (method, _) in own.into_iter().chain(derived) {
+            *method = names.unique(method);
+        }
+        methods
+    }
+
+    pub fn no_such_tool<'n>(
+        &self,
+        names: impl IntoIterator<Item = &'n str>,
+        unpack: &str,
+    ) -> String {
+        let declarations = &self.declarations;
+        let signatures = self.tools.values().zip(names).map(|(tool, name)| {
+            let alternatives = match declarations.expanded(&tool.input.value) {
+                Type::Union(items) => items.as_slice(),
+                value => std::slice::from_ref(value),
+            };
+            let alternatives = alternatives.iter().map(|alternative| {
+                let Some(merged) = declarations.object(alternative) else {
+                    return "...".to_string();
+                };
+                let fields = merged.fields.iter().map(|field| {
+                    let optional = if field.required { "" } else { "?" };
+                    format!("{}{optional}", field.name)
+                });
+                format!("{unpack}{{{}}}", fields.collect::<Vec<_>>().join(", "))
+            });
+            format!("{name}({})", alternatives.collect::<Vec<_>>().join(" | "))
+        });
+        let signatures = signatures.collect::<Vec<_>>().join(", ");
+        format!("no such tool; the tools are {signatures}")
     }
 }
 
@@ -162,24 +247,37 @@ fn candidate(value: &Parsed) -> bool {
         || matches!(value.kind(), Kind::Object { fields, .. } if !fields.is_empty())
 }
 
-pub fn parse_catalog(tools: &Tools, declares: Declares) -> Result<Catalog, Refusal> {
+pub fn parse_catalog(
+    tools: &Tools,
+    declares: Declares,
+    tagged_inputs: bool,
+) -> Result<Catalog, Refusal> {
     let mut cyclic = Vec::new();
     let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
     for tool in tools.values() {
-        inputs.push(parse_shape(&tool.input, &mut cyclic)?);
+        inputs.push(parse_shape(&tool.input, &mut cyclic, tagged_inputs)?);
         if let Some(output) = &tool.output {
-            outputs.push(parse_shape(output, &mut cyclic)?);
+            outputs.push(parse_shape(output, &mut cyclic, false)?);
         }
     }
     let mut declarations = Declarations::default();
     let inputs = share(inputs, declares, &cyclic, &mut declarations);
     let mut outputs = share(outputs, declares, &cyclic, &mut declarations).into_iter();
+    let text = |field: &&Field| *declarations.expanded(&field.value) == Type::String;
+    let one_string = |output: &Shape| {
+        matches!(declarations.object(&output.value), Some(Merged { fields, open: false })
+            if matches!(fields.as_slice(), [field] if text(field)))
+    };
     let tools = tools
         .iter()
         .zip(inputs)
         .map(|((name, tool), input)| {
-            let output = tool.output.as_ref().and_then(|_| outputs.next());
-            (name.clone(), Tool { input, output })
+            let returns = match tool.output.as_ref().and_then(|_| outputs.next()) {
+                Some(output) if one_string(&output) => Returns::Result(output),
+                Some(output) => Returns::Structured(output),
+                None => Returns::Content,
+            };
+            (name.clone(), Tool { input, returns })
         })
         .collect();
     Ok(Catalog {
@@ -254,6 +352,7 @@ fn share(
                 name: name.clone(),
                 value: sharing.rewrite(value),
                 required: true,
+                tags: Vec::new(),
             })
             .collect();
         sharing.build();
@@ -381,6 +480,7 @@ impl<'s> Sharing<'s> {
                         name: field.name.clone(),
                         value: self.rewrite(&field.value),
                         required: field.required,
+                        tags: field.tags.clone(),
                     })
                     .collect(),
                 rest: self.rewrite_rest(rest),

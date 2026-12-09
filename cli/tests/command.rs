@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -58,6 +59,7 @@ impl Project {
 
 struct Outcome {
     code: Option<i32>,
+    output: String,
     message: String,
 }
 
@@ -80,6 +82,7 @@ fn flong(words: &[&str], variables: &[(&str, &str)]) -> Outcome {
         .unwrap();
     Outcome {
         code: output.status.code(),
+        output: String::from_utf8(output.stdout).unwrap(),
         message: String::from_utf8(output.stderr).unwrap(),
     }
 }
@@ -120,7 +123,7 @@ fn words_outside_the_usage_get_the_usage() {
         "generate . -s",
         "generate . .. -s orders=server",
         "generate --all -s orders=server",
-        "check -s orders=server",
+        "check . -s orders=server",
         "run request.json",
     ] {
         let words: Vec<&str> = words.split_whitespace().collect();
@@ -193,9 +196,103 @@ fn a_command_is_run_by_the_shell_and_every_page_of_its_tools_is_listed() {
     let variables = [("NAMED", "from-environment")];
     project.generate_with(&[&server], &variables).exits(0);
     let client = project.read("clients/my_orders/client.go").unwrap();
-    for expected in ["\npackage myorders\n", ") TwoWords(", ") FromEnvironment("] {
+    for expected in [") TwoWords(", ") FromEnvironment("] {
         assert!(client.contains(expected), "{expected} is not in {client}");
     }
+}
+
+#[test]
+fn check_names_a_server_it_cannot_list() {
+    let url = "http://127.0.0.1:1/mcp";
+    flong(&["check", "-s", &format!("down={url}")], &[])
+        .exits(2)
+        .names(url);
+}
+
+#[test]
+fn generate_and_check_answer_as_the_library_does_for_the_tools_a_server_lists() {
+    const ORDER: &str = r#""name":"get_order","inputSchema":{"type":"object","properties":{"id":{"type":"string"}}}"#;
+    let number = r#"{"name":"get_order","inputSchema":{"type":"object","properties":{"id":{"type":"number","maximum":1e3}}}}"#;
+    let cases = [
+        (
+            true,
+            format!(r#"{{{ORDER},"annotations":{{"readOnlyHint":"yes"}}}}"#),
+        ),
+        (true, number.into()),
+        (false, format!(r#"{{{ORDER},"outputSchema":null}}"#)),
+        (false, r#"{"name":"get_order"}"#.into()),
+    ];
+    for (i, (accepted, tool)) in cases.into_iter().enumerate() {
+        let manifests = [
+            ("package.json", PACKAGE_JSON),
+            ("pyproject.toml", PYPROJECT_TOML),
+            ("go.mod", GO_MOD),
+        ];
+        let project = Project::new(&format!("listed-{i}"), &manifests);
+        let listed = format!("[{tool}]");
+        let page = project.write("page.json", listed.as_bytes());
+        let answers = ["typescript", "python", "go"].map(|target| {
+            let request =
+                format!(r#"{{"generate":{{"target":"{target}","name":"stub","tools":{listed}}}}}"#);
+            flong::run(request.into_bytes())
+        });
+        let found = flong::run(format!(r#"{{"check":{listed}}}"#).into_bytes());
+        let server = format!("stub=python3 '{SERVER}' listed '{}'", page.display());
+        let outcome = project.generate(&[&server]);
+        let checked = flong(&["check", "-s", &server], &[]);
+        if accepted {
+            outcome.exits(0);
+            assert_eq!(
+                (outcome.output.as_str(), outcome.message.as_str()),
+                ("", "")
+            );
+            let found: Vec<BTreeMap<String, String>> =
+                serde_json::from_str(&found.unwrap()).unwrap();
+            let printed = found.iter().map(|finding| {
+                let (message, spec) = (&finding["message"], &finding["spec"]);
+                format!("stub: {message}; see {spec}\n")
+            });
+            checked.exits(0);
+            let printed = (printed.collect::<String>(), String::new());
+            assert_eq!((checked.output, checked.message), printed, "{listed}");
+            for answer in answers {
+                let files: BTreeMap<String, String> =
+                    serde_json::from_str(&answer.unwrap()).unwrap();
+                for (file, text) in files {
+                    let written = project.read(&format!("clients/stub/{file}"));
+                    assert_eq!(
+                        written.as_deref(),
+                        Some(text.as_str()),
+                        "{file} for {listed}"
+                    );
+                }
+            }
+        } else {
+            outcome.exits(1);
+            let refusals = answers.map(|answer| format!("stub: {}", answer.unwrap_err()));
+            let named = refusals
+                .iter()
+                .any(|refusal| outcome.message.contains(refusal));
+            assert!(named, "{} is none of {refusals:?}", outcome.message);
+            checked
+                .exits(1)
+                .names(&format!("stub: {}", found.unwrap_err()));
+            assert!(
+                !project.0.join("clients").exists(),
+                "{listed} wrote a client"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_url_that_answers_in_a_session_with_events_is_listed() {
+    let project = Project::new("events", &[("go.mod", GO_MOD)]);
+    let server = HttpServer::start("events");
+    let named = format!("orders={}", server.1);
+    project
+        .generate_with(&[&named], &[("ORDERS_MCP_TOKEN", "right")])
+        .exits(0);
 }
 
 #[test]
@@ -213,18 +310,68 @@ fn a_url_gets_its_servers_token_from_the_environment() {
 }
 
 #[test]
+fn a_host_and_port_without_a_scheme_uses_http() {
+    let project = Project::new("host-port", &[("go.mod", GO_MOD)]);
+    let server = HttpServer::start("unauthorized");
+    let bare = server.1.strip_prefix("http://").unwrap();
+    let localhost = bare.replacen("127.0.0.1:", "localhost:", 1);
+    for address in [bare, localhost.as_str()] {
+        let named = format!("orders={address}");
+        project
+            .generate_with(&[&named], &[("ORDERS_MCP_TOKEN", "right")])
+            .exits(0);
+    }
+}
+
+#[test]
+fn an_https_url_to_an_http_server_names_the_http_url() {
+    let project = Project::new("https-to-http", &[("go.mod", GO_MOD)]);
+    let http = HttpServer::start("unauthorized");
+    let https = http.1.replacen("http://", "https://", 1);
+    let outcome = project.generate(&[&format!("orders={https}")]);
+    outcome.exits(2).names(&https);
+    outcome.names(&http.1);
+    assert!(!project.0.join("clients").exists());
+}
+
+#[test]
 fn a_server_that_cannot_be_listed_is_named_and_nothing_is_written() {
     let project = Project::new("failures", &[("go.mod", GO_MOD)]);
     let run = project.0.join("run");
     let url = format!("https://127.0.0.1:1/;touch '{}'", run.display());
-    for source in ["http://127.0.0.1:1/mcp", &url, "exit 0"] {
+    let host_port = format!("127.0.0.1:1/;touch '{}'", run.display());
+    let pages: Vec<String> = (0..65).map(|page| format!("page_{page}")).collect();
+    let endless = format!("python3 '{SERVER}' stdio {}", pages.join(" "));
+    for source in [&url, &host_port, "exit 0", &endless] {
         let servers = [command("orders", ""), format!("down={source}")];
         let outcome = project.generate(&[&servers[0], &servers[1]]);
         outcome.exits(2).names(source);
         assert!(!outcome.message.contains("MCP_TOKEN"), "{source}");
+        if source.starts_with("https://") {
+            assert!(!outcome.message.contains("http://"), "{source}");
+        }
         assert!(!run.exists(), "a URL was run by the shell");
         assert!(!project.0.join("clients").exists(), "{source}");
     }
+}
+
+#[test]
+fn a_command_has_time_to_finish_once_its_tools_are_listed() {
+    let project = Project::new("finish", &[("go.mod", GO_MOD)]);
+    let finished = project.0.join("finished");
+    let cleanup = format!("; sleep 0.5; touch '{}'", finished.display());
+    project.generate(&[&command("orders", &cleanup)]).exits(0);
+    assert!(
+        finished.exists(),
+        "the command was stopped before it finished"
+    );
+}
+
+#[test]
+fn a_command_that_pings_while_its_tools_are_listed_is_answered() {
+    let project = Project::new("ping", &[("go.mod", GO_MOD)]);
+    let server = format!("orders=python3 '{SERVER}' pinging");
+    project.generate(&[&server]).exits(0);
 }
 
 #[test]

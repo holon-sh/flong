@@ -1,17 +1,60 @@
 use std::env;
 use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+use std::io::{self, BufRead, BufReader, Write};
+use std::process::{ChildStdin, ChildStdout, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
-use rmcp::service::{ClientInitializeError, RunningService};
-use rmcp::transport::streamable_http_client::{
-    StreamableHttpClientTransportConfig, StreamableHttpError,
-};
-use rmcp::transport::{StreamableHttpClientTransport, TokioChildProcess};
-use rmcp::{RoleClient, ServiceExt};
-use serde_json::Value;
+use reqwest::Method;
+use reqwest::blocking::{Client, RequestBuilder, Response};
+use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderValue};
+use rustls::InvalidMessage;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::value::RawValue;
+use serde_json::{Value, json};
+
+use crate::shell;
 
 pub struct Server<'a> {
     pub name: &'a str,
-    source: &'a str,
+    source: Source<'a>,
+}
+
+enum Source<'a> {
+    Url(String),
+    Command(&'a str),
+}
+
+pub struct Tools {
+    json: String,
+    count: usize,
+}
+
+impl Tools {
+    pub fn count(&self) -> String {
+        shell::count(self.count, "tool")
+    }
+}
+
+impl Display for Tools {
+    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
+        formatter.write_str(&self.json)
+    }
+}
+
+fn has_port(source: &str) -> bool {
+    let authority = source.split(['/', '?', '#']).next().unwrap_or("");
+    let Some((host, port)) = authority.rsplit_once(':') else {
+        return false;
+    };
+    !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']'))
+        && !port.is_empty()
+        && port.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn named(name: &str) -> bool {
@@ -25,9 +68,16 @@ fn named(name: &str) -> bool {
 impl<'a> Server<'a> {
     pub fn parse(word: &'a str) -> Result<Server<'a>, String> {
         match word.split_once('=') {
-            Some((name, source)) if named(name) && !source.is_empty() => {
-                Ok(Server { name, source })
-            }
+            Some((name, source)) if named(name) && !source.is_empty() => Ok(Server {
+                name,
+                source: if source.starts_with("http://") || source.starts_with("https://") {
+                    Source::Url(source.into())
+                } else if has_port(source) {
+                    Source::Url(format!("http://{source}"))
+                } else {
+                    Source::Command(source)
+                },
+            }),
             _ => Err(format!(
                 "-s {word}: write NAME=URL or NAME=COMMAND, with NAME in lower-case letters, digits and hyphens"
             )),
@@ -38,85 +88,341 @@ impl<'a> Server<'a> {
         self.name.replace('-', "_")
     }
 
-    pub fn tools(&self) -> Result<Value, String> {
-        let source = self.source;
-        if !source.starts_with("http://") && !source.starts_with("https://") {
-            return list_command(source).map_err(|reason| format!("{source}: {reason}"));
-        }
+    pub fn tools(&self) -> Result<Tools, String> {
+        shell::spin("Listing", format_args!("tools from {}", self.name), || {
+            self.list()
+        })
+    }
+
+    fn list(&self) -> Result<Tools, String> {
+        let url = match &self.source {
+            Source::Command(command) => {
+                return list_command(command)
+                    .map_err(|error| format!("{command}: {}", reason(error.as_ref(), None)));
+            }
+            Source::Url(url) => url.as_str(),
+        };
         let variable = format!("{}_MCP_TOKEN", self.directory().to_uppercase());
         let token = env::var(&variable).ok();
         let hint = match token {
             Some(_) => format!("; the token came from {variable}"),
             None => format!("; if it needs a token, set {variable}"),
         };
-        list_url(source, token).map_err(|reason| {
+        list_url(url, token).map_err(|error| {
+            let reason = reason(error.as_ref(), Some(url));
             let unauthorized = reason.starts_with("HTTP 401") || reason.starts_with("HTTP 403");
             let hint = if unauthorized { hint.as_str() } else { "" };
-            format!("{source}: {reason}{hint}")
+            format!("{url}: {reason}{hint}")
         })
     }
 }
 
-fn list_url(url: &str, token: Option<String>) -> Result<Value, String> {
-    let mut config = StreamableHttpClientTransportConfig::with_uri(url);
-    config.auth_header = token;
-    list(async {
-        let transport = StreamableHttpClientTransport::from_config(config);
-        Ok(().serve(transport).await?)
-    })
+/// See [version negotiation](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#version-negotiation).
+const PROTOCOL_VERSION: &str = "2025-11-25";
+
+const INITIALIZED: &str = "notifications/initialized";
+
+const PAGES: u64 = 64;
+
+/// See [shutdown](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#stdio).
+const GRACE: Duration = Duration::from_secs(3);
+
+#[derive(Deserialize)]
+struct Message {
+    method: Option<String>,
+    id: Option<Value>,
+    result: Option<Box<RawValue>>,
+    error: Option<Box<RawValue>>,
 }
 
-fn list_command(command: &str) -> Result<Value, String> {
-    let mut shell = tokio::process::Command::new("sh");
-    shell.args(["-c", command]);
-    list(async {
-        let transport = TokioChildProcess::new(shell)?;
-        Ok(().serve(transport).await?)
-    })
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Initialized {
+    protocol_version: String,
 }
 
-fn list(
-    connection: impl Future<Output = Result<RunningService<RoleClient, ()>, Box<dyn Error>>>,
-) -> Result<Value, String> {
-    let listed = async {
-        let client = connection.await?;
-        let tools = client.list_all_tools().await?;
-        client.cancel().await?;
-        Ok(serde_json::to_value(tools)?)
+/// See [listing tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#listing-tools).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Page {
+    tools: Vec<Box<RawValue>>,
+    next_cursor: Option<String>,
+}
+
+trait Peer {
+    fn call(
+        &mut self,
+        id: u64,
+        method: &str,
+        params: Value,
+    ) -> Result<Box<RawValue>, Box<dyn Error>>;
+    fn initialized(&mut self, version: String) -> Result<(), Box<dyn Error>>;
+}
+
+fn list(peer: &mut impl Peer) -> Result<Tools, Box<dyn Error>> {
+    let client = json!({"name": "flong", "version": env!("CARGO_PKG_VERSION")});
+    let initialize =
+        json!({"protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": client});
+    let initialized: Initialized = parse("initialize", &peer.call(0, "initialize", initialize)?)?;
+    peer.initialized(initialized.protocol_version)?;
+    let (mut tools, mut params) = (Vec::new(), json!({}));
+    for id in 1..=PAGES {
+        let page: Page = parse("tools/list", &peer.call(id, "tools/list", params)?)?;
+        tools.extend(page.tools);
+        let Some(cursor) = page.next_cursor else {
+            let count = tools.len();
+            let tools: Vec<&str> = tools.iter().map(|tool| tool.get()).collect();
+            let json = format!("[{}]", tools.join(","));
+            return Ok(Tools { json, count });
+        };
+        params = json!({"cursor": cursor});
+    }
+    Err(format!("listed {PAGES} pages of tools without reaching the last").into())
+}
+
+fn parse<T: DeserializeOwned>(method: &str, result: &RawValue) -> Result<T, Box<dyn Error>> {
+    serde_json::from_str(result.get())
+        .map_err(|error| format!("answered {method} with {error}").into())
+}
+
+fn request(id: u64, method: &str, params: Value) -> String {
+    json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string()
+}
+
+fn notification(method: &str) -> String {
+    json!({"jsonrpc": "2.0", "method": method}).to_string()
+}
+
+/// See [ping](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/ping#behavior-requirements).
+fn pong(id: &Value) -> String {
+    json!({"jsonrpc": "2.0", "id": id, "result": {}}).to_string()
+}
+
+fn closed(method: &str) -> Box<dyn Error> {
+    format!("closed the connection during {method}").into()
+}
+
+fn answer(
+    id: u64,
+    method: &str,
+    mut next: impl FnMut() -> io::Result<Option<Vec<u8>>>,
+    mut reply: impl FnMut(String) -> Result<(), Box<dyn Error>>,
+) -> Result<Box<RawValue>, Box<dyn Error>> {
+    while let Some(text) = next()? {
+        let Ok(message) = serde_json::from_slice::<Message>(&text) else {
+            continue;
+        };
+        if let (Some("ping"), Some(ping)) = (message.method.as_deref(), &message.id) {
+            reply(pong(ping))?;
+            continue;
+        }
+        match (message.id == Some(id.into()), message.result, message.error) {
+            (true, _, Some(error)) => {
+                return Err(format!("answered {method} with error {error}").into());
+            }
+            (true, Some(result), None) => return Ok(result),
+            _ => {}
+        }
+    }
+    Err(closed(method))
+}
+
+fn line(reader: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
+    let mut line = Vec::new();
+    Ok((reader.read_until(b'\n', &mut line)? > 0).then_some(line))
+}
+
+/// See [event stream interpretation](https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation).
+fn event(reader: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
+    let mut data = Vec::new();
+    while let Some(line) = line(reader)? {
+        match line.trim_ascii_end() {
+            b"" if !data.is_empty() => return Ok(Some(data)),
+            field => {
+                if let Some(value) = field.strip_prefix(b"data:") {
+                    data.extend_from_slice(value);
+                    data.push(b'\n');
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// See [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio).
+struct Process {
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+}
+
+fn send(stdin: &mut ChildStdin, method: &str, message: String) -> Result<(), Box<dyn Error>> {
+    stdin
+        .write_all(format!("{message}\n").as_bytes())
+        .map_err(|_| closed(method))
+}
+
+impl Peer for Process {
+    fn call(
+        &mut self,
+        id: u64,
+        method: &str,
+        params: Value,
+    ) -> Result<Box<RawValue>, Box<dyn Error>> {
+        send(&mut self.stdin, method, request(id, method, params))?;
+        answer(
+            id,
+            method,
+            || line(&mut self.stdout),
+            |message| send(&mut self.stdin, method, message),
+        )
+    }
+
+    fn initialized(&mut self, _: String) -> Result<(), Box<dyn Error>> {
+        send(&mut self.stdin, INITIALIZED, notification(INITIALIZED))
+    }
+}
+
+fn list_command(command: &str) -> Result<Tools, Box<dyn Error>> {
+    let mut child = Command::new("sh")
+        .args(["-c", command])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(if shell::live() {
+            Stdio::piped()
+        } else {
+            Stdio::inherit()
+        })
+        .spawn()?;
+    if let Some(stderr) = child.stderr.take() {
+        shell::forward(stderr, false);
+    }
+    let mut process = Process {
+        stdin: child.stdin.take().expect("stdin is piped"),
+        stdout: BufReader::new(child.stdout.take().expect("stdout is piped")),
     };
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(Box::from)
-        .and_then(|runtime| runtime.block_on(listed))
-        .map_err(|error: Box<dyn Error>| reason(error.as_ref()))
+    let listed = list(&mut process);
+    drop(process);
+    let stop = Instant::now() + GRACE;
+    while child.try_wait()?.is_none() && Instant::now() < stop {
+        thread::sleep(Duration::from_millis(10));
+    }
+    child.kill()?;
+    child.wait()?;
+    listed
 }
 
-fn reason(error: &(dyn Error + 'static)) -> String {
-    let mut cause = error;
+/// See [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#streamable-http).
+struct Http<'a> {
+    client: Client,
+    url: &'a str,
+    token: Option<String>,
+    session: Option<HeaderValue>,
+    version: Option<String>,
+}
+
+impl Http<'_> {
+    fn request(&self, method: Method) -> RequestBuilder {
+        let mut request = self.client.request(method, self.url);
+        if let Some(token) = &self.token {
+            request = request.bearer_auth(token);
+        }
+        if let Some(session) = &self.session {
+            request = request.header("mcp-session-id", session);
+        }
+        if let Some(version) = &self.version {
+            request = request.header("mcp-protocol-version", version);
+        }
+        request
+    }
+
+    fn post(&mut self, message: String) -> Result<Response, Box<dyn Error>> {
+        let response = self
+            .request(Method::POST)
+            .header(ACCEPT, "application/json, text/event-stream")
+            .header(CONTENT_TYPE, "application/json")
+            .body(message)
+            .send()?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(format!("HTTP {status}").into());
+        }
+        if let Some(session) = response.headers().get("mcp-session-id") {
+            self.session = Some(session.clone());
+        }
+        Ok(response)
+    }
+}
+
+impl Peer for Http<'_> {
+    fn call(
+        &mut self,
+        id: u64,
+        method: &str,
+        params: Value,
+    ) -> Result<Box<RawValue>, Box<dyn Error>> {
+        let response = self.post(request(id, method, params))?;
+        let kind = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .map(HeaderValue::to_str);
+        let kind = kind
+            .and_then(Result::ok)
+            .unwrap_or("no content type")
+            .to_owned();
+        match kind.split(';').next().map(str::trim) {
+            Some("application/json") => {
+                let mut body = Some(response.bytes()?.to_vec());
+                answer(id, method, || Ok(body.take()), |_| Ok(()))
+            }
+            Some("text/event-stream") => {
+                let mut stream = BufReader::new(response);
+                answer(id, method, || event(&mut stream), |_| Ok(()))
+            }
+            _ => Err(format!("answered with {kind}, not with an MCP response").into()),
+        }
+    }
+
+    fn initialized(&mut self, version: String) -> Result<(), Box<dyn Error>> {
+        self.version = Some(version);
+        self.post(notification(INITIALIZED)).map(drop)
+    }
+}
+
+fn list_url(url: &str, token: Option<String>) -> Result<Tools, Box<dyn Error>> {
+    let client = Client::builder().timeout(None).build()?;
+    let mut http = Http {
+        client,
+        url,
+        token,
+        session: None,
+        version: None,
+    };
+    let listed = list(&mut http);
+    if http.session.is_some() {
+        let _ = http.request(Method::DELETE).send();
+    }
+    listed
+}
+
+fn reason(mut error: &(dyn Error + 'static), url: Option<&str>) -> String {
     loop {
-        cause = match (cause.downcast_ref(), cause.downcast_ref()) {
-            (Some(ClientInitializeError::TransportError { error, .. }), _) => error,
-            (Some(ClientInitializeError::ConnectionClosed(_)), _) => {
-                return "closed the connection before answering initialize".into();
-            }
-            (_, Some(StreamableHttpError::<reqwest::Error>::Client(client))) => client,
-            (_, Some(StreamableHttpError::AuthRequired(_))) => {
-                return "HTTP 401 Unauthorized".into();
-            }
-            (_, Some(StreamableHttpError::InsufficientScope(_))) => {
-                return "HTTP 403 Forbidden".into();
-            }
-            (_, Some(StreamableHttpError::UnexpectedServerResponse(response))) => {
-                return response.trim_end_matches([':', ' ']).into();
-            }
-            (_, Some(StreamableHttpError::UnexpectedContentType(kind))) => {
-                let kind = kind.as_deref().unwrap_or("no content type");
-                return format!("answered with {kind}, not with an MCP response");
-            }
-            _ => match cause.source() {
+        if let Some(rustls::Error::InvalidMessage(
+            InvalidMessage::InvalidContentType | InvalidMessage::UnknownProtocolVersion,
+        )) = error.downcast_ref()
+        {
+            return match url.and_then(|u| u.strip_prefix("https://")) {
+                Some(rest) => format!("did not speak TLS; if it speaks HTTP, use http://{rest}"),
+                None => "did not speak TLS".into(),
+            };
+        }
+        let wrapped = error
+            .downcast_ref::<io::Error>()
+            .and_then(io::Error::get_ref);
+        error = match wrapped.map(|inner| inner as &(dyn Error + 'static)) {
+            Some(inner) => inner,
+            None => match error.source() {
                 Some(source) => source,
-                None => return cause.to_string(),
+                None => return error.to_string(),
             },
         };
     }

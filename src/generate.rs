@@ -10,17 +10,19 @@ pub type Files = Vec<(&'static str, String)>;
 type Package = fn(&str, &Catalog, &Tools) -> Result<Files, Refusal>;
 
 pub fn generate(request: wire::Generate) -> Result<String, Refusal> {
-    let (declares, package, comment): (Declares, Package, &str) = match request.target.as_str() {
-        "typescript" => (|_| true, typescript::package, "//"),
-        "python" => (python::declares, python::package, "#"),
-        "go" => (golang::declares, golang::package, "//"),
-        target => refuse!(
-            "unknown target {}; choose typescript, python or go",
-            quoted(target)
-        ),
-    };
+    // Whether each target writes the facts of an input's fields on the field.
+    let (declares, package, comment, tagged): (Declares, Package, &str, bool) =
+        match request.target.as_str() {
+            "typescript" => (|_| true, typescript::package, "//", true),
+            "python" => (python::declares, python::package, "#", true),
+            "go" => (golang::declares, golang::package, "//", false),
+            target => refuse!(
+                "unknown target {}; choose typescript, python or go",
+                quoted(target)
+            ),
+        };
     let tools = decode_tools(request.tools)?;
-    let catalog = parse_catalog(&tools, declares)?;
+    let catalog = parse_catalog(&tools, declares, tagged)?;
     let files = package(&request.name, &catalog, &tools)?
         .into_iter()
         .map(|(path, text)| {

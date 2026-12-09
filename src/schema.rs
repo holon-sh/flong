@@ -7,9 +7,9 @@ use std::rc::Rc;
 use crate::json::{Object, Value, encode};
 use crate::names::Map;
 use crate::sha256;
-use crate::tools::{Refusal, refuse};
+use crate::tools::{Refusal, refuse, tags};
 
-const DEPTH_LIMIT: usize = 128;
+pub const DEPTH_LIMIT: usize = 128;
 
 static TRUE: Value = Value::Bool(true);
 static NO_PROPERTIES: Object = Object::new();
@@ -96,6 +96,7 @@ pub struct Field {
     pub name: String,
     pub value: Parsed,
     pub required: bool,
+    pub tags: Vec<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -182,6 +183,10 @@ fn key_of(kind: &Kind) -> Key {
     for field in fields {
         append_string(&mut encoding, field.name.as_bytes());
         encoding.extend_from_slice(if field.required { b"true" } else { b"false" });
+        append_uvarint(&mut encoding, field.tags.len() as u64);
+        for tag in &field.tags {
+            append_string(&mut encoding, tag.as_bytes());
+        }
         member(&mut encoding, &field.value);
     }
     encoding.push(rest.map_or(0, Rest::code));
@@ -265,9 +270,14 @@ impl Rest {
     }
 }
 
-pub fn parse_shape(root: &Value, cyclic: &mut Vec<Cyclic>) -> Result<ParsedShape, Refusal> {
+pub fn parse_shape(
+    root: &Value,
+    cyclic: &mut Vec<Cyclic>,
+    tagged: bool,
+) -> Result<ParsedShape, Refusal> {
     let mut parser = Parser {
         root,
+        tagged,
         located: Map::default(),
         references: Vec::new(),
         open: Vec::new(),
@@ -361,7 +371,7 @@ fn unescape_pointer_token(token: &str) -> Cow<'_, str> {
     token.replace("~1", "/").replace("~0", "~").into()
 }
 
-fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)> {
+pub fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)> {
     let path = decode_fragment(fragment)?;
     let (mut target, mut pointer) = (root, String::with_capacity(path.len() + 1));
     pointer.push('#');
@@ -488,6 +498,7 @@ struct Frame<'a> {
 
 struct Parser<'a, 'c> {
     root: &'a Value,
+    tagged: bool,
     located: Map<*const Value, usize>,
     references: Vec<Reference<'a>>,
     open: Vec<usize>,
@@ -915,6 +926,11 @@ impl<'a> Parser<'a, '_> {
                 name: name.clone(),
                 value: self.parse(schema, depth + 1)?,
                 required: false,
+                tags: if self.tagged {
+                    tags(self.root, schema)
+                } else {
+                    Vec::new()
+                },
             });
         }
         if !fields.is_empty()

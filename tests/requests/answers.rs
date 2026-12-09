@@ -79,7 +79,6 @@ fn a_request_that_breaks_a_rule_is_refused() {
                 r#"[{"name": "read", "inputSchema": {"type": "object"}, "outputSchema": null}]"#,
             ),
         ),
-        ("input without a type", check(&tool("{}"))),
         ("input of a null type", check(&tool(r#"{"type": null}"#))),
         (
             "input that is an array",
@@ -116,13 +115,12 @@ fn a_request_that_breaks_a_rule_is_refused() {
 
 #[test]
 fn a_tool_is_read_as_tools_list_returns_it() {
-    let trimmed =
-        r#"{"name": "read", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}"#;
+    let trimmed = r#"{"name": "read", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}"#;
     let listed = format!(
-        r#"{trimmed}, "title": "Read", "icons": [{{"src": "https://example.com/i.png"}}], "annotations": {{"readOnlyHint": true}}, "_meta": {{"a": [1, {{"b": null}}]}}, "unspecified": "x"}}"#
+        r#"{trimmed}, "title": "Read", "icons": [{{"src": "https://example.com/i.png"}}], "_meta": {{"a": [1, {{"b": null}}]}}, "unspecified": "x"}}"#
     );
     let listed = format!("[{listed}]");
-    assert_eq!(run(&check(&listed)), Ok(String::new()));
+    assert_eq!(run(&check(&listed)), Ok("[]".into()));
     for target in TARGETS {
         assert_eq!(
             files(&generate(target, "x", &listed)),
@@ -135,6 +133,84 @@ fn a_tool_is_read_as_tools_list_returns_it() {
         let checked = run(&check(&format!("[{tool}]")));
         assert!(checked.is_err(), "{skipped} was skipped as JSON");
     }
+}
+
+#[test]
+fn check_answers_each_quality_rule_a_tool_breaks_without_refusing() {
+    let answered = r#""outputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}"#;
+    let spec = "https://modelcontextprotocol.io/specification/2025-11-25/schema";
+    let hints = "declares no readOnlyHint, destructiveHint, idempotentHint or openWorldHint";
+    for (rule, tools, anchor, findings) in [
+        (
+            "none",
+            format!(
+                r#"[{{"name": "get_order", "description": "Get an order", "inputSchema": {{"properties": {{"orderId": {{"type": "string", "description": "The order"}}}}}}, {answered}}},
+                {{"name": "list_orders", "description": "List orders", "inputSchema": {{"type": "object"}}, "outputSchema": {{"type": "object"}}, "annotations": {{"destructiveHint": false}}}}]"#
+            ),
+            "",
+            vec![],
+        ),
+        (
+            "parameter-description",
+            format!(
+                r#"[{{"name": "get_order", "inputSchema": {{"properties": {{"orderId": {{"type": "string"}}, "status": {{"description": " "}}, "note": {{"description": "A note"}}, "any": true, "x\ny": {{}}}}}}, {answered}}}]"#
+            ),
+            "tool-inputschema",
+            vec![
+                ("get_order", "parameter any has no description"),
+                ("get_order", "parameter orderId has no description"),
+                ("get_order", "parameter status has no description"),
+                ("get_order", "parameter x y has no description"),
+            ],
+        ),
+        (
+            "output-schema",
+            r#"[{"name": "a", "inputSchema": {}, "annotations": {"readOnlyHint": false}},
+                {"name": "b", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": false}}]"#.into(),
+            "tool-outputschema",
+            vec![("a", "has no outputSchema")],
+        ),
+        (
+            "behavior-hints",
+            r#"[{"name": "a", "inputSchema": {}, "outputSchema": {}},
+                {"name": "b", "inputSchema": {}, "outputSchema": {}, "annotations": {"title": "B"}},
+                {"name": "c", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": "yes"}},
+                {"name": "d", "inputSchema": {}, "outputSchema": {}, "annotations": {"openWorldHint": false}},
+                {"name": "e", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": true, "readOnlyHint": "yes"}},
+                {"name": "f", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": "yes", "readOnlyHint": true}}]"#.into(),
+            "toolannotations",
+            vec![("a", hints), ("b", hints), ("c", hints), ("e", hints)],
+        ),
+        (
+            "distinct-description",
+            format!(
+                r#"[{{"name": "a", "description": "Get an order", "inputSchema": {{}}, {answered}}},
+                {{"name": "b", "description": "  Get an order\n", "inputSchema": {{}}, {answered}}},
+                {{"name": "c", "description": "Get an Order", "inputSchema": {{}}, {answered}}},
+                {{"name": "d", "description": "", "inputSchema": {{}}, {answered}}},
+                {{"name": "e", "description": " ", "inputSchema": {{}}, {answered}}},
+                {{"name": "f", "inputSchema": {{}}, {answered}}}]"#
+            ),
+            "tool-description",
+            vec![("b", "has the same description as a")],
+        ),
+    ] {
+        let findings: Vec<String> = findings
+            .iter()
+            .map(|(tool, missing)| {
+                let message = format!("{tool}: {missing}");
+                format!(r#"{{"message":"{message}","rule":"{rule}","spec":"{spec}#{anchor}","tool":"{tool}"}}"#)
+            })
+            .collect();
+        let findings = format!("[{}]", findings.join(","));
+        assert_eq!(run(&check(&tools)), Ok(findings), "{rule}");
+    }
+}
+
+#[test]
+fn an_input_schema_without_a_type_is_an_object_schema() {
+    let typed = input("go", r#"{"type": "object"}"#);
+    assert_eq!(files(&input("go", "{}")), files(&typed));
 }
 
 #[test]
@@ -173,13 +249,13 @@ fn each_target_names_its_code_after_the_server_or_refuses_the_name() {
     for (target, names, comment, named) in [
         (
             "typescript",
-            ["index.d.mts", "index.mjs"].as_slice(),
+            ["client.d.mts", "index.d.mts", "index.mjs"].as_slice(),
             "//",
             None,
         ),
         (
             "python",
-            &["__init__.py"],
+            &["__init__.py", "__init__.pyi", "client.pyi"],
             "#",
             Some("\nclass ExampleComOrdersV2:\n"),
         ),
@@ -195,8 +271,9 @@ fn each_target_names_its_code_after_the_server_or_refuses_the_name() {
         for (file, text) in files {
             let header = format!("{comment} Code generated by flong. DO NOT EDIT.\n\n");
             assert!(text.starts_with(&header), "{target} {file}");
+            // client.pyi names the class only to document its tools.
             assert!(
-                named.is_none_or(|named| text.contains(named)),
+                named.is_none_or(|named| file == "client.pyi" || text.contains(named)),
                 "{target} {file}"
             );
         }
@@ -325,6 +402,13 @@ fn properties_share_a_declaration_only_when_their_types_are_the_same() {
             );
         }
     }
+    let (p, q) = (property(r#"{"maximum": 1}"#), property(r#"{"maximum": 2}"#));
+    let schema = format!(r#"{{"type": "object", "properties": {{"p": {p}, "q": {q}}}}}"#);
+    let index = types("typescript", &schema);
+    assert!(
+        index.contains("/** @maximum 1 */") && index.contains("/** @maximum 2 */"),
+        "{index}"
+    );
 }
 
 #[test]
@@ -378,7 +462,7 @@ fn schemas_type_to_128_levels_and_check_at_any_depth() {
             assert_eq!(answered, typed, "{open} {target} {depth}");
         }
         let checked = run(&check(&tools));
-        assert_eq!(checked, Ok(String::new()), "{open} {depth}");
+        assert!(checked.is_ok(), "{open} {depth}");
     }
 }
 
@@ -566,7 +650,11 @@ fn min_items_counts_the_json_integer_however_it_is_written() {
     let types = |min_items: &str| {
         let tuple = r#""type": "array", "prefixItems": [{}, {}, {}]"#;
         let schema = format!(r#"{{{tuple}, "minItems": {min_items}}}"#);
-        types("typescript", &property(&schema))
+        let index = types("typescript", &property(&schema));
+        let code = index
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("/**"));
+        code.collect::<Vec<_>>().join("\n")
     };
     let integers = ["0", "2", "3"].map(types);
     assert!(integers[0] != integers[1] && integers[1] != integers[2]);
@@ -580,5 +668,261 @@ fn min_items_counts_the_json_integer_however_it_is_written() {
         ("10000000000000000000", 2),
     ] {
         assert_eq!(types(written), integers[integer], "{written}");
+    }
+}
+
+#[test]
+fn clients_document_descriptions_and_limits_their_types_cannot_show() {
+    let tools = r##"[{"name": "t", "description": "Lists orders.\nNewest first.", "inputSchema": {"type": "object", "properties": {"after": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}], "default": null, "description": "Cursor."}, "contact": {"anyOf": [{"type": "string", "minLength": 1}, {"type": "string", "minLength": 1, "format": "email"}]}, "limit": {"type": "integer", "maximum": 50, "description": "Page size."}, "page": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}}}}, {"name": "u", "inputSchema": {"type": "object", "properties": {"codes": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": 3}, "currency": {"type": "string", "default": "EUR"}, "first": {"$ref": "#/$defs/Count"}, "glob": {"type": "string", "pattern": "^a*/b$"}, "second": {"$ref": "#/$defs/Count"}, "size": {"type": "string", "default": "10"}}, "$defs": {"Count": {"type": "integer", "exclusiveMinimum": 0}}}}, {"name": "v", "inputSchema": {"type": "object", "properties": {"outer": {"type": "object", "properties": {"n": {"type": "integer", "minimum": 1}}}}}}, {"name": "w", "inputSchema": {"type": "object", "properties": {"from": {"type": "string", "minLength": 3, "description": "Departure airport."}, "to": {"type": "string"}}}, "outputSchema": {"type": "object", "properties": {"total": {"type": "number", "minimum": 0, "description": "Sum."}}}}]"##;
+    for (target, notes) in [
+        (
+            "typescript",
+            [
+                "   * @param input.after - Cursor. (default null, minimum 0)",
+                "   * @param input.limit - Page size. (maximum 50)",
+            ],
+        ),
+        (
+            "python",
+            [
+                "        after: Cursor. (default null, minimum 0)",
+                "        limit: Page size. (maximum 50)",
+            ],
+        ),
+        (
+            "go",
+            [
+                "//   - after: Cursor. (default null, minimum 0)",
+                "//   - limit: Page size. (maximum 50)",
+            ],
+        ),
+    ] {
+        let text: String = files(&generate(target, "x", tools)).into_values().collect();
+        assert!(text.contains("Lists orders."), "{target}");
+        assert!(text.contains("Newest first."), "{target}");
+        for note in notes {
+            assert!(text.lines().any(|line| line == note), "{target}: {note}");
+        }
+    }
+    let index = &files(&generate("typescript", "x", tools))["index.d.mts"];
+    assert!(index.contains("Lists orders."), "{index}");
+    assert!(
+        !index.contains("Newest") && !index.contains("Page size"),
+        "{index}"
+    );
+    for entry in [
+        "  /** Lists orders. */
+  t: {
+    /** @minimum 0 */
+    after?: (number | null);
+    /**
+     * @minLength 1
+     * @format email
+     */
+    contact?: (string | string);
+    /** @maximum 50 */
+    limit?: number;
+    /** @minimum 0 */
+    page?: number;
+  };
+",
+        r#"  u: {
+    /**
+     * @maxItems 3
+     * @items.minLength 1
+     */
+    codes?: Array<string>;
+    /** @default EUR */
+    currency?: string;
+    /** @exclusiveMinimum 0 */
+    first?: InputCount;
+    /** @pattern ^a*\/b$ */
+    glob?: string;
+    /** @exclusiveMinimum 0 */
+    second?: InputCount;
+    /** @default "10" */
+    size?: string;
+  };
+"#,
+        "  v: {
+    outer?: {
+      /** @minimum 1 */
+      n?: number;
+    };
+  };
+",
+    ] {
+        assert!(index.contains(entry), "{index}");
+    }
+    let python = files(&generate("python", "x", tools));
+    let (stub, client) = (&python["__init__.pyi"], &python["client.pyi"]);
+    assert!(stub.contains("Lists orders."), "{stub}");
+    assert!(
+        !stub.contains("Newest") && !stub.contains("Page size") && !stub.contains("Sum."),
+        "{stub}"
+    );
+    for entry in [
+        r#"class TInput(TypedDict):
+    after: NotRequired[Union[int, None]]
+    """minimum 0"""
+
+    contact: NotRequired[Union[str, str]]
+    """minLength 1, format email"""
+
+    limit: NotRequired[int]
+    """maximum 50"""
+
+    page: NotRequired[int]
+    """minimum 0"""
+"#,
+        r#"class UInput(TypedDict):
+    codes: NotRequired[list[str]]
+    """maxItems 3, items.minLength 1"""
+
+    currency: NotRequired[str]
+    """default EUR"""
+
+    first: NotRequired[InputCount]
+    """exclusiveMinimum 0"""
+
+    glob: NotRequired[str]
+    """pattern ^a*/b$"""
+
+    second: NotRequired[InputCount]
+    """exclusiveMinimum 0"""
+
+    size: NotRequired[str]
+    """default "10\""""
+"#,
+        r#"class VInputOuter(TypedDict):
+    n: NotRequired[int]
+    """minimum 1"""
+"#,
+        r#"WInput = TypedDict("WInput", {"from": NotRequired[str], "to": NotRequired[str]})
+"""
+Attributes:
+    from: minLength 3
+"""
+"#,
+        "class WOutput(TypedDict):\n    total: NotRequired[float]\n",
+        r#"    async def t(self, /, **arguments: Unpack[TInput]) -> _CallToolResult:
+        """Lists orders."""
+"#,
+        "    async def w(self, /, **arguments: Unpack[WInput]) -> WOutput: ...\n",
+    ] {
+        assert!(stub.contains(entry), "{stub}");
+    }
+    assert_eq!(client.matches("Cursor.").count(), 1, "{client}");
+    for entry in [
+        r#"    t = _Client.t
+    """
+    Lists orders.
+    Newest first.
+
+    Args:
+"#,
+        r#"    w = _Client.w
+    """
+    Args:
+        from: Departure airport. (minLength 3)
+
+    Returns:
+        total: Sum. (minimum 0)
+    """
+"#,
+    ] {
+        assert!(client.contains(entry), "{client}");
+    }
+}
+
+#[test]
+fn clients_document_what_each_tools_hints_say_it_does() {
+    // Only the hints a tool declares true are named: one it leaves out, or
+    // gives as anything but a boolean, is not, whatever the spec's default.
+    // Destructive and idempotent mean nothing of a read-only tool.
+    let doc = |tags: &str| format!("  /**\n   * Reads an order.\n{tags}   */\n  t: ");
+    for (annotations, entry) in [
+        ("", "  /** Reads an order. */\n  t: ".to_string()),
+        (
+            r#", "annotations": {"readOnlyHint": "yes", "openWorldHint": null}"#,
+            "  /** Reads an order. */\n  t: ".to_string(),
+        ),
+        (
+            r#", "annotations": {"readOnlyHint": true, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}"#,
+            doc("   * @readOnlyHint\n"),
+        ),
+        (
+            r#", "annotations": {"destructiveHint": false, "idempotentHint": true, "openWorldHint": true}"#,
+            doc("   * @idempotentHint\n   * @openWorldHint\n"),
+        ),
+    ] {
+        let tools = format!(
+            r#"[{{"name": "t", "description": "Reads an order.", "inputSchema": {{}}{annotations}}}]"#
+        );
+        let index = &files(&generate("typescript", "x", &tools))["index.d.mts"];
+        assert!(index.contains(&entry), "{annotations}: {index}");
+    }
+    let tools = r#"[{"name": "t", "inputSchema": {}, "annotations": {"readOnlyHint": true}}]"#;
+    for (target, file, entry) in [
+        ("typescript", "index.d.mts", "  /** @readOnlyHint */\n  t: "),
+        (
+            "typescript",
+            "client.d.mts",
+            "  /**\n   * @readOnlyHint\n   */\n  t: ",
+        ),
+        (
+            "python",
+            "__init__.pyi",
+            "        \"\"\"\n        Hints:\n            readOnlyHint\n        \"\"\"\n",
+        ),
+        (
+            "python",
+            "client.pyi",
+            "    \"\"\"\n    Hints:\n        readOnlyHint\n    \"\"\"\n",
+        ),
+        ("go", "client.go", "// Hints:\n//   - readOnlyHint\nfunc "),
+    ] {
+        let text = &files(&generate(target, "x", tools))[file];
+        assert!(text.contains(entry), "{target} {file}: {text}");
+    }
+}
+
+#[test]
+fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
+    // Programs read a result through its content blocks before its declared
+    // type, so a tool whose output is a single string field, however the
+    // schema composes it, resolves to the whole result. Any other output
+    // resolves to its structured content.
+    let text = r#"{"type": "string"}"#;
+    for (content, rest, whole) in [
+        (text, "", true),
+        (
+            r##"{"$ref": "#/$defs/Text"}"##,
+            r#", "$defs": {"Text": {"type": "string"}}"#,
+            true,
+        ),
+        (
+            text,
+            r#", "allOf": [{"properties": {"content": {"type": "string", "minLength": 1}}}]"#,
+            true,
+        ),
+        (
+            text,
+            r#", "allOf": [{"properties": {"pages": {"type": "integer"}}}]"#,
+            false,
+        ),
+        (
+            text,
+            r#", "additionalProperties": {"type": "integer"}"#,
+            false,
+        ),
+        (r#"{"type": "integer"}"#, "", false),
+    ] {
+        let output =
+            format!(r#"{{"type": "object", "properties": {{"content": {content}}}{rest}}}"#);
+        let tools = format!(r#"[{{"name": "t", "inputSchema": {{}}, "outputSchema": {output}}}]"#);
+        let index = &files(&generate("typescript", "x", &tools))["index.d.mts"];
+        let resolves = index.contains("  t: ContentResult & { structuredContent: ");
+        assert_eq!(resolves, whole, "{output}: {index}");
     }
 }
