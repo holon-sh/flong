@@ -1,0 +1,10 @@
+[package]
+name = "flong-wasm"
+edition = "2024"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+flong = { path = ".." }
