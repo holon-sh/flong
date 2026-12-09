@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+output=$(mkdir -p "$(dirname "$1")" && cd "$(dirname "$1")" && pwd)/$(basename "$1")
+cd "$(dirname "$0")/.."
+cargo build --locked --release --target wasm32-wasip1 \
+  --config "build.rustflags = ['--remap-path-prefix=$(pwd -P)=flong']"
+cp target/wasm32-wasip1/release/flong.wasm "$output"
+chmod 0644 "$output"
