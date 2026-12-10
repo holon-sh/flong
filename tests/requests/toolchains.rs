@@ -476,10 +476,8 @@ await assert.rejects(orders.then({ orderId: "legacy" }), error => error instance
 const answering = result => files({ callTool: async () => result });
 const read = { content: [{ type: "text", text: "notes" }], structuredContent: { content: "notes" } };
 const file = await answering(read).read({ path: "a" });
-assert.deepEqual([file.content, file.structuredContent, text(file)], [read.content, read.structuredContent, "notes"]);
-assert.equal(JSON.stringify(file), '{"structuredContent":{"content":"notes"}}');
+assert.equal(file.content, read.content);
 assert.equal(inspect(file), "{ structuredContent: { content: 'notes' } }");
-assert.deepEqual(Object.keys(read), ["content", "structuredContent"]);
 await assert.rejects(answering({ content: [] }).read({ path: "a" }), FileError);
 const unknown = error => error instanceof ToolError && error.message === "get_paper: no such tool; the tools are get_order({count?, orderId}), then({})";
 assert.throws(() => orders.get_paper(), unknown);

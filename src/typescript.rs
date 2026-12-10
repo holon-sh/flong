@@ -251,7 +251,7 @@ fn write_doc(out: &mut String, name: &str, tool: &Tool, whole: bool) {
     );
     let (lead, within) = if whole {
         (
-            "@returns The tool's result: its structuredContent, and its content blocks, which are not enumerable.",
+            "@returns The tool's result: its content blocks, and its structuredContent.",
             "structuredContent.",
         )
     } else {
