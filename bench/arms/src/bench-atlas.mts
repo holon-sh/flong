@@ -15,6 +15,7 @@
 //  - The judge is JUDGE below: Claude by default, as the pilots ran, or MCP-Atlas's own judge model with
 //    ATLAS_JUDGE=gemini-3.1-pro-preview (src/judge-gemini.mts), which grades in batches only, so the run defers
 //    grading (ATLAS_DEFER_JUDGE=1) and src/judge-batch.mts grades each answer once with the judge its record names.
+//    A run on a subscription has no API to grade with: it defers too, and src/judge-session.mts has sessions grade.
 //    The judge sees only the claim and the answer, never the arm. Claude samples at the model's default
 //    temperature: the current Claude models take no temperature (MCP-Atlas asks for 0, and Gemini is given 0).
 //  - Each episode gets a fresh container. MCP-Atlas runs every task against one long-lived sandbox,
@@ -166,8 +167,8 @@ export const judgeParams = (claim: string, text: string, model: string) => ({
   output_config: { format: { type: "json_schema", schema: SCHEMA } },
 }) as Anthropic.MessageCreateParamsNonStreaming;
 const judgePrice = (model: string) => model.includes("haiku") ? [0.1, 0.5] : model.includes("opus") ? [4, 20] : [2, 10];
-const coverageOf = (perClaim: { outcome: string }[]) => Math.round((perClaim.reduce((n, c) => n + (SCORE[c.outcome] ?? 0), 0) / perClaim.length) * 1000) / 1000;
-const emptyResponse = (response: string) => !response.trim() || response.startsWith("ERROR:");
+export const coverageOf = (perClaim: { outcome: string }[]) => Math.round((perClaim.reduce((n, c) => n + (SCORE[c.outcome] ?? 0), 0) / perClaim.length) * 1000) / 1000;
+export const emptyResponse = (response: string) => !response.trim() || response.startsWith("ERROR:");
 
 // The judge through the Message Batches API: the same requests at half the price. Each answer's claims go in one
 // batch; a claim whose request fails is sent again, up to three times in all. An answer with a claim still ungraded
@@ -266,7 +267,8 @@ const adapter: Adapter = {
   async grade(task, episode) {
     const t = task as AtlasTask;
     // MCP-Atlas grades the last assistant message with text, whether or not the episode ended with an answer.
-    // With ATLAS_DEFER_JUDGE=1 the answer is graded later, in a batch (src/judge-batch.mts).
+    // With ATLAS_DEFER_JUDGE=1 the answer is graded later, in a batch (src/judge-batch.mts) or by a session
+    // (src/judge-session.mts).
     if (process.env.ATLAS_DEFER_JUDGE === "1") return { pass: false, score: undefined, details: { judge: JUDGE, pending: true } };
     const g = await judge(t.claims, episode.lastText ?? episode.finalText);
     return { pass: g.coverage >= 0.75, score: g.coverage, details: { judge: JUDGE, judgeUsd: g.usd, perClaim: g.perClaim } };

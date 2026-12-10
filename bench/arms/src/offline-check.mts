@@ -16,9 +16,14 @@
 //      flong, as any run does.
 //   6. The judge scripts (src/judge-batch.mts, src/judge-second.mts) against a stand-in for both batch APIs: each
 //      answer graded once by the judge its record names, the records file's lock, and the cap.
+//   7. MCP-Atlas's judge on sessions (src/session-relay.mts judge, src/judge-session.mts, session-run/judge_apply.py),
+//      with this process answering in a session's place and writing the transcripts a session would leave: what a
+//      session is shown, an answer that is not the JSON asked for, which grades are written and which answers stay
+//      pending, and the episode brief. Needs python3, as the session runs do.
 
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -955,6 +960,157 @@ section("6. the judge scripts, against a stand-in for both batch APIs");
   const inline = await tool("run.mts", ["--bench", "atlas-all", "--models", "claude-haiku-5-5", "--tasks", "t0", "--out", path.join(dir, "inline")], { ATLAS_JUDGE: GEMINI });
   ok("a run with MCP-Atlas's own judge and no deferred grading is refused before anything runs", () => { assert.equal(inline.code, 1); assert.match(inline.log, /grades in batches only: set ATLAS_DEFER_JUDGE=1/); assert.ok(!fs.existsSync(path.join(dir, "inline", "atlas-all", "runs.jsonl"))); });
   judgeServer.close();
+  fs.rmSync(dir, { recursive: true });
+}
+
+section("7. MCP-Atlas's judge on sessions, against a scripted stand-in");
+{
+  const { judgePrompt, SCHEMA } = await import("./bench-atlas.mts");
+  const cwd = path.resolve(here, ".."), dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "offline-check-judge-session-"))), work = path.join(dir, "work");
+  const SONNET = "claude-sonnet-5-5", CLAIMS = ["The total is 42.", "The city is Oslo."];
+  fs.mkdirSync(work);
+  fs.writeFileSync(path.join(work, "tasks.json"), JSON.stringify(Array.from({ length: 8 }, (_, i) => ({ id: `t${i}`, prompt: "p", enabled: [], claims: CLAIMS, reference_answer: "" }))));
+  const env = { ...process.env, ATLAS_WORK: work, RELAY_WAIT_S: "20" } as any;
+  const answer = (i: number, text: string, over: object = {}) => ({ bench: "atlas", model: "claude-haiku-5-5", task: `t${i}`, rep: 0, arm: "raw", finalText: text, lastText: text, pass: false, grade: { judge: SONNET, pending: true }, at: "2026-12-10T10:00:00Z", ...over });
+  const study = (name: string, rows: object[]) => {
+    const file = path.join(dir, name, "atlas", "runs.jsonl");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    return file;
+  };
+  // In order: judged whole, empty, graded before, judged whole by a session that also ran a command of its own,
+  // left half judged, a harness error, another judge's, and judged whole but rewritten before its grade is.
+  const runs = study("study", [answer(0, "The total is 42, in Oslo."), answer(1, ""), answer(2, "x", { pass: true, score: 1, grade: { judge: SONNET, judgeUsd: 0.004, perClaim: [] } }), answer(3, "It is 41, in Bergen."),
+    answer(4, "Forty-two."), answer(5, "y", { harnessError: "set-up failed" }), answer(6, "z", { grade: { judge: "gemini-3.1-pro-preview", pending: true } }), answer(7, "42, Oslo.")]);
+  const before = fs.readFileSync(runs, "utf8").split("\n");
+  const tool = (file: string, args: string[], more: object = {}) => { const r = spawnSync(file.endsWith(".py") ? "python3" : process.execPath, [...(file.endsWith(".py") ? ["-I"] : []), file, ...args], { cwd, env: { ...env, ...more }, encoding: "utf8" }); return { code: r.status, log: r.stdout + r.stderr }; };
+  const planned = (...args: string[]) => tool("src/judge-session.mts", ["plan", ...args, runs]).log.split("\n").filter((l) => l.startsWith('{"plan"')).map((l) => JSON.parse(l).plan);
+  const split = planned("--lanes", "2");
+  const judging = (relay: string, file: string, more: object = {}) => new Promise<{ code: number | null; log: string }>((resolve) => {
+    const child = spawn(process.execPath, ["src/session-relay.mts", "judge", relay, "--lane", "0/1", file], { cwd, env: { ...env, ...more } });
+    let log = "";
+    child.stdout.on("data", (d) => (log += d)); child.stderr.on("data", (d) => (log += d));
+    child.on("close", (code) => resolve({ code, log }));
+  });
+  const judgeDir = path.join(dir, "judge"), relay = path.join(judgeDir, "relay-p1-0"), pass = judging(relay, runs);
+  const session = (input: string, ...args: string[]) => { const r = spawnSync(process.execPath, ["src/session-relay.mts", ...args], { cwd, env, input, encoding: "utf8" }); return r.stdout + r.stderr; };
+  const verdict = (claim: string, outcome: string, why: string) => JSON.stringify({ claim_text: claim, coverage_outcome: outcome, justification: why, confidence_level: 0.9 }) + "\n";
+  session("", "ready", relay, "1");
+  const shown = session("", "turn", relay, "1");
+  const prose = session("The claim is fulfilled.\n", "turn", relay, "1", "1");
+  const fenced = session("```json\n" + verdict(CLAIMS[0], "fulfilled", "It says 42.") + "```\n", "turn", relay, "1", "1");
+  const misfits = [verdict(CLAIMS[0], "yes", "w"), JSON.stringify({ claim_text: CLAIMS[0], coverage_outcome: "fulfilled", justification: "w" }), JSON.stringify({ claim_text: CLAIMS[0], coverage_outcome: "fulfilled", justification: "w", confidence_level: 0.9, note: "n" })].map((a) => session(a, "turn", relay, "1", "1"));
+  const stillOpen = !fs.existsSync(path.join(relay, "0001.response.json"));
+  const next = session(verdict(CLAIMS[0], "fulfilled", "It says 42."), "turn", relay, "1", "1");
+  const over = session(verdict(CLAIMS[1], "partially_fulfilled", "Oslo is named in passing."), "turn", relay, "1", "2");
+  session("", "ready", relay, "2"); session("", "turn", relay, "2");
+  session(verdict(CLAIMS[0], "not_fulfilled", "41 is given."), "turn", relay, "2", "3");
+  session(verdict(CLAIMS[1], "not_fulfilled", "Bergen is given."), "turn", relay, "2", "4");
+  // The third answer's session answers one claim and goes; the session sent after it finds the answer part judged.
+  session("", "ready", relay, "3"); session("", "turn", relay, "3");
+  session(verdict(CLAIMS[0], "fulfilled", "Forty-two is 42."), "turn", relay, "3", "5");
+  session("", "ready", relay, "3");
+  const taken = session("", "turn", relay, "3");
+  session("", "ready", relay, "4"); session("", "turn", relay, "4");
+  session(verdict(CLAIMS[0], "fulfilled", "42."), "turn", relay, "4", "7");
+  session(verdict(CLAIMS[1], "fulfilled", "Oslo."), "turn", relay, "4", "8");
+  const ended = await pass;
+  const requests = fs.readdirSync(relay).filter((f) => f.endsWith(".request.json")).sort().map((f) => JSON.parse(fs.readFileSync(path.join(relay, f), "utf8")));
+  ok("a session judging an answer is shown each claim as the request the batch judge sends: MCP-Atlas's prompt word for word, and its schema", () => {
+    assert.equal(shown, `REQUEST 1\n[format]\n${JSON.stringify(SCHEMA)}\n[user]\n${judgePrompt(CLAIMS[0], "The total is 42, in Oslo.")}\n`);
+    assert.deepEqual(requests.map((r) => [r.turn, r.episode, r.model, r.messages[0].content]), [0, 1, 0, 1, 0, 1, 0, 1].map((c, n) => [n + 1, (n >> 1) + 1, SONNET, judgePrompt(CLAIMS[c], ["The total is 42, in Oslo.", "It is 41, in Bergen.", "Forty-two.", "42, Oslo."][n >> 1])]));
+    assert.ok(requests.every((r) => r.format.type === "json_schema" && JSON.stringify(r.format.schema) === JSON.stringify(SCHEMA)));
+  });
+  ok("an answer that is not the JSON the schema asks for is refused in one line, and the same request is answered again", () => {
+    for (const refused of [prose, fenced]) assert.match(refused, /^session-relay: the answer must be one JSON object and nothing else[^\n]*\n$/);
+    assert.match(misfits[0], /^session-relay: "coverage_outcome" must be one of: fulfilled, partially_fulfilled, not_fulfilled\.[^\n]*\n$/);
+    assert.match(misfits[1], /^session-relay: the answer has no "confidence_level"/); assert.match(misfits[2], /^session-relay: the answer has "note", which the format does not/);
+    assert.ok(stillOpen); assert.match(next, /^REQUEST 2\n/); assert.match(over, /^OVER/);
+  });
+  ok("an answer one session left part judged is ended when another arrives, and has no grade; the pass goes on to its end", () => {
+    assert.match(taken, /^OVER/); assert.equal(ended.code, 0, ended.log.slice(-600));
+    assert.match(ended.log, /\[3\] claude-haiku-5-5 t4 #0 raw: left pending after 1 of 2 claims: .*another session took over/);
+    assert.deepEqual(load(path.join(relay, "grades.jsonl")).map((g) => [g.answer, g.line, g.coverage]), [[1, 0, 0.75], [2, 3, 0], [4, 7, 1]]);
+  });
+  ok("the plan gives every k-th answer to a lane and numbers each lane's answers from 1; empty answers, graded records, harness errors and another judge's records need no session", () => {
+    assert.deepEqual(split.map((p: any) => [p.task, p.lane, p.answer, p.claims]), [["t0", 0, 1, 2], ["t3", 1, 1, 2], ["t4", 0, 2, 2], ["t7", 1, 2, 2]]);
+  });
+
+  // The transcripts the two whole gradings' sessions would leave: one call a line with the API's usage, then its
+  // result. The second session also ran a command of its own.
+  const transcripts = path.join(dir, "transcripts"), me = `node ${path.join(cwd, "src/session-relay.mts")}`;
+  fs.mkdirSync(transcripts);
+  const transcript = (name: string, n: number, turn: number, own: string[] = []) => {
+    const calls: [string, string][] = [...own.map((c) => [c, "x"] as [string, string]), [`${me} ready ${relay} ${n}`, "ready\n"], [`${me} turn ${relay} ${n}`, `REQUEST ${turn}\n[format]\n`],
+      [`${me} turn ${relay} ${n} ${turn} <<'ANSWER'\n{}\nANSWER`, `REQUEST ${turn + 1}\n[format]\n`], [`${me} turn ${relay} ${n} ${turn + 1} <<'ANSWER'\n{}\nANSWER`, `OVER: episode ${n} has ended\n`]];
+    const said = (k: number, content: object[]) => ({ type: "assistant", effort: "medium", timestamp: `2026-12-10T10:00:0${k}.000Z`, message: { id: `m${k}`, model: SONNET, usage: { input_tokens: 10, cache_read_input_tokens: 5000 + 400 * k, cache_creation_input_tokens: 0, output_tokens: 120 }, content } });
+    const rows = [...calls.flatMap(([command, result], k) => [said(k, [{ type: "tool_use", id: `u${k}`, name: "Bash", input: { command } }]), { type: "user", message: { content: [{ type: "tool_result", tool_use_id: `u${k}`, content: result }] } }]), said(calls.length, [{ type: "text", text: "done" }])];
+    fs.writeFileSync(path.join(transcripts, name), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  };
+  transcript("first.jsonl", 1, 1); transcript("fourth.jsonl", 4, 7); transcript("second.jsonl", 2, 3, ["ls /tmp"]);
+  const moved = JSON.stringify({ ...answer(7, "42, Oslo."), at: "2026-12-10T11:00:00Z" });
+  fs.writeFileSync(runs, [...before.slice(0, 7), moved, ""].join("\n"));
+  const applied = tool("session-run/judge_apply.py", [judgeDir, "p1", transcripts, runs]), after = fs.readFileSync(runs, "utf8").split("\n"), graded = after.filter(Boolean).map((l) => JSON.parse(l));
+  ok("the grade of a session that kept to the relay's commands is written as the batch judge writes one, with its session named; every other line is as it was", () => {
+    assert.equal(applied.code, 0, applied.log.slice(-800));
+    assert.deepEqual([graded[0].pass, graded[0].score, graded[0].grade.judge, graded[0].grade.pending], [true, 0.75, SONNET, undefined]);
+    assert.deepEqual(graded[0].grade.perClaim, [{ claim: CLAIMS[0], outcome: "fulfilled", reason: "It says 42." }, { claim: CLAIMS[1], outcome: "partially_fulfilled", reason: "Oslo is named in passing." }]);
+    assert.deepEqual([graded[0].grade.session.transcript, graded[0].grade.session.effort], ["first.jsonl", "medium"]);
+    for (const i of [2, 5, 6]) assert.equal(after[i], before[i]);
+    assert.ok(!fs.existsSync(runs + ".lock"));
+  });
+  ok("an empty answer is scored 0 with no session and no request", () => {
+    assert.deepEqual([graded[1].pass, graded[1].score, graded[1].grade.session, graded[1].grade.pending], [false, 0, undefined, undefined]);
+    assert.deepEqual(graded[1].grade.perClaim.map((c: any) => [c.outcome, c.reason]), [["not_fulfilled", "empty response"], ["not_fulfilled", "empty response"]]);
+    assert.equal(requests.length, 8);
+  });
+  ok("the grade of a session that ran a command of its own is thrown away, and its answer and the part-judged one stay pending for the next pass", () => {
+    assert.match(applied.log, /pass p1: 4 answers given to sessions: kept 2, thrown 1, lost 0, unfinished 1/); assert.match(applied.log, /thrown +relay-p1-0 answer 2: Bash: \{"command": "ls \/tmp"\}/);
+    assert.equal(after[3], before[3]); assert.equal(after[4], before[4]);
+    assert.deepEqual(load(path.join(judgeDir, "p1-sessions.jsonl")).map((s) => [s.transcript, s.state, s.claims, s.sessionTokens > 0]), [["first.jsonl", "kept", 2, true], ["fourth.jsonl", "kept", 2, true], ["second.jsonl", "thrown", 2, true]]);
+  });
+  ok("a grade is not written to a record whose line changed after it was judged: the record as it now stands is judged in the next pass", () => {
+    assert.equal(after[7], moved);
+    assert.deepEqual(planned().map((p: any) => [p.task, p.answer]), [["t3", 1], ["t4", 2], ["t7", 3]]);
+  });
+  const kept = path.join(judgeDir, "p1-kept.jsonl"), again = tool("src/judge-session.mts", ["write", "--kept", kept, runs]);
+  fs.writeFileSync(runs + ".lock", `${process.pid} run.mts`);
+  const busy = tool("src/judge-session.mts", ["write", "--kept", kept, runs]);
+  fs.rmSync(runs + ".lock");
+  ok("a record graded once is not graded again, and nothing is written while a runner holds the file", () => {
+    assert.equal(again.code, 0, again.log.slice(-600)); assert.match(again.log, /0 answers graded by sessions, 0 empty answers scored 0, 3 still pending/);
+    assert.equal(busy.code, 1); assert.match(busy.log, new RegExp(`skipped: run\\.mts \\(pid ${process.pid}\\) is working on`));
+    assert.equal(fs.readFileSync(runs, "utf8"), after.join("\n"));
+  });
+
+  // No session comes: each answer's first claim is refused after RELAY_PATIENCE_S, and the pass does not wait
+  // through the rest of a long list.
+  const silent = study("silent", [0, 3, 4, 7].map((i) => answer(i, "An answer."))), unheard = await judging(path.join(dir, "judge-silent", "relay-p1-0"), silent, { RELAY_PATIENCE_S: "1" });
+  ok("a pass that no session answers ends after three answers, with nothing graded", () => {
+    assert.equal(unheard.code, 2, unheard.log.slice(-600)); assert.match(unheard.log, /STOPPED: three answers in a row were not graded/);
+    assert.equal(fs.readdirSync(path.join(dir, "judge-silent", "relay-p1-0")).filter((f) => f.endsWith(".request.json")).length, 3);
+    assert.ok(!fs.existsSync(path.join(dir, "judge-silent", "relay-p1-0", "grades.jsonl")));
+  });
+
+  // An episode with no system prompt (MCP-Atlas with native tools): its first request is its session's to answer.
+  const bare = path.join(dir, "bare"), request = (turn: number, more: object) => fs.writeFileSync(path.join(bare, `000${turn}.request.json`), JSON.stringify({ turn, episode: 1, model: "claude-haiku-5-5", ...more }));
+  fs.mkdirSync(bare);
+  request(1, { tools: [{ name: "fetch_fetch", input_schema: { type: "object" } }], messages: [{ role: "user", content: "the task" }] });
+  session("", "ready", bare, "1");
+  const firstKept = !fs.existsSync(path.join(bare, "0001.response.json"));
+  fs.writeFileSync(path.join(bare, "0001.response.json"), JSON.stringify([{ type: "tool_use", name: "fetch_fetch", input: {} }]));
+  request(2, { messages: [{ role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: "a page" }] }] });
+  session("", "ready", bare, "1");
+  ok("a session arriving at the first request of an episode that has no system prompt may answer it, and one arriving after its first answer ends it", () => {
+    assert.ok(firstKept); assert.match(JSON.parse(fs.readFileSync(path.join(bare, "0002.response.json"), "utf8")).abandoned, /another session took over/);
+  });
+
+  // The episode brief is part of what the study froze. It names the relay by its path, which differs by checkout.
+  const briefOf = (kind: string) => session("", kind, "/LANEDIR", "77777").split(path.join(cwd, "src/session-relay.mts")).join("RELAY");
+  ok("the episode brief is the frozen one, and a judging session is given a text of its own", () => {
+    assert.equal(createHash("sha256").update(briefOf("brief")).digest("hex"), "7316c8d485e20b023cfc7b681e484cd17b9ba266490c10c2024f0461306ec600");
+    assert.notEqual(briefOf("judge-brief"), briefOf("brief")); assert.match(briefOf("judge-brief"), /RELAY turn \/LANEDIR 77777 N <<'ANSWER'/);
+  });
   fs.rmSync(dir, { recursive: true });
 }
 

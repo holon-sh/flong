@@ -24,6 +24,8 @@ states = collections.Counter(r["state"] for r in rows)
 print(f"records {len(rows)}: " + ", ".join(f"{s} {states[s]}" for s in ("kept", "thrown", "lost", "error")) + f"; episodes with a result: {len(kept)}")
 for r in rows:
     if r["state"] != "kept": print(f"   {r['state']:6} {r['lane']} {r['task']} #{r['rep']} {r['arm']} ({r['effort']}): {r['why']}")
+ungraded = sum(not r["graded"] for r in kept.values())
+if ungraded: print(f"{ungraded} of these episodes' answers are not graded yet (judge_args.py): they are counted below as not passed")
 cell = collections.defaultdict(list)
 for r in kept.values(): cell[r["arm"], r["effort"]].append(r)
 print("client, effort: episodes, passes, cost per episode (cents), output tokens, thinking tokens, seconds (means)")
