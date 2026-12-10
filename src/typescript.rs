@@ -47,7 +47,7 @@ export function client(caller) {
       if (!whole) return result.structuredContent;
     }
     if (!content) throw new ToolError(tool, result, "the tool's result has no content");
-    return result;
+    return whole ? Object.defineProperty({ ...result }, "content", { enumerable: false }) : result;
   };
   return new Proxy(Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, wholeResults.has(name), input)])), {
     get(methods, key) {
@@ -251,7 +251,7 @@ fn write_doc(out: &mut String, name: &str, tool: &Tool, whole: bool) {
     );
     let (lead, within) = if whole {
         (
-            "@returns The tool's result: its content blocks, and its structuredContent.",
+            "@returns The tool's result: its structuredContent, and its content blocks, which are not enumerable.",
             "structuredContent.",
         )
     } else {

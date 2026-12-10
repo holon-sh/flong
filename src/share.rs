@@ -174,7 +174,9 @@ pub enum Returns<T> {
     /// The whole [result](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-result), as the
     /// SDK answers it: its content blocks, and its structured content of the output schema. A tool whose output is a
     /// single string field resolves to this: programs read a result through its content blocks
-    /// (`result.content[0].text`) before its declared type, and a structured `{content: string}` broke them.
+    /// (`result.content[0].text`) before its declared type, and a structured `{content: string}` broke them. Both
+    /// hold the string, so the TypeScript client leaves the content blocks out of what the result enumerates: a
+    /// result that is logged or serialized shows the string once.
     Result(T),
     /// The whole result, its content blocks: the tool declares no output schema.
     Content,

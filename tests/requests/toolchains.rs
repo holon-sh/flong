@@ -450,6 +450,7 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
         "calls.mjs",
         r#"import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { inspect } from "node:util";
 import { client, text, tools, ToolError } from "./orders/index.mjs";
 import { client as search } from "./search/index.mjs";
 import { client as metMuseum } from "./met_museum/index.mjs";
@@ -473,8 +474,12 @@ assert.deepEqual(sent.at(-1), { name: "then", arguments: {} });
 assert.equal(text(await orders.then()), "two\nthree");
 await assert.rejects(orders.then({ orderId: "legacy" }), error => error instanceof ToolError && error.tool === "then" && error.result === results.legacy);
 const answering = result => files({ callTool: async () => result });
-const read = { content: [], structuredContent: { content: "notes" } };
-assert.equal(await answering(read).read({ path: "a" }), read);
+const read = { content: [{ type: "text", text: "notes" }], structuredContent: { content: "notes" } };
+const file = await answering(read).read({ path: "a" });
+assert.deepEqual([file.content, file.structuredContent, text(file)], [read.content, read.structuredContent, "notes"]);
+assert.equal(JSON.stringify(file), '{"structuredContent":{"content":"notes"}}');
+assert.equal(inspect(file), "{ structuredContent: { content: 'notes' } }");
+assert.deepEqual(Object.keys(read), ["content", "structuredContent"]);
 await assert.rejects(answering({ content: [] }).read({ path: "a" }), FileError);
 const unknown = error => error instanceof ToolError && error.message === "get_paper: no such tool; the tools are get_order({count?, orderId}), then({})";
 assert.throws(() => orders.get_paper(), unknown);
