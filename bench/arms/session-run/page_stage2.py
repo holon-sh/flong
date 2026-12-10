@@ -139,7 +139,7 @@ swap("A result returned whole held its text twice, as section 0 expected; stage 
 
 # the protocol amendments: written on 10 Dec
 swap("<span class=\"fno\">Protocol amendments · not yet written</span><h3>PROTOCOL.md still describes the pilots; thirteen amendments are needed before stage 3</h3>",
-     "<span class=\"fno\">Protocol amendments · written 10 Dec · not committed yet</span><h3>The amendment is written at the end of PROTOCOL.md; it has to be committed before the first stage 3 episode</h3>")
+     "<span class=\"fno\">Protocol amendments · written 10 Dec · committed as 9c792d5</span><h3>The amendment is written at the end of PROTOCOL.md; it has to be committed before the first stage 3 episode</h3>")
 swap("One build for the whole study: merged main with PR #80, recorded as <code>1c14f10</code>. A change of build starts a new results folder and a new study.",
      "One build for the whole study: main at the merge of PR #82 (<code>e9a1d78</code>), recorded as <code>3ddacdb</code>, with the binary's checksum. The plan named main with PR #80; stage 2 found it printed a string result twice, and PR #82 changed that before any study episode. A change of build starts a new results folder and a new study.")
 swap("Every episode of the study runs on one machine, named in the protocol.", "Every episode of the study runs on one machine: this Mac, named in the protocol with its system, Node and Docker versions.")
@@ -153,7 +153,7 @@ swap("The same judge grades each answer once, in batches, as the run goes. Claud
      "The benchmark's claim judge grades each answer once, and with no API it is a session too. It is checked against pilot 11's judged answers first; the pass mark is a further amendment, and no MCP-Atlas episode runs before it.")
 swap("The four larger models run in three blocks of shuffled tasks.", "Sonnet and Opus run in three blocks of shuffled tasks.")
 swap("<figcaption>The protocol file is unchanged by this plan. Each amendment should be dated and committed before the first stage 2 episode, so the analysis stays registered.</figcaption>",
-     "<figcaption>Written into PROTOCOL.md on 10 Dec as one dated amendment. It has three entries more than this table: the task set and the primary comparison; the statistics, where clients are compared inside one run and one client is never compared between two runs; and launches, each started by a message that asks for that run and nothing else. It is not committed yet, and has to be before the first stage 3 episode so the analysis stays registered.</figcaption>")
+     "<figcaption>Written into PROTOCOL.md on 10 Dec as one dated amendment. It has three entries more than this table: the task set and the primary comparison; the statistics, where clients are compared inside one run and one client is never compared between two runs; and launches, each started by a message that asks for that run and nothing else. It was committed with the harness on 10 Dec as 9c792d5, before any stage 3 episode. The commit is not pushed yet.</figcaption>")
 
 # the charts
 rows = [["Pilot 11's bills · five runs", trio(p11), "mute"], ["Bridge · first stand-in", trio(bridge), "mute"], ["Cell a · pilot 11's build", trio(a), "ink"], ["Cell b · merged main", trio(b), "ink"], ["Cell d · fixed build", trio(d), "ink"],
