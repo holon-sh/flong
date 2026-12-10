@@ -3,16 +3,23 @@
 // pilots found after the fact, checked while the run can still be stopped. A rule that fires writes a line to
 // <out>/pauses.jsonl; `--ack <rule>` runs on past a rule that has been looked into.
 //
+import { modelOf } from "./models.mts";
+
 // `records` is every record of this benchmark's runs.jsonl, in the order written; records from `started` on were
-// written by this run. A streak counts only this run's records, so a run resumed after a fix starts clean; a
-// baseline (an arm's share of failures, a service's first graded episodes) counts all of them.
+// written by this run. A streak of errors or cold caches counts only this run's records, so a run resumed after a
+// fix starts clean; a baseline (an arm's share of failures) counts all of them. The rules on passes count every
+// graded record, whichever run wrote it: a run started again with the fault still there stops again.
 
 export const LIMITS = {
   errorWindow: 50, errorJobs: 2,  // harness errors in this many (model, task, run) jobs among the last `errorWindow` records
-  cacheTurns: 3, cacheShare: 0.5, cacheStreak: 3,  // episodes in a row whose prompts from turn 3 on are under half cache reads
+  cacheTurns: 3, cacheShare: 0.5, cacheStreak: 3,  // episodes in a row, of a model or of one of its arms, whose requests from turn 3 on read under half of what the request before had sent from the cache
   firstRequestRatio: 1.05, firstRequestTokens: 200,  // the arms' first prompts for one task differ by more than both
-  sharedPrefixEpisodes: 20, sharedPrefixShare: 0.05,  // first requests read this share of their prompts from the cache
-  noPassAfter: 10,           // a model's first graded episodes on a service all fail
+  sharedPrefixEpisodes: 20, sharedPrefixShare: 0.05,  // an arm's last first requests read this share of their prompts from the cache
+  noPassAfter: 10,           // a model's graded episodes on a service, this many or more, have all failed
+  noPassUsual: 0.25, noPassP: 1e-4,  // (task, run) jobs in a row with no pass, too many for the service's record before them (seven at least)
+  noPassAgain: 2,            // of a streak that began in an earlier run, this many jobs of this run before it stops the run again
+  ungraded: 80,              // a model's episodes on a service with grades pending, and none of its episodes there graded
+  ungradedUsd: 20,           // or: what its episodes with grades pending there have cost
   imbalanceEvents: 10, imbalanceP: 0.001,  // harness errors or refusals fall unevenly on the arms
 };
 
@@ -23,13 +30,19 @@ export interface Rec {
 export interface Trip { rule: string; detail: string }
 
 const good = (r: Rec) => !r.harnessError;
+const sharedCache = (model: string) => { try { return !!modelOf(model).sharedCache; } catch { return false; } };
 const prompt = (t: number[]) => t[0] + t[1] + t[2];
 // A task's service: MCPMark's ids start with it (postgres/chinook/...); MCP-Atlas's ids name none.
 export const service = (r: Rec) => (r.task.includes("/") ? r.task.split("/")[0] : "all");
-// The share of an episode's prompts, from turn `from` on, that was read from the cache.
+// How much of what each request had sent the next one read back from the cache, over an episode's requests from
+// turn `from` on: 1 where the cache works, 0 where it does not. Measured against the request before, not against
+// the request's own prompt: a large tool result is new text no cache could hold, and as a share of the whole prompt
+// it made a working cache look cold (pilot 11's Sonnet episodes on MCP-Atlas, down to 21%).
 const cachedShare = (r: Rec, from: number) => {
-  const late = (r.perTurn ?? []).slice(from - 1);
-  return late.reduce((n, t) => n + t[1], 0) / Math.max(1, late.reduce((n, t) => n + prompt(t), 0));
+  const turns = r.perTurn ?? [];
+  let read = 0, sent = 0;
+  for (let t = Math.max(1, from - 1); t < turns.length; t++) { read += turns[t][1]; sent += prompt(turns[t - 1]); }
+  return read / Math.max(1, sent);
 };
 
 // The upper tail of a chi-square distribution: Q(df/2, x/2), by series or continued fraction (Numerical Recipes 6.2).
@@ -85,10 +98,17 @@ export function check(records: Rec[], started: number): Trip[] {
 
   if (r.stop === "max_cost") trips.push({ rule: "cost-ceiling", detail: `${r.model} ${r.task} ${r.arm} reached the model's episode ceiling at $${(r.costUsdTiered ?? 0).toFixed(2)} after ${r.turns} turns` });
 
-  // The prompt cache stopped working: the cost of every later turn is several times what it should be.
-  const long = mine.filter((x) => sameModel(x) && good(x) && (x.perTurn?.length ?? 0) >= L.cacheTurns).slice(-L.cacheStreak);
-  if (good(r) && (r.perTurn?.length ?? 0) >= L.cacheTurns && long.length === L.cacheStreak && long.every((x) => cachedShare(x, L.cacheTurns) < L.cacheShare))
-    trips.push({ rule: "cache", detail: `${r.model}: the last ${L.cacheStreak} episodes read ${long.map((x) => Math.round(100 * cachedShare(x, L.cacheTurns)) + "%").join(", ")} of their prompts from the cache from turn ${L.cacheTurns} on` });
+  // The prompt cache stopped working: the cost of every later turn is several times what it should be. Looked for
+  // in the model's last episodes, and in the last episodes of the newest record's arm: a cache dead in one arm
+  // only never gave three cold episodes in a row while the other arms' warm ones came between.
+  if (good(r) && (r.perTurn?.length ?? 0) >= L.cacheTurns) {
+    const long = mine.filter((x) => sameModel(x) && good(x) && (x.perTurn?.length ?? 0) >= L.cacheTurns);
+    for (const [who, last] of [[r.model, long.slice(-L.cacheStreak)], [`${r.model} ${r.arm}`, long.filter((x) => x.arm === r.arm).slice(-L.cacheStreak)]] as const) {
+      if (last.length < L.cacheStreak || !last.every((x) => cachedShare(x, L.cacheTurns) < L.cacheShare)) continue;
+      trips.push({ rule: "cache", detail: `${who}: from turn ${L.cacheTurns} on, the last ${L.cacheStreak} episodes read ${last.map((x) => Math.round(100 * cachedShare(x, L.cacheTurns)) + "%").join(", ")} of what the request before had sent from the cache` });
+      break;
+    }
+  }
 
   // The arms' first requests for one task are the same task text and nearly the same instructions.
   if (good(r) && r.arm !== "tools" && r.perTurn?.[0]) {
@@ -98,12 +118,14 @@ export function check(records: Rec[], started: number): Trip[] {
       trips.push({ rule: "first-request", detail: `${r.model} ${r.task} #${r.rep}: first prompts of ${group.map((x, i) => `${x.arm} ${sizes[i]}`).join(", ")} tokens` });
   }
 
-  // Pilot 11's cache gate: an episode's first request should read almost nothing another episode wrote.
-  if (good(r) && r.perTurn?.[0]) {
-    const firsts = mine.filter((x) => sameModel(x) && x.arm === r.arm && good(x) && x.perTurn?.[0]).map((x) => x.perTurn![0]);
+  // Pilot 11's cache gate: an episode's first request should read almost nothing another episode wrote. Over the
+  // arm's last first requests, not all of them: a fault that starts late in a long run is not diluted by what came
+  // before. Not applied to a model whose vendor takes no cache key (models.json sharedCache).
+  if (good(r) && r.perTurn?.[0] && !sharedCache(r.model)) {
+    const firsts = mine.filter((x) => sameModel(x) && x.arm === r.arm && good(x) && x.perTurn?.[0]).map((x) => x.perTurn![0]).slice(-L.sharedPrefixEpisodes);
     const share = firsts.reduce((n, t) => n + t[1], 0) / Math.max(1, firsts.reduce((n, t) => n + prompt(t), 0));
     if (firsts.length >= L.sharedPrefixEpisodes && share >= L.sharedPrefixShare)
-      trips.push({ rule: "shared-prefix", detail: `${r.model} ${r.arm}: first requests read ${(100 * share).toFixed(1)}% of their prompts from the cache over ${firsts.length} episodes` });
+      trips.push({ rule: "shared-prefix", detail: `${r.model} ${r.arm}: first requests read ${(100 * share).toFixed(1)}% of their prompts from the cache over the last ${firsts.length} episodes` });
   }
 
   // One job's set-up failing fails each of its arms, and is run again on resume; failures in two jobs close
@@ -125,11 +147,49 @@ export function check(records: Rec[], started: number): Trip[] {
   }
 
   // A verifier, an account reset or a model's tool calling that never works shows as a service nothing passes on.
-  const graded = (x: Rec) => good(x) && !x.grade?.pending;
-  if (graded(r)) {
-    const firstOnes = records.filter((x) => sameModel(x) && service(x) === service(r) && graded(x));
-    if (firstOnes.length === L.noPassAfter && firstOnes.every((x) => !x.pass))
-      trips.push({ rule: "no-passes", detail: `${r.model}: none of its first ${L.noPassAfter} graded episodes on ${service(r)} passed` });
+  // Looked for when the newest record is a graded failure, or an answer whose grade is still to come: with grades
+  // deferred (ATLAS_DEFER_JUDGE=1), what src/judge-batch.mts has graded since the last run is seen when this run
+  // writes its first record. The rules count every graded record, of this run or an earlier one. Counted from this
+  // run's records alone, the failures that had stopped a run became the service's usual record for the next one,
+  // and a run started again without --ack went on to its end with nothing passing.
+  const graded = (x: Rec) => good(x) && !x.grade?.pending, waiting = (x: Rec) => good(x) && !!x.grade?.pending;
+  const here = records.map((x, i) => [x, i] as const).filter(([x]) => sameModel(x) && service(x) === service(r));
+  if ((graded(r) && !r.pass) || waiting(r)) {
+    const all = here.filter(([x]) => graded(x)).map(([x]) => x);
+    if (all.length >= L.noPassAfter && all.every((x) => !x.pass))
+      trips.push({ rule: "no-passes", detail: `${r.model}: none of its ${all.length} graded episodes on ${service(r)} passed` });
+    // A service that worked and then stopped (a token that expired, an account that filled up, a rate limit):
+    // its last (task, run) jobs, in a row, without one pass in any arm. How many in a row it takes depends on how
+    // often a job had no pass before the streak began, taken as one in four at the least: seven in a row where
+    // such jobs were rare, fourteen where they were half of all jobs. A job of this run some of whose arms have
+    // not been graded yet is not counted: its pass may still come. A streak that began in an earlier run stops
+    // this one once `noPassAgain` of its own jobs have joined it, so a run started after a fix is not stopped by
+    // one job that fails for its own reasons; with grades deferred, where this run's jobs have no grades yet, at once.
+    else {
+      const jobs = new Map<string, { pass: boolean; first: number; n: number }>();
+      for (const [x, i] of here) if (graded(x)) {
+        const k = `${x.task}|${x.rep}`, j = jobs.get(k) ?? { pass: false, first: i, n: 0 };
+        jobs.set(k, { pass: j.pass || !!x.pass, first: j.first, n: j.n + 1 });
+      }
+      const arms = Math.max(0, ...[...jobs.values()].filter((j) => j.first >= started).map((j) => j.n));
+      const order = [...jobs.values()].filter((j) => j.pass || j.first < started || j.n === arms);
+      let streak = 0, fresh = 0;
+      while (streak < order.length && !order[order.length - 1 - streak].pass) { if (order[order.length - 1 - streak].first >= started) fresh++; streak++; }
+      const before = order.slice(0, order.length - streak), usual = Math.max(L.noPassUsual, (before.filter((j) => !j.pass).length + 1) / (before.length + 2));
+      if (streak && usual ** streak < L.noPassP && (waiting(r) || fresh >= Math.min(streak, L.noPassAgain)))
+        trips.push({ rule: "no-passes", detail: `${r.model}: no pass in its last ${streak} jobs on ${service(r)}, where ${before.filter((j) => !j.pass).length} of the ${before.length} jobs before them had none` });
+    }
+  }
+  // With grades deferred, a model that answers nothing right is seen only when its answers are graded. A model's
+  // first episodes on a service are to be graded (src/judge-batch.mts) before the rest are run, and after that
+  // whatever has been run since, each time it has cost `ungradedUsd`. Looked for once only, a run whose answers
+  // had all begun to fail after the first grading went on to its end.
+  if (waiting(r)) {
+    const open = here.filter(([x]) => waiting(x)).map(([x]) => x), cost = open.reduce((n, x) => n + (x.costUsdTiered ?? x.costUsd ?? 0), 0);
+    if (cost >= L.ungradedUsd)
+      trips.push({ rule: "ungraded", detail: `${r.model}: ${open.length} episodes on ${service(r)}, which cost $${cost.toFixed(2)}, have no grade yet; grade them (src/judge-batch.mts) before running more` });
+    else if (open.length >= L.ungraded && !here.some(([x]) => graded(x)))
+      trips.push({ rule: "ungraded", detail: `${r.model}: ${open.length} episodes on ${service(r)} and none graded yet; grade them (src/judge-batch.mts) before running more` });
   }
   return trips;
 }

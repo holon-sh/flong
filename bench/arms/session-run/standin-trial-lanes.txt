@@ -1,0 +1,4 @@
+t01 raw,flong-next filesystem/papers/find_math_paper
+t02 raw,flong-next postgres/chinook/employee_hierarchy_management
+t03 raw,flong-next postgres/chinook/customer_data_migration
+t04 raw,flong-next filesystem/papers/author_folders

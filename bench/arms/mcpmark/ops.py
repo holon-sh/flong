@@ -53,13 +53,23 @@ def setup(rel, slot):
         shutil.copytree(src, dst)  # copy2 keeps mtimes, which time_classification needs
         return {"service": service, "workdir": str(dst)}
     if service == "postgres":
-        name = f"mcpmark_{cat}_{task}_{slot}_{time.strftime('%Y%m%d%H%M%S')}"[:63]
+        # Postgres keeps 63 characters of a name. Cut the task's name, never the time: cut at the date, a long
+        # task's database took the name of one a stopped run had left behind that day, and set-up failed.
+        stamp = time.strftime('%Y%m%d%H%M%S')
+        name = f"mcpmark_{cat}_{task}"[:63 - len(slot) - len(stamp) - 2] + f"_{slot}_{stamp}"
         c = pg()
         cur = c.cursor()
         cur.execute("SELECT 1 FROM pg_database WHERE datname=%s", (cat,))
         if cur.fetchone():
-            cur.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=%s AND pid<>pg_backend_pid()", (cat,))
-            cur.execute(f'CREATE DATABASE "{name}" WITH TEMPLATE "{cat}"')
+            # Two runners copying the same template at once: the second is refused while the first holds it.
+            for attempt in range(60):
+                try:
+                    cur.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=%s AND pid<>pg_backend_pid()", (cat,))
+                    cur.execute(f'CREATE DATABASE "{name}" WITH TEMPLATE "{cat}"')
+                    break
+                except Exception as e:
+                    if attempt == 59 or "being accessed by other users" not in str(e): raise
+                    time.sleep(2)
         else:  # security/*, vectors/*: an empty database and the task's own preparation script
             cur.execute(f'CREATE DATABASE "{name}"')
             prep = d / "prepare_environment.py"

@@ -9,10 +9,10 @@
 //
 // What maps to what:
 //   system -> a system message (chat) or `instructions` (responses); tools -> function tools; max_tokens ->
-//   max_tokens (chat) or max_output_tokens (responses). cache_control and output_config.effort are ignored: these
-//   vendors cache repeated prefixes by themselves, and a model's reasoning setting is the `request` object of its
-//   models.json entry, merged into every request. Tool results carry no error flag in either format; a failed
-//   call's text already says so.
+//   max_tokens (chat) or max_output_tokens (responses); output_config.effort -> the field models.json names for
+//   the model (reasoning_effort, or reasoning.effort), with the model's `request` merged in. cache_control is
+//   ignored: these vendors cache repeated prefixes by themselves. Tool results carry no error flag in either
+//   format; a failed call's text already says so.
 //   What the model returned goes back as it came (chat: content, tool_calls and its reasoning text under the key it
 //   arrived in; responses: the output items, encrypted reasoning included), not rebuilt from the transcript.
 //   An episode's requests share a prompt_cache_key, new for each episode, where the vendor takes one: the turns of
@@ -20,7 +20,7 @@
 //   Usage: prompt tokens less cached and cache-written ones are input; thinking tokens are part of output.
 
 import { randomUUID } from "node:crypto";
-import { modelOf, type Provider } from "./models.mts";
+import { modelOf, reasoning, type Provider } from "./models.mts";
 
 const VENDORS: Partial<Record<Provider, { wire: "chat" | "responses"; base: string; key: string; cacheKey: boolean }>> = {
   openai: { wire: "responses", base: process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1", key: "OPENAI_API_KEY", cacheKey: true },
@@ -40,7 +40,7 @@ async function post(url: string, key: string, body: unknown): Promise<any> {
     } catch (e) { text = String((e as Error).message ?? e); }
     // A dropped connection, a rate limit or a server error is tried again; anything else is the request's fault.
     if (attempt < RETRIES && (status === 0 || status === 429 || status >= 500)) { await new Promise((r) => setTimeout(r, 2 ** attempt * 5_000)); continue; }
-    throw new Error(`${url}: ${status ? `HTTP ${status}` : "no response"} ${text.slice(0, 300)}`);
+    throw Object.assign(new Error(`${url}: ${status ? `HTTP ${status}` : "no response"} ${text.slice(0, 300)}`), { status: status || undefined });
   }
 }
 
@@ -141,12 +141,13 @@ export function openaiClient() {
         if (!key) throw new Error(`${vendor.key} is not set (${p.model})`);
         if (!episodes.has(p.messages)) episodes.set(p.messages, `episode-${randomUUID()}`);
         const cache = vendor.cacheKey ? { prompt_cache_key: episodes.get(p.messages) } : {};
+        const setting = p.output_config?.effort ? reasoning(model, p.output_config.effort) : model.request;
         if (vendor.wire === "chat") return fromChat(await post(`${vendor.base}/chat/completions`, key, {
-          model: model.apiModel, messages: chatMessages(p), max_tokens: p.max_tokens, ...cache, ...model.request,
+          model: model.apiModel, messages: chatMessages(p), max_tokens: p.max_tokens, ...cache, ...setting,
           ...(p.tools.length ? { tools: p.tools.map((t: any) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } })) } : {}),
         }));
         return fromResponses(await post(`${vendor.base}/responses`, key, {
-          model: model.apiModel, input: responsesInput(p), max_output_tokens: p.max_tokens, ...cache, ...model.request,
+          model: model.apiModel, input: responsesInput(p), max_output_tokens: p.max_tokens, ...cache, ...setting,
           ...(p.system ? { instructions: p.system.map((b: any) => b.text).join("\n\n") } : {}),
           tools: p.tools.map((t: any) => ({ type: "function", name: t.name, description: t.description, parameters: t.input_schema, strict: false })),
           // Nothing is kept on OpenAI's side: each request carries the conversation, reasoning items included.

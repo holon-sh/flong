@@ -8,7 +8,7 @@
 import { judgePrompt, SCHEMA, SCORE } from "./bench-atlas.mts";
 
 export const GEMINI_JUDGE = "gemini-3.1-pro-preview";
-const API = "https://generativelanguage.googleapis.com/v1beta";
+const API = process.env.GEMINI_BASE_URL ?? "https://generativelanguage.googleapis.com/v1beta";  // the override is for src/offline-check.mts
 // Batch price per million tokens, prompts up to 200,000 tokens: input $1, output (response and thinking) $6.
 const PRICE = { in: 1, out: 6 };
 export const geminiCost = { usd: 0 };

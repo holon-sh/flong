@@ -12,9 +12,11 @@
 //    environment the sandbox gives them), not through the sandbox's REST layer. That layer passes on
 //    only a result's content blocks and drops its structured content, which a typed client needs;
 //    every arm gets the same servers the same way. The layer's 48-hour result cache goes with it.
-//  - The judge is Claude (JUDGE below), not Gemini 3.1 Pro: this study has no Gemini access. The
-//    judge sees only the claim and the answer, never the arm. It samples at the model's default
-//    temperature: the current Claude models take no temperature (MCP-Atlas asks for 0).
+//  - The judge is JUDGE below: Claude by default, as the pilots ran, or MCP-Atlas's own judge model with
+//    ATLAS_JUDGE=gemini-3.1-pro-preview (src/judge-gemini.mts), which grades in batches only, so the run defers
+//    grading (ATLAS_DEFER_JUDGE=1) and src/judge-batch.mts grades each answer once with the judge its record names.
+//    The judge sees only the claim and the answer, never the arm. Claude samples at the model's default
+//    temperature: the current Claude models take no temperature (MCP-Atlas asks for 0, and Gemini is given 0).
 //  - Each episode gets a fresh container. MCP-Atlas runs every task against one long-lived sandbox,
 //    so a memory, file or code-executor workspace one run writes is there for the next; here no arm
 //    or task can see another's writes.
@@ -31,7 +33,7 @@ import type { Adapter, BenchTask } from "./run.mts";
 import { connect, type Connected } from "./servers.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const WORK = path.resolve(here, "../.work/atlas");
+const WORK = process.env.ATLAS_WORK ?? path.resolve(here, "../.work/atlas");  // the override is for src/offline-check.mts
 // The published sandbox image after one start-up (its server packages resolved and cached, and
 // desktop-commander limited to /data, as the sandbox does when it starts); /data is untouched.
 const IMAGE = process.env.ATLAS_IMAGE ?? "flong-atlas-env:1.2.8";
@@ -192,6 +194,9 @@ const adapter: Adapter = {
   maxToolCalls: 100,
   maxTokens: 32768,  // MCP-Atlas sets none; this never binds in the pilots
   toolTimeoutMs: 60_000,  // MCP-Atlas's tool-call timeout
+  ready() {
+    if (JUDGE.startsWith("gemini") && process.env.ATLAS_DEFER_JUDGE !== "1") throw new Error(`ATLAS_JUDGE=${JUDGE} grades in batches only: set ATLAS_DEFER_JUDGE=1, and grade with src/judge-batch.mts`);
+  },
   async tasks(ids) {
     const all: AtlasTask[] = JSON.parse(fs.readFileSync(path.join(WORK, "tasks.json"), "utf8"));
     const byId = new Map(all.map((t) => [t.id, t]));

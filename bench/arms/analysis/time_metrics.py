@@ -25,16 +25,19 @@ def corr(a, b):
     return sum((x - ma) * (y - mb) for x, y in zip(a, b)) / math.sqrt(sum((x - ma) ** 2 for x in a) * sum((y - mb) ** 2 for y in b))
 R = sys.argv[1].rstrip('/')
 ARMS = ['raw', 'raw-compact', 'flong-next-full', 'flong-next']
-M = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5']
+# Every model in the records is analysed: the Claude models first, then the others by name. (A fixed list of the
+# three Claude models left the other vendors' models out without a word.)
+CLAUDE = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5']
+short = lambda m: m.split('-')[1] if m.startswith('claude-') else m.split('-')[0]
 NP = {'mcpmark': 127, 'atlas-all': 210}
 LOGM = ['cost', 'turns', 'modelCalls', 'serverCalls', 'outTok', 'promptTok', 'seconds', 'refTime']
-REF = {'claude-haiku-5-5': (1.88, 283), 'claude-sonnet-5-5': (1.70, 214), 'claude-opus-5-5': (2.39, 152)}  # s/turn, tok/s from section 4   # log ratios of task means
+REF = {'claude-haiku-5-5': (1.88, 283), 'claude-sonnet-5-5': (1.70, 214), 'claude-opus-5-5': (2.39, 152)}  # s/turn, tok/s from section 4; another model's are fitted below
 DIFM = ['failTurns', 'failShare', 'firstOk']                                             # differences
 eps = []; miss = 0; caveat = collections.Counter()
 for b in NP:
     for l in open(f'{R}/{b}/runs.jsonl'):
         r = json.loads(l)
-        if r['model'] not in M or r['arm'] not in ARMS: continue
+        if r['arm'] not in ARMS: continue
         if r.get('harnessError'): caveat['harnessError'] += 1; continue
         tid = re.sub(r'[^\w.-]', '_', r['task'])
         f = f"{R}/{b}/transcripts/{r['model']}__{tid}__{r['rep']}__{r['arm']}.json"
@@ -55,10 +58,22 @@ for b in NP:
         if firstOk is None: caveat['no successful execute'] += 1
         if par: caveat['episodes with a parallel-call turn'] += 1
         if toolTurns != r['turns'] - (1 if r['stop'] in ('answered', 'max_tokens') else 0): caveat['toolTurns != turns-1'] += 1
-        eps.append(dict(b=b, m=r['model'], t=r['task'], a=r['arm'], rep=r['rep'], cost=r['costUsd'], turns=r['turns'], modelCalls=uses, serverCalls=r['toolCalls'],
+        eps.append(dict(b=b, m=r['model'], t=r['task'], a=r['arm'], rep=r['rep'], cost=r.get('costUsdTiered', r['costUsd']), turns=r['turns'], modelCalls=uses, serverCalls=r['toolCalls'],
                         outTok=r['outputTokens'], promptTok=sum(p[0] + p[1] + p[2] for p in r['perTurn']), seconds=r['seconds'], failTurns=failTurns,
                         failShare=100 * failTurns / toolTurns if toolTurns else float('nan'), firstOk=firstOk if firstOk is not None else float('nan'),
-                        toolTurns=toolTurns, passed=r['pass'], refTime=REF[r['model']][0] * r['turns'] + r['outputTokens'] / REF[r['model']][1]))
+                        toolTurns=toolTurns, passed=r['pass']))
+M = [m for m in CLAUDE if any(e['m'] == m for e in eps)] + sorted({e['m'] for e in eps} - set(CLAUDE))
+# refTime, seconds at a fixed speed: turns x seconds a turn + output tokens / tokens a second. A model with no
+# reference speeds takes those fitted to its own records (the regression of section 4), or has no refTime.
+for m in M:
+    if m in REF: continue
+    E = [e for e in eps if e['m'] == m]
+    try:
+        beta, _ = ols([[1.0, float(e['turns']), float(e['outTok'])] for e in E], [e['seconds'] for e in E])
+        REF[m] = (beta[1], 1 / beta[2]) if beta[1] > 0 and beta[2] > 0 else None
+    except (ZeroDivisionError, ValueError, IndexError): REF[m] = None
+    print(f"{m}: reference speeds fitted to its own records: " + (f"{REF[m][0]:.2f} s/turn, {REF[m][1]:.0f} tok/s" if REF[m] else "none could be fitted, so it has no refTime"))
+for e in eps: e['refTime'] = REF[e['m']][0] * e['turns'] + e['outTok'] / REF[e['m']][1] if REF[e['m']] else float('nan')
 print(f'episodes {len(eps)}  transcripts missing {miss}  caveats {dict(caveat)}')
 ALL = LOGM + DIFM
 cell = collections.defaultdict(lambda: collections.defaultdict(list))
@@ -86,15 +101,15 @@ def est(ks, x, c):
     for k in ks:
         for m, v in D[x][k].items(): cm[(k[0], m)].append(v[c])
     mu = {k: st.mean(v) for k, v in cm.items()}
-    return st.mean(sum(mu[(b, m)] * NP[b] for b in NP if (b, m) in mu) / sum(NP[b] for b in NP if (b, m) in mu) for m in M)
+    return st.mean(sum(mu[(b, m)] * NP[b] for b in NP if (b, m) in mu) / sum(NP[b] for b in NP if (b, m) in mu) for m in M if any((b, m) in mu for b in NP))
 fmt = lambda x, v: (f'{100 * (math.exp(v) - 1):+.1f}%' if x in LOGM else f'{v:+.2f}')
 print('\n1. levels (mean of task means): raw -> flong-next')
 for x in ALL:
     row = []
     for b in NP:
         for m in M:
-            lv = lambda a: st.mean(mean[(b, m, t, a)][x] for (bb, t) in keys if bb == b and (b, m, t, a) in mean and x in mean[(b, m, t, a)])
-            row.append(f"{b[:5]}/{m.split('-')[1][:3]} {lv('raw'):.4g}->{lv('flong-next'):.4g}")
+            lv = lambda a: st.mean([mean[(b, m, t, a)][x] for (bb, t) in keys if bb == b and (b, m, t, a) in mean and x in mean[(b, m, t, a)]] or [float('nan')])
+            row.append(f"{b[:5]}/{short(m)[:3]} {lv('raw'):.4g}->{lv('flong-next'):.4g}")
     print(f'  {x:11s}', ' | '.join(row))
 print('\n2-3. pooled effects (plan weights), 95% CI; headline |est|/SE; per-cell headline est (|t|)')
 SN = {}
@@ -108,8 +123,9 @@ for x in ALL:
     for b in NP:
         for m in M:
             v = [D[x][k][m]['headline'] for k in keys if k[0] == b and m in D[x][k]]
+            if len(v) < 2: continue
             mu = st.mean(v); se = st.stdev(v) / math.sqrt(len(v))
-            cells.append(f"{b[:1]}/{m.split('-')[1][:1]} {fmt(x, mu)}({abs(mu) / se:.1f})")
+            cells.append(f"{b[:1]}/{short(m)[:3]} {fmt(x, mu)}({abs(mu) / se:.1f})" if se > 0 else f"{b[:1]}/{short(m)[:3]} {fmt(x, mu)}")
     print(f'  {x:11s} S/N {SN[x]:.2f} | ' + ' | '.join(out)); print('              cells: ' + ' '.join(cells))
 print('  zeros dropped from log metrics:', dict(zero))
 print('\n4. OLS seconds ~ turns + outTok (+ serverCalls)')
@@ -118,23 +134,24 @@ for m in M:
     for cols in (['turns'], ['outTok'], ['turns', 'outTok'], ['turns', 'outTok', 'serverCalls']):
         X = [[1.0] + [float(e[c]) for c in cols] for e in E]; beta, r2 = ols(X, y)
         d = dict(zip(cols, beta[1:]))
-        print(f"  {m.split('-')[1]:6s} n={len(E)} {'+'.join(cols):26s} R2={r2:.2f} intercept={beta[0]:.1f}s" + (f" s/turn={d['turns']:.2f}" if 'turns' in d else '') + (f" tok/s={1 / d['outTok']:.0f}" if 'outTok' in d and d['outTok'] > 0 else '') + (f" s/serverCall={d['serverCalls']:.3f}" if 'serverCalls' in d else ''))
+        print(f"  {short(m):8s} n={len(E)} {'+'.join(cols):26s} R2={r2:.2f} intercept={beta[0]:.1f}s" + (f" s/turn={d['turns']:.2f}" if 'turns' in d else '') + (f" tok/s={1 / d['outTok']:.0f}" if 'outTok' in d and d['outTok'] > 0 else '') + (f" s/serverCall={d['serverCalls']:.3f}" if 'serverCalls' in d else ''))
 print('  run-to-run CV within model/task/arm (groups with >=2 runs): median CV')
 for m in M:
     g = collections.defaultdict(list)
     for e in eps:
         if e['m'] == m: g[(e['b'], e['t'], e['a'])].append(e)
     cv = lambda x: st.median(st.stdev([e[x] for e in v]) / st.mean([e[x] for e in v]) for v in g.values() if len(v) >= 2 and st.mean([e[x] for e in v]) > 0)
-    if any(len(v) >= 2 for v in g.values()): print(f"  {m.split('-')[1]:6s} " + ' '.join(f'{x}={cv(x):.2f}' for x in ('seconds', 'refTime', 'turns', 'modelCalls', 'outTok', 'promptTok', 'cost')))
+    if any(len(v) >= 2 for v in g.values()): print(f"  {short(m):8s} " + ' '.join(f'{x}={cv(x):.2f}' for x in ('seconds', 'refTime', 'turns', 'modelCalls', 'outTok', 'promptTok', 'cost')))
 print('\n5. correlation of per-task headline effects with cost')
 for x in ('turns', 'outTok', 'refTime', 'promptTok', 'seconds', 'failTurns', 'failShare', 'firstOk', 'modelCalls'):
     row = []; allp = []
     for b in NP:
         for m in M:
             p = [(D[x][k][m]['headline'], D['cost'][k][m]['headline']) for k in keys if k[0] == b and m in D[x][k] and m in D['cost'][k]]
-            allp += p; row.append(f"{b[:1]}/{m.split('-')[1][:1]} {corr(*zip(*p)):+.2f}")
+            if len(p) < 3: continue
+            allp += p; row.append(f"{b[:1]}/{short(m)[:3]} {corr(*zip(*p)):+.2f}")
     print(f'  {x:10s} all {corr(*zip(*allp)):+.2f} | ' + ' '.join(row))
 print('\n6. parallel calls: modelCalls/toolTurns by model;  failShare denominators')
 for m in M:
     E = [e for e in eps if e['m'] == m]
-    print(f"  {m.split('-')[1]:6s} calls/toolTurn={sum(e['modelCalls'] for e in E) / sum(e['toolTurns'] for e in E):.3f} serverCalls/modelCall={sum(e['serverCalls'] for e in E) / sum(e['modelCalls'] for e in E):.2f} episodes with 0 failed turns={100 * sum(e['failTurns'] == 0 for e in E) / len(E):.0f}% pass={100 * sum(e['passed'] for e in E) / len(E):.0f}%")
+    print(f"  {short(m):8s} calls/toolTurn={sum(e['modelCalls'] for e in E) / sum(e['toolTurns'] for e in E):.3f} serverCalls/modelCall={sum(e['serverCalls'] for e in E) / sum(e['modelCalls'] for e in E):.2f} episodes with 0 failed turns={100 * sum(e['failTurns'] == 0 for e in E) / len(E):.0f}% pass={100 * sum(e['passed'] for e in E) / len(E):.0f}%")
