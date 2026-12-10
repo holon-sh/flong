@@ -47,7 +47,7 @@ export function client(caller) {
       if (!whole) return result.structuredContent;
     }
     if (!content) throw new ToolError(tool, result, "the tool's result has no content");
-    return result;
+    return whole ? Object.defineProperty({ ...result }, "content", { enumerable: false }) : result;
   };
   return new Proxy(Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, wholeResults.has(name), input)])), {
     get(methods, key) {
