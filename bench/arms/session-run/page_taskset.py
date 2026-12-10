@@ -72,7 +72,7 @@ FIGURE = f"""  <figure class="fig" id="n-taskset">
       </tbody>
     </table>
     </div>
-    <figcaption>Decided on 10 December, before any study episode and on no result: setting up the accounts took more manual work than the experimenter would do, and Airtable's free plan allows 1,000 API calls a month. MongoDB and GitHub run for real, GitHub with a token that only reads public repositories. Every other server that needs a key is a stand-in: it lists the server's real tools and answers every call with an error. The registered comparison is confirmatory on the 96 new tasks. MCPMark's 51 tasks and MCP-Atlas's 19 shaped flong, and are reported beside them. With 96 new MCP-Atlas tasks in place of 191, its intervals are about 1.4 times as wide as planned, by task count alone.</figcaption>
+    <figcaption>Decided on 10 December, before any study episode and on no result: setting up the accounts took more manual work than the experimenter would do, and Airtable's free plan allows 1,000 API calls a month. MongoDB and GitHub run for real, GitHub with a token that only reads public repositories. Every other server that needs a key is a stand-in: it lists the server's real tools and answers every call with an error. The registered comparison is confirmatory on the 96 new tasks. MCPMark's 51 tasks and MCP-Atlas's 19 shaped flong, and are reported beside them. With 96 new MCP-Atlas tasks in place of 191, its intervals are about 1.4 times as wide as planned, by task count alone. The change is a dated amendment in PROTOCOL.md, committed as 3123372 and not pushed.</figcaption>
   </figure>
 """
 
