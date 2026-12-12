@@ -118,8 +118,8 @@ huggingface: hf_fs: parameter operations has no description; see https://modelco
 Give the command that starts it instead of a URL:
 
 ```sh
-flong generate -s bar="python bar/server.py"
-flong check -s bar="python bar/server.py"
+flong generate -s "python bar/server.py"
+flong check -s "python bar/server.py"
 ```
 
 ## Library

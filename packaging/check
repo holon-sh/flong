@@ -8,6 +8,6 @@ for request in examples/*.json; do
   cmp "$output/text" "${request%.json}.$outcome"
 done
 cp tooling/go.mod "$output"
-"$@" generate "$output" -s "orders=python3 '$PWD/cli/tests/server.py' stdio"
+"$@" generate "$output" -s "python3 '$PWD/cli/tests/server.py' stdio"
 ls "$output/clients/orders"
-"$@" check -s "orders=python3 '$PWD/cli/tests/server.py' stdio" | grep -q "orders: get_order: has no outputSchema"
+"$@" check -s "python3 '$PWD/cli/tests/server.py' stdio" | grep -q "orders: get_order: has no outputSchema"
