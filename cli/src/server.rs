@@ -15,11 +15,17 @@ use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
-use crate::shell;
+use crate::{Failure, project, shell};
 
 pub struct Server<'a> {
-    pub name: &'a str,
+    given: Option<&'a str>,
+    word: &'a str,
     source: Source<'a>,
+}
+
+pub struct Listed {
+    pub name: String,
+    pub tools: Tools,
 }
 
 enum Source<'a> {
@@ -57,44 +63,89 @@ fn has_port(source: &str) -> bool {
         && port.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn named(name: &str) -> bool {
-    name.starts_with(|first: char| first.is_ascii_lowercase())
+pub fn directory(name: &str) -> String {
+    name.replace('-', "_")
+}
+
+/// Turns a server's [`serverInfo.name`](https://modelcontextprotocol.io/specification/2025-11-25/schema#implementation) into a NAME.
+fn inferred(name: &str) -> String {
+    let lowered = name.to_ascii_lowercase();
+    let words: Vec<&str> = lowered
+        .split(|rune: char| !rune.is_ascii_lowercase() && !rune.is_ascii_digit())
+        .filter(|word| !word.is_empty())
+        .collect();
+    words.join("-")
+}
+
+fn named(name: &str) -> Result<(), Failure> {
+    let spelled = name.starts_with(|first: char| first.is_ascii_lowercase())
         && !name.ends_with('-')
         && name
             .bytes()
-            .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+            .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'));
+    if !spelled {
+        return Err(format!(
+            "name {name:?} needs lower-case letters, digits and hyphens, starting with a letter; choose another name"
+        )
+        .into());
+    }
+    project::usable(name)
 }
 
 impl<'a> Server<'a> {
-    pub fn parse(word: &'a str) -> Result<Server<'a>, String> {
-        match word.split_once('=') {
-            Some((name, source)) if named(name) && !source.is_empty() => Ok(Server {
-                name,
-                source: if source.starts_with("http://") || source.starts_with("https://") {
-                    Source::Url(source.into())
-                } else if has_port(source) {
-                    Source::Url(format!("http://{source}"))
-                } else {
-                    Source::Command(source)
-                },
-            }),
-            _ => Err(format!(
-                "-s {word}: write NAME=URL or NAME=COMMAND, with NAME in lower-case letters, digits and hyphens"
-            )),
+    pub fn parse(word: &'a str) -> Result<Server<'a>, Failure> {
+        let word_before_equals = |name: &str| {
+            name.bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        };
+        let (given, source) = match word.split_once('=') {
+            Some((name, source)) if word_before_equals(name) => (Some(name), source),
+            _ => (None, word),
+        };
+        if let Some(name) = given {
+            named(name).map_err(|failure| failure.within(format_args!("-s {word}")))?;
         }
-    }
-
-    pub fn directory(&self) -> String {
-        self.name.replace('-', "_")
-    }
-
-    pub fn tools(&self) -> Result<Tools, String> {
-        shell::spin("Listing", format_args!("tools from {}", self.name), || {
-            self.list()
+        if source.is_empty() {
+            return Err(format!("-s {word}: names no SERVER").into());
+        }
+        Ok(Server {
+            given,
+            word: source,
+            source: if source.starts_with("http://") || source.starts_with("https://") {
+                Source::Url(source.into())
+            } else if has_port(source) {
+                Source::Url(format!("http://{source}"))
+            } else {
+                Source::Command(source)
+            },
         })
     }
 
-    fn list(&self) -> Result<Tools, String> {
+    pub fn list(&self) -> Result<Listed, Failure> {
+        let shown = self.given.unwrap_or(self.word);
+        let (tools, calls_itself) =
+            shell::spin("Listing", format_args!("tools from {shown}"), || {
+                self.tools()
+            })?;
+        let name = match self.given {
+            Some(name) => name.to_owned(),
+            None => {
+                let name = inferred(&calls_itself);
+                let word = self.word;
+                named(&name).map_err(|failure| Failure {
+                    message: format!(
+                        "{word} calls itself {calls_itself:?}: {} with -s NAME={word}",
+                        failure.message
+                    ),
+                    ..failure
+                })?;
+                name
+            }
+        };
+        Ok(Listed { name, tools })
+    }
+
+    fn tools(&self) -> Result<(Tools, String), String> {
         let url = match &self.source {
             Source::Command(command) => {
                 return list_command(command)
@@ -102,17 +153,24 @@ impl<'a> Server<'a> {
             }
             Source::Url(url) => url.as_str(),
         };
-        let variable = format!("{}_MCP_TOKEN", self.directory().to_uppercase());
-        let token = env::var(&variable).ok();
+        let variable = self
+            .given
+            .map(|name| format!("{}_MCP_TOKEN", directory(name).to_uppercase()));
+        let token = variable
+            .as_ref()
+            .and_then(|variable| env::var(variable).ok());
         let hint = match token {
-            Some(_) => format!("; the token came from {variable}"),
-            None => format!("; if it needs a token, set {variable}"),
+            Some(_) => "the token came from",
+            None => "if it needs a token, set",
         };
         list_url(url, token).map_err(|error| {
             let reason = reason(error.as_ref(), Some(url));
             let unauthorized = reason.starts_with("HTTP 401") || reason.starts_with("HTTP 403");
-            let hint = if unauthorized { hint.as_str() } else { "" };
-            format!("{url}: {reason}{hint}")
+            match variable {
+                _ if !unauthorized => format!("{url}: {reason}"),
+                Some(variable) => format!("{url}: {reason}; {hint} {variable}"),
+                None => format!("{url}: {reason}; if it needs a token, write -s NAME={url} and set NAME_MCP_TOKEN"),
+            }
         })
     }
 }
@@ -139,6 +197,12 @@ struct Message {
 #[serde(rename_all = "camelCase")]
 struct Initialized {
     protocol_version: String,
+    server_info: ServerInfo,
+}
+
+#[derive(Deserialize)]
+struct ServerInfo {
+    name: String,
 }
 
 /// See [listing tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#listing-tools).
@@ -159,7 +223,7 @@ trait Peer {
     fn initialized(&mut self, version: String) -> Result<(), Box<dyn Error>>;
 }
 
-fn list(peer: &mut impl Peer) -> Result<Tools, Box<dyn Error>> {
+fn list(peer: &mut impl Peer) -> Result<(Tools, String), Box<dyn Error>> {
     let client = json!({"name": "flong", "version": env!("CARGO_PKG_VERSION")});
     let initialize =
         json!({"protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": client});
@@ -173,7 +237,7 @@ fn list(peer: &mut impl Peer) -> Result<Tools, Box<dyn Error>> {
             let count = tools.len();
             let tools: Vec<&str> = tools.iter().map(|tool| tool.get()).collect();
             let json = format!("[{}]", tools.join(","));
-            return Ok(Tools { json, count });
+            return Ok((Tools { json, count }, initialized.server_info.name));
         };
         params = json!({"cursor": cursor});
     }
@@ -282,7 +346,7 @@ impl Peer for Process {
     }
 }
 
-fn list_command(command: &str) -> Result<Tools, Box<dyn Error>> {
+fn list_command(command: &str) -> Result<(Tools, String), Box<dyn Error>> {
     let mut child = Command::new("sh")
         .args(["-c", command])
         .stdin(Stdio::piped())
@@ -388,7 +452,7 @@ impl Peer for Http<'_> {
     }
 }
 
-fn list_url(url: &str, token: Option<String>) -> Result<Tools, Box<dyn Error>> {
+fn list_url(url: &str, token: Option<String>) -> Result<(Tools, String), Box<dyn Error>> {
     let client = Client::builder().timeout(None).build()?;
     let mut http = Http {
         client,

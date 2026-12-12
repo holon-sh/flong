@@ -6,7 +6,7 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
-use crate::server::Server;
+use crate::server::{Listed, Server, directory};
 use crate::{Failure, shell};
 
 struct Language {
@@ -135,38 +135,43 @@ fn client(
     let (target, quoted) = (json!(language.target), json!(name));
     let request =
         format!(r#"{{"generate":{{"target":{target},"name":{quoted},"tools":{tools}}}}}"#);
-    let refused = |message| Failure::refused(format!("{name}: {message}"));
-    let answer = flong::run(request.into_bytes()).map_err(refused)?;
+    let answer = flong::run(request.into_bytes()).map_err(Failure::refused)?;
     Ok(serde_json::from_str(&answer).expect("generate answers with files"))
+}
+
+pub fn usable(name: &str) -> Result<(), Failure> {
+    let directory = directory(name);
+    for language in &LANGUAGES {
+        client(language, name, "[]")?;
+        if language.unusable.contains(&directory.as_str()) {
+            return Err(Failure::refused(format!(
+                "name {name:?} gives clients/{directory}, which {} cannot import; choose another name",
+                language.target
+            )));
+        }
+    }
+    Ok(())
 }
 
 pub fn generate(dir: &Path, servers: &[Server]) -> Result<String, Failure> {
     let languages = languages(dir)?;
-    let mut directories = BTreeSet::new();
-    for server in servers {
-        let directory = server.directory();
-        for language in &languages {
-            client(language, server.name, "[]")?;
-            if language.unusable.contains(&directory.as_str()) {
-                return Err(Failure::refused(format!(
-                    "{}: {} cannot import clients/{directory}; choose another name",
-                    server.name, language.target
-                )));
-            }
-        }
-        if !directories.insert(directory) {
-            return Err(format!("{}: named twice", server.name).into());
-        }
-    }
+    let listed = servers
+        .iter()
+        .map(Server::list)
+        .collect::<Result<Vec<Listed>, Failure>>()?;
     let clients = dir.join("clients");
-    let (mut files, mut generated) = (Vec::new(), Vec::new());
-    for server in servers {
-        let tools = server.tools()?;
-        let directory = clients.join(server.directory());
+    let (mut files, mut generated, mut directories) = (Vec::new(), Vec::new(), BTreeSet::new());
+    for Listed { name, tools } in &listed {
+        if !directories.insert(directory(name)) {
+            return Err(format!("{name}: named twice").into());
+        }
+        let directory = clients.join(directory(name));
         let shown = directory.strip_prefix(".").unwrap_or(&directory);
         generated.push(format!("{} from {}", shown.display(), tools.count()));
         for language in &languages {
-            for (file, text) in client(language, server.name, &tools)? {
+            for (file, text) in
+                client(language, name, tools).map_err(|failure| failure.within(name))?
+            {
                 files.push((directory.join(file), text));
             }
         }
@@ -183,7 +188,7 @@ pub fn generate(dir: &Path, servers: &[Server]) -> Result<String, Failure> {
             format_args!("{clients} for {}", targets.join(", ")),
         );
     }
-    let names: Vec<&str> = servers.iter().map(|server| server.name).collect();
+    let names: Vec<&str> = listed.iter().map(|listed| listed.name.as_str()).collect();
     Ok(format!("Generated clients for {}", names.join(", ")))
 }
 
