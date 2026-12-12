@@ -1,4 +1,5 @@
 import json
+import os
 import signal
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -15,7 +16,7 @@ negotiated = "2025-06-18"
 def answer(request):
     if request["method"] == "initialize":
         version = negotiated if mode == "events" else request["params"]["protocolVersion"]
-        result = json.dumps({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "orders", "version": "1"}})
+        result = json.dumps({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": os.environ.get("SERVER_NAME", "orders"), "version": "1"}})
     else:
         if mode == "pinging":
             print('{"jsonrpc":"2.0","id":"ping","method":"ping"}', flush=True)

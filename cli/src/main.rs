@@ -9,9 +9,9 @@ use std::process::ExitCode;
 
 use server::Server;
 
-const USAGE: &str = "usage: flong generate [DIR] -s NAME=SERVER [-s NAME=SERVER]...
+const USAGE: &str = "usage: flong generate [DIR] -s [NAME=]SERVER [-s [NAME=]SERVER]...
        flong check [DIR]
-       flong check -s NAME=SERVER [-s NAME=SERVER]...
+       flong check -s [NAME=]SERVER [-s [NAME=]SERVER]...
        flong run
 ";
 
@@ -23,6 +23,11 @@ struct Failure {
 impl Failure {
     fn refused(message: String) -> Failure {
         Failure { code: 1, message }
+    }
+
+    fn within(self, context: impl std::fmt::Display) -> Failure {
+        let message = format!("{context}: {}", self.message);
+        Failure { message, ..self }
     }
 }
 
@@ -48,11 +53,10 @@ fn parse(words: &[String]) -> Option<(Option<&Path>, Vec<&str>)> {
 }
 
 fn servers<'a>(words: &[&'a str]) -> Result<Vec<Server<'a>>, Failure> {
-    let servers: Result<Vec<_>, _> = words.iter().map(|word| Server::parse(word)).collect();
     rustls_graviola::default_provider()
         .install_default()
         .expect("flong installs one TLS provider");
-    Ok(servers?)
+    words.iter().map(|word| Server::parse(word)).collect()
 }
 
 type Work<'a> = Box<dyn FnOnce() -> Result<String, Failure> + 'a>;

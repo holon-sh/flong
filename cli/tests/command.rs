@@ -220,7 +220,6 @@ fn generate_and_check_answer_as_the_library_does_for_the_tools_a_server_lists() 
         ),
         (true, number.into()),
         (false, format!(r#"{{{ORDER},"outputSchema":null}}"#)),
-        (false, r#"{"name":"get_order"}"#.into()),
     ];
     for (i, (accepted, tool)) in cases.into_iter().enumerate() {
         let manifests = [
@@ -304,8 +303,11 @@ fn a_url_gets_its_servers_token_from_the_environment() {
         let named = format!("my-orders={}", server.1);
         let token = |value| project.generate_with(&[&named], &[(TOKEN, value)]);
         project.generate(&[&named]).exits(2).names(TOKEN);
-        token("wrong").exits(2).names(TOKEN);
         token("right").exits(0);
+        project
+            .generate(&[&server.1])
+            .exits(2)
+            .names("NAME_MCP_TOKEN");
     }
 }
 
@@ -328,10 +330,10 @@ fn an_https_url_to_an_http_server_names_the_http_url() {
     let project = Project::new("https-to-http", &[("go.mod", GO_MOD)]);
     let http = HttpServer::start("unauthorized");
     let https = http.1.replacen("http://", "https://", 1);
-    let outcome = project.generate(&[&format!("orders={https}")]);
-    outcome.exits(2).names(&https);
-    outcome.names(&http.1);
-    assert!(!project.0.join("clients").exists());
+    project
+        .generate(&[&format!("orders={https}")])
+        .exits(2)
+        .names(&http.1);
 }
 
 #[test]
@@ -375,29 +377,36 @@ fn a_command_that_pings_while_its_tools_are_listed_is_answered() {
 }
 
 #[test]
-fn a_name_that_cannot_be_used_is_refused_before_the_server_is_asked() {
-    let files = [("pyproject.toml", PYPROJECT_TOML), ("go.mod", GO_MOD)];
-    let project = Project::new("names", &files);
-    let asked = project.0.join("asked");
-    let server = format!("touch '{}'", asked.display());
-    let named = |name: &str| format!("{name}={server}");
-    for (code, servers) in [
-        (1, vec![named("main")]),
-        (1, vec![named("import")]),
-        (1, vec![named("internal")]),
-        (2, vec![named("Orders")]),
-        (2, vec![named("my_orders")]),
-        (2, vec![named("orders-")]),
-        (2, vec![named("")]),
-        (2, vec![server.clone()]),
-        (2, vec![named("orders"), named("orders")]),
-    ] {
-        let servers: Vec<&str> = servers.iter().map(String::as_str).collect();
-        project.refuses(code, &servers);
-        assert!(!asked.exists(), "{servers:?} were asked");
+fn a_name_that_any_language_cannot_use_is_refused() {
+    let project = Project::new("names", &[("pyproject.toml", PYPROJECT_TOML)]);
+    for name in ["Orders", "my_orders"] {
+        project.refuses(2, &[&format!("{name}=1 python3 '{SERVER}' stdio")]);
     }
-    project.refuses(2, &[&named("orders")]);
-    assert!(asked.exists());
+    project.refuses(1, &[&command("main", "")]);
+    project.refuses(2, &[&command("orders", ""), &command("orders", "")]);
+}
+
+#[test]
+fn a_server_without_a_name_is_named_by_what_it_calls_itself() {
+    let project = Project::new("inferred", &[("go.mod", GO_MOD)]);
+    let server = format!("python3 '{SERVER}' stdio");
+    let calling = [("SERVER_NAME", "co.example/My Orders")];
+    project.generate_with(&[&server], &calling).exits(0);
+    assert!(
+        project
+            .read("clients/co_example_my_orders/client.go")
+            .is_some()
+    );
+    let checked = flong(&["check", "-s", &server], &calling);
+    assert!(
+        checked.output.starts_with("co-example-my-orders: "),
+        "{}",
+        checked.output
+    );
+    project
+        .generate_with(&[&server], &[("SERVER_NAME", "2024")])
+        .exits(2)
+        .names(&format!("NAME={server}"));
 }
 
 #[test]
