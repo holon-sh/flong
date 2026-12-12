@@ -31,7 +31,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/flong-check-dark.gif">
-  <img src=".github/flong-check-light.gif" alt="A terminal runs flong check -s huggingface=https://huggingface.co/mcp. While flong lists the server's tools, a spinner turns; then it warns that hub_repo_details has no outputSchema and that hf_fs's parameter operations has no description, each with a link to its section of the MCP specification, and counts 3 tools and 2 findings. Command-clicking the first link opens a browser at outputSchema, an optional JSON Schema object defining the structure of the tool's output returned in the structuredContent field of a CallToolResult, and beside it hub_repo_details as the server lists it: a name, a description and an inputSchema, with outputSchema missing.">
+  <img src=".github/flong-check-light.gif" alt="A terminal runs flong check -s https://huggingface.co/mcp. While flong lists the server's tools, a spinner turns; then it warns that hub_repo_details has no outputSchema and that hf_fs's parameter operations has no description, each with a link to its section of the MCP specification, and counts 3 tools and 2 findings. Command-clicking the first link opens a browser at outputSchema, an optional JSON Schema object defining the structure of the tool's output returned in the structuredContent field of a CallToolResult, and beside it hub_repo_details as the server lists it: a name, a description and an inputSchema, with outputSchema missing.">
 </picture>
 
 ## Install
@@ -105,12 +105,12 @@ flong run
 `check -s` prints what each tool leaves out that the [MCP specification](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool) asks for, with a link to its section:
 
 ```sh
-flong check -s huggingface=https://huggingface.co/mcp
+flong check -s https://huggingface.co/mcp
 ```
 
 ```
-huggingface: hub_repo_details: has no outputSchema; see https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-outputschema
-huggingface: hf_fs: parameter operations has no description; see https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema
+co-huggingface-mcp: hub_repo_details: has no outputSchema; see https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-outputschema
+co-huggingface-mcp: hf_fs: parameter operations has no description; see https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema
 ```
 
 ### A server you're writing
@@ -118,8 +118,8 @@ huggingface: hf_fs: parameter operations has no description; see https://modelco
 Give the command that starts it instead of a URL:
 
 ```sh
-flong generate -s bar="python bar/server.py"
-flong check -s bar="python bar/server.py"
+flong generate -s "python bar/server.py"
+flong check -s "python bar/server.py"
 ```
 
 ## Library
