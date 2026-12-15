@@ -4,6 +4,7 @@
 // <out>/pauses.jsonl; `--ack <rule>` runs on past a rule that has been looked into.
 //
 import { modelOf } from "./models.mts";
+import { signed } from "./servers.mts";
 
 // `records` is every record of this benchmark's runs.jsonl, in the order written; records from `started` on were
 // written by this run. A streak of errors or cold caches counts only this run's records, so a run resumed after a
@@ -110,9 +111,10 @@ export function check(records: Rec[], started: number): Trip[] {
     }
   }
 
-  // The arms' first requests for one task are the same task text and nearly the same instructions.
+  // The arms' first requests for one task are the same task text and nearly the same instructions. An arm whose
+  // prompt lists every tool's signature is held to the arms with the same list.
   if (good(r) && r.arm !== "tools" && r.perTurn?.[0]) {
-    const group = records.filter((x) => sameModel(x) && x.task === r.task && x.rep === r.rep && x.arm !== "tools" && good(x) && x.perTurn?.[0]);
+    const group = records.filter((x) => sameModel(x) && x.task === r.task && x.rep === r.rep && x.arm !== "tools" && signed(x.arm) === signed(r.arm) && good(x) && x.perTurn?.[0]);
     const sizes = group.map((x) => prompt(x.perTurn![0])), lo = Math.min(...sizes), hi = Math.max(...sizes);
     if (hi > lo * L.firstRequestRatio && hi - lo > L.firstRequestTokens)
       trips.push({ rule: "first-request", detail: `${r.model} ${r.task} #${r.rep}: first prompts of ${group.map((x, i) => `${x.arm} ${sizes[i]}`).join(", ")} tokens` });

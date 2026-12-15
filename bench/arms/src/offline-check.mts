@@ -12,8 +12,8 @@
 //      the model, and the episode ceiling.
 //   5. The runner itself (src/run.mts on src/bench-selfcheck.mts) against the same server: what a record keeps, a
 //      tripwire stopping the run and --ack resuming it, the spend guard with judging counted, a command with a
-//      mistake in it, a second runner on the same folder, and an episode that fails every time. Needs a built
-//      flong, as any run does.
+//      mistake in it, a second runner on the same folder, and an episode that fails every time; the signature arms'
+//      prompts and workspaces against flong-next's and raw's. Needs a built flong, as any run does.
 //   6. The judge scripts (src/judge-batch.mts, src/judge-second.mts) against a stand-in for both batch APIs: each
 //      answer graded once by the judge its record names, the records file's lock, and the cap.
 //   7. MCP-Atlas's judge on sessions (src/session-relay.mts judge, src/judge-session.mts, session-run/judge_apply.py),
@@ -263,6 +263,10 @@ for (const f of runFiles.filter((f) => f.includes("pilot-v11/"))) ok(`quiet over
   assert.ok(rs.length >= 300, `${rs.length} records`); assert.equal(firstTrip(rs), undefined);
 });
 fires("first-request", [rec(), rec({ arm: "flong-next", perTurn: [[4, 0, 2400, 60], [2, 2400, 200, 90]] })]);
+// An arm whose prompt lists every tool's signature has a longer first prompt by design: it is held to the arms with the same list.
+const listedTurns = [[4, 0, 1900, 60], [2, 1900, 200, 90]];
+ok("first-request stays quiet when flong-next-sigs's first prompt is longer than flong-next's by its list", () => assert.deepEqual(check([rec({ arm: "flong-next" }), rec({ arm: "flong-next-sigs", perTurn: listedTurns })], 0), []));
+ok("first-request fires when the two arms with the list differ", () => assert.deepEqual(check([rec({ arm: "raw-sigs", perTurn: listedTurns }), rec({ arm: "flong-next-sigs", perTurn: [[4, 0, 2400, 60], [2, 2400, 200, 90]] })], 0).map((t) => t.rule), ["first-request"]));
 const sharedTurns = [[4, 900, 200, 60], [2, 1100, 200, 90], [2, 1300, 300, 150]];
 fires("shared-prefix", Array.from({ length: LIMITS.sharedPrefixEpisodes }, (_, i) => rec({ task: `t/${i}`, perTurn: sharedTurns })));
 ok("shared-prefix fires on a fault that starts after 800 clean episodes of the same arm", () => {
@@ -546,6 +550,60 @@ if (/rebuild it|ENOENT.*flong/.test(healthy.log)) {
       assert.doesNotMatch(said({ ARMS_PROMPT: "pilot11" }), /nothing else/); assert.match(said({ ARMS_PROMPT: "pilot11" }), /import\("node:fs"\)`\)\. Programs run in Node\.js/);
       assert.ok(recordsOf("two").every((r) => r.prompt === "fs-workspace-only"));
       assert.notEqual(other.code, 0); assert.match(other.log, /has episodes run with the fs-workspace-only prompt, and this run's is pilot11/); assert.equal(recordsOf("two").length, 12);
+    });
+  }
+  // The signature arms (pilots/pilot13-plan.md): flong-next's and raw's prompt and files, then each tool's signature
+  // in the words flong's runtime uses when a program names a tool the server does not have.
+  {
+    const { environment } = await import("./agent.mts");
+    const { writeWorkspace, flongClient } = await import("./servers.mts");
+    const servers = ["filesystem", "postgres", "wikipedia"].map((name) => ({ name, tools: JSON.parse(fs.readFileSync(path.resolve(here, "../fixtures/servers", `${name}.json`), "utf8")), client: { callTool: async () => ({ content: [] }) }, close: async () => {} }));
+    const unknown = "zz_not_a_tool";
+    const thrown = await Promise.all(servers.map(async (s) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "offline-check-sigs-"));
+      for (const [file, text] of Object.entries(flongClient(s.name, s.tools, nextBuild.FLONG_NEXT))) fs.writeFileSync(path.join(dir, file), text);
+      const { client } = await import(path.join(dir, "index.mjs"));
+      try { return String(client({ callTool: async () => ({ content: [] }) })[unknown]); } catch (e) { return (e as Error).message; }
+    }));
+    const files = (arm: string) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "offline-check-sigs-ws-"));
+      writeWorkspace(dir, arm as any, servers);
+      return Object.fromEntries((fs.readdirSync(dir, { recursive: true }) as string[]).sort().filter((f) => fs.statSync(path.join(dir, f)).isFile()).map((f) => [f, fs.readFileSync(path.join(dir, f), "utf8")]));
+    };
+    const before = process.env.FLONG_NEXT;
+    process.env.FLONG_NEXT = nextBuild.FLONG_NEXT;
+    try {
+      const plain = environment("flong-next", servers as any), sigs = environment("flong-next-sigs", servers as any);
+      const header = "\n\nThe tools of each server, one per line, each with the names of its arguments (`?` marks an optional argument):\n";
+      const listed = new Map<string, string[]>();
+      let server = "";
+      for (const line of sigs.slice((plain + header).length).split("\n")) if (line.startsWith("  ")) listed.get(server)!.push(line.slice(2)); else listed.set((server = line), []);
+      ok("flong-next-sigs's prompt is flong-next's, then a list of each server's tools", () => { assert.ok(sigs.startsWith(plain + header), sigs.slice(plain.length, plain.length + 200)); assert.deepEqual([...listed.keys()], servers.map((s) => s.name)); });
+      ok("the list holds one line per tool, and each server's lines are what flong's runtime prints for a tool the server does not have", () => {
+        for (const [i, s] of servers.entries()) {
+          assert.equal(listed.get(s.name)!.length, s.tools.length);
+          assert.equal(`${unknown}: no such tool; the tools are ${listed.get(s.name)!.join(", ")}`, thrown[i]);
+        }
+      });
+      ok("raw-sigs's prompt is raw's with the same list", () => assert.equal(environment("raw-sigs", servers as any), environment("raw", servers as any) + sigs.slice(plain.length)));
+      ok("the signature arms' workspaces are flong-next's and raw's, file for file", () => { assert.deepEqual(files("flong-next-sigs"), files("flong-next")); assert.deepEqual(files("raw-sigs"), files("raw")); });
+    } finally {
+      if (before === undefined) delete process.env.FLONG_NEXT; else process.env.FLONG_NEXT = before;
+    }
+    const signedPair = await runner(path.join(outDir, "sigs"), ["--arms", "flong-next,flong-next-sigs"], nextBuild);
+    ok("flong-next and flong-next-sigs as a pair end to end: 12 episodes, both in every job, each first in half the jobs, both on flong-next's build, no pause", () => {
+      assert.equal(signedPair.code, 0, signedPair.log.slice(-600));
+      const rs = recordsOf("sigs"), jobs = new Map<string, string[]>();
+      for (const r of rs) jobs.set(r.task, [...(jobs.get(r.task) ?? []), r.arm]);
+      assert.equal(rs.length, 12); assert.ok(rs.every((r) => r.pass && r.stop === "answered" && r.flong === rs[0].flong));
+      for (const order of jobs.values()) assert.deepEqual([...order].sort(), ["flong-next", "flong-next-sigs"]);
+      assert.equal([...jobs.values()].filter((order) => order[0] === "flong-next").length, 3);
+      assert.ok(!fs.existsSync(path.join(outDir, "sigs", "selfcheck", "pauses.jsonl")));
+    });
+    const rawSigsNoBuild = await runner(path.join(outDir, "nobuild-sigs"), ["--arms", "raw,raw-sigs"], { FLONG_NEXT: "" });
+    ok("raw-sigs without FLONG_NEXT is refused before any episode: its list comes from that build", () => {
+      assert.notEqual(rawSigsNoBuild.code, 0); assert.match(rawSigsNoBuild.log, /raw-sigs arm needs FLONG_NEXT/);
+      assert.ok(!fs.existsSync(path.join(outDir, "nobuild-sigs", "selfcheck", "runs.jsonl")));
     });
   }
   // A dry run: the runner against src/session-relay.mts, with this process answering in place of a session.

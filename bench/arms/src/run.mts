@@ -143,7 +143,7 @@ const builds = Object.fromEntries(arms.map((a) => [a, buildOf(flongBinary(a))]))
 for (const a of arms.filter((a) => a.startsWith("flong"))) console.log(`${a}: flong ${builds[a].commit.slice(0, 7)} (binary sha256 ${builds[a].sha256.slice(0, 12)})`);
 // One flong build per client in a results folder. Episodes made with another build of the generator are another
 // treatment; a resume after a rebuild pooled the two without a word.
-for (const a of arms.filter((a) => a.startsWith("flong") || a === "raw-names")) {
+for (const a of arms.filter((a) => a.startsWith("flong") || a === "raw-names" || a === "raw-sigs")) {
   const other = records.find((r: any) => r.arm === a && !r.harnessError && r.flong && r.flong !== builds[a].commit) as any;
   if (other) throw new Error(`${runsFile} has ${a} episodes made with flong ${String(other.flong).slice(0, 7)}, and this build is ${builds[a].commit.slice(0, 7)}: run with that build, or give another --out`);
 }

@@ -1,8 +1,9 @@
 """Stage 4 (Sonnet, then Opus): a model's root folder and its lanes. The commands of a pass are below.
 
-    python stage4_lanes.py <root> sonnet|opus
+    python stage4_lanes.py <root> haiku|sonnet|opus [<effort>,<effort> [<arm>,<arm>]]
 
-Writes <root>/model and three lanes files for each benchmark. A benchmark's tasks are taken in the order of the
+Writes <root>/model, with efforts given <root>/efforts (the runs at low and high), with arms given <root>/arms (the
+clients a lane runs in place of raw,flong-next: pilots/pilot13-plan.md), and three lanes files for each benchmark. A benchmark's tasks are taken in the order of the
 SHA-256 of their ids (the rule of stage3_atlas_lanes.py), cut into three blocks, and dealt to the lanes in turn:
 13 lanes l01.. for MCPMark's 51 tasks, 6 lanes a01.. for MCP-Atlas's 115. lanes-<benchmark>-to-b<k>.txt holds
 blocks 1 to k, so a lane's tasks stand in block order: a start with to-b3 runs block 1 first in every lane, and a
@@ -32,7 +33,7 @@ and only after GO ON the passes with lanes-atlas-to-b3.txt.
 import hashlib, json, os, sys
 
 ARMS = "/Users/hughhan/src/holon-sh/flong/.claude/worktrees/code-mode-bench/bench/arms"
-MODELS = {"sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5"}
+MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5"}
 LANES = {"mcpmark": ("l", 13), "atlas": ("a", 6)}
 BLOCKS = 3
 
@@ -55,12 +56,14 @@ def layout(bench):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[2] not in MODELS: sys.exit(__doc__)
+    if len(sys.argv) not in (3, 4, 5) or sys.argv[2] not in MODELS: sys.exit(__doc__)
     root, model = os.path.realpath(sys.argv[1]), MODELS[sys.argv[2]]
     os.makedirs(f"{root}/transcripts", exist_ok=True)
     if os.path.exists(f"{root}/model") and open(f"{root}/model").read().strip() != model:
         sys.exit(f"{root} is {open(f'{root}/model').read().strip()}'s root: give {sys.argv[2]} another")
     open(f"{root}/model", "w").write(model + "\n")
+    if len(sys.argv) >= 4: open(f"{root}/efforts", "w").write(sys.argv[3] + "\n")
+    if len(sys.argv) == 5: open(f"{root}/arms", "w").write(sys.argv[4] + "\n")
     rows = []
     for bench in LANES:
         dealt = layout(bench)
