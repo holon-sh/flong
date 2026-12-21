@@ -195,7 +195,7 @@ fn fixed(value: &Type) -> Option<&'static str> {
             LiteralKind::Null | LiteralKind::Composite => None,
         },
         Type::Object { fields, rest } => {
-            let open = matches!(rest, Rest::Open { .. });
+            let open = matches!(rest, Rest::Open(_));
             let typed = go_struct(fields.iter().map(|field| field.name.as_str()), open)
                 || value.map_value().is_some();
             (!typed).then_some("map[string]json.RawMessage")
