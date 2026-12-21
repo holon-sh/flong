@@ -24,13 +24,10 @@ pub struct Tool {
 
 pub type Tools = BTreeMap<String, Tool>;
 
-fn valid_mcp_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 1024 && !name.contains(['\0', '\r', '\n'])
-}
-
+/// Validates a tool's name and schemas, checking its input schema's [type](https://json-schema.org/draft/2020-12/json-schema-validation#section-6.1.1).
 pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
     let name = listed.name;
-    if !valid_mcp_name(&name) {
+    if name.is_empty() || name.len() > 1024 || name.contains(['\0', '\r', '\n']) {
         refuse!("tool name {} is not a valid MCP name", quoted(&name));
     }
     let Some(Value::Object(input)) = &mut listed.input else {
@@ -46,13 +43,15 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
         refuse!("{name}: inputSchema must have type object");
     }
     let input = Value::Object(std::mem::take(input));
-    let tool = Tool {
-        description: listed.description,
-        input,
-        output: listed.output,
-        hints: listed.hints,
-    };
-    Ok((name, tool))
+    Ok((
+        name,
+        Tool {
+            description: listed.description,
+            input,
+            output: listed.output,
+            hints: listed.hints,
+        },
+    ))
 }
 
 pub fn decode_tools(listed: Vec<wire::Tool>) -> Result<Tools, Refusal> {
@@ -316,7 +315,7 @@ fn tag_value(value: &Value) -> String {
 
 fn json(text: &str) -> bool {
     let mut reader = Reader::new(text.as_bytes());
-    reader.skip().and_then(|()| reader.end()).is_ok()
+    reader.value().and_then(|_| reader.end()).is_ok()
 }
 
 fn referenced<'v>(
