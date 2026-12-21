@@ -178,8 +178,6 @@ impl<'a> Server<'a> {
 /// See [version negotiation](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#version-negotiation).
 const PROTOCOL_VERSION: &str = "2025-11-25";
 
-const INITIALIZED: &str = "notifications/initialized";
-
 const PAGES: u64 = 64;
 
 /// See [shutdown](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#stdio).
@@ -213,25 +211,81 @@ struct Page {
     next_cursor: Option<String>,
 }
 
-trait Peer {
+enum Transport<'a, 'b> {
+    /// See [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio).
+    Process {
+        stdin: ChildStdin,
+        stdout: BufReader<ChildStdout>,
+    },
+    /// See [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#streamable-http).
+    Http(&'b mut Http<'a>),
+}
+
+impl Transport<'_, '_> {
     fn call(
         &mut self,
         id: u64,
         method: &str,
         params: Value,
-    ) -> Result<Box<RawValue>, Box<dyn Error>>;
-    fn initialized(&mut self, version: String) -> Result<(), Box<dyn Error>>;
+    ) -> Result<Box<RawValue>, Box<dyn Error>> {
+        let message =
+            json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string();
+        match self {
+            Transport::Process { stdin, stdout } => {
+                send(stdin, method, message)?;
+                answer(
+                    id,
+                    method,
+                    || line(stdout),
+                    |message| send(stdin, method, message),
+                )
+            }
+            Transport::Http(http) => {
+                let response = http.post(message)?;
+                let kind = response
+                    .headers()
+                    .get(CONTENT_TYPE)
+                    .and_then(|value| value.to_str().ok())
+                    .unwrap_or("no content type")
+                    .to_owned();
+                match kind.split(';').next().map(str::trim) {
+                    Some("application/json") => {
+                        let mut body = Some(response.bytes()?.to_vec());
+                        answer(id, method, || Ok(body.take()), |_| Ok(()))
+                    }
+                    Some("text/event-stream") => {
+                        let mut stream = BufReader::new(response);
+                        answer(id, method, || event(&mut stream), |_| Ok(()))
+                    }
+                    _ => Err(format!("answered with {kind}, not with an MCP response").into()),
+                }
+            }
+        }
+    }
+
+    fn initialized(&mut self, version: String) -> Result<(), Box<dyn Error>> {
+        const INITIALIZED: &str = "notifications/initialized";
+        let message = json!({"jsonrpc": "2.0", "method": INITIALIZED}).to_string();
+        match self {
+            Transport::Process { stdin, .. } => send(stdin, INITIALIZED, message),
+            Transport::Http(http) => {
+                http.version = Some(version);
+                http.post(message).map(drop)
+            }
+        }
+    }
 }
 
-fn list(peer: &mut impl Peer) -> Result<(Tools, String), Box<dyn Error>> {
+fn list(transport: &mut Transport) -> Result<(Tools, String), Box<dyn Error>> {
     let client = json!({"name": "flong", "version": env!("CARGO_PKG_VERSION")});
     let initialize =
         json!({"protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": client});
-    let initialized: Initialized = parse("initialize", &peer.call(0, "initialize", initialize)?)?;
-    peer.initialized(initialized.protocol_version)?;
+    let initialized: Initialized =
+        parse("initialize", &transport.call(0, "initialize", initialize)?)?;
+    transport.initialized(initialized.protocol_version)?;
     let (mut tools, mut params) = (Vec::new(), json!({}));
     for id in 1..=PAGES {
-        let page: Page = parse("tools/list", &peer.call(id, "tools/list", params)?)?;
+        let page: Page = parse("tools/list", &transport.call(id, "tools/list", params)?)?;
         tools.extend(page.tools);
         let Some(cursor) = page.next_cursor else {
             let count = tools.len();
@@ -249,19 +303,6 @@ fn parse<T: DeserializeOwned>(method: &str, result: &RawValue) -> Result<T, Box<
         .map_err(|error| format!("answered {method} with {error}").into())
 }
 
-fn request(id: u64, method: &str, params: Value) -> String {
-    json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string()
-}
-
-fn notification(method: &str) -> String {
-    json!({"jsonrpc": "2.0", "method": method}).to_string()
-}
-
-/// See [ping](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/ping#behavior-requirements).
-fn pong(id: &Value) -> String {
-    json!({"jsonrpc": "2.0", "id": id, "result": {}}).to_string()
-}
-
 fn closed(method: &str) -> Box<dyn Error> {
     format!("closed the connection during {method}").into()
 }
@@ -276,8 +317,9 @@ fn answer(
         let Ok(message) = serde_json::from_slice::<Message>(&text) else {
             continue;
         };
+        // See [ping](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/ping#behavior-requirements).
         if let (Some("ping"), Some(ping)) = (message.method.as_deref(), &message.id) {
-            reply(pong(ping))?;
+            reply(json!({"jsonrpc": "2.0", "id": ping, "result": {}}).to_string())?;
             continue;
         }
         match (message.id == Some(id.into()), message.result, message.error) {
@@ -313,37 +355,10 @@ fn event(reader: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
     Ok(None)
 }
 
-/// See [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio).
-struct Process {
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-}
-
 fn send(stdin: &mut ChildStdin, method: &str, message: String) -> Result<(), Box<dyn Error>> {
     stdin
         .write_all(format!("{message}\n").as_bytes())
         .map_err(|_| closed(method))
-}
-
-impl Peer for Process {
-    fn call(
-        &mut self,
-        id: u64,
-        method: &str,
-        params: Value,
-    ) -> Result<Box<RawValue>, Box<dyn Error>> {
-        send(&mut self.stdin, method, request(id, method, params))?;
-        answer(
-            id,
-            method,
-            || line(&mut self.stdout),
-            |message| send(&mut self.stdin, method, message),
-        )
-    }
-
-    fn initialized(&mut self, _: String) -> Result<(), Box<dyn Error>> {
-        send(&mut self.stdin, INITIALIZED, notification(INITIALIZED))
-    }
 }
 
 fn list_command(command: &str) -> Result<(Tools, String), Box<dyn Error>> {
@@ -360,12 +375,12 @@ fn list_command(command: &str) -> Result<(Tools, String), Box<dyn Error>> {
     if let Some(stderr) = child.stderr.take() {
         shell::forward(stderr, false);
     }
-    let mut process = Process {
+    let mut transport = Transport::Process {
         stdin: child.stdin.take().expect("stdin is piped"),
         stdout: BufReader::new(child.stdout.take().expect("stdout is piped")),
     };
-    let listed = list(&mut process);
-    drop(process);
+    let listed = list(&mut transport);
+    drop(transport);
     let stop = Instant::now() + GRACE;
     while child.try_wait()?.is_none() && Instant::now() < stop {
         thread::sleep(Duration::from_millis(10));
@@ -375,7 +390,6 @@ fn list_command(command: &str) -> Result<(Tools, String), Box<dyn Error>> {
     listed
 }
 
-/// See [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#streamable-http).
 struct Http<'a> {
     client: Client,
     url: &'a str,
@@ -417,41 +431,6 @@ impl Http<'_> {
     }
 }
 
-impl Peer for Http<'_> {
-    fn call(
-        &mut self,
-        id: u64,
-        method: &str,
-        params: Value,
-    ) -> Result<Box<RawValue>, Box<dyn Error>> {
-        let response = self.post(request(id, method, params))?;
-        let kind = response
-            .headers()
-            .get(CONTENT_TYPE)
-            .map(HeaderValue::to_str);
-        let kind = kind
-            .and_then(Result::ok)
-            .unwrap_or("no content type")
-            .to_owned();
-        match kind.split(';').next().map(str::trim) {
-            Some("application/json") => {
-                let mut body = Some(response.bytes()?.to_vec());
-                answer(id, method, || Ok(body.take()), |_| Ok(()))
-            }
-            Some("text/event-stream") => {
-                let mut stream = BufReader::new(response);
-                answer(id, method, || event(&mut stream), |_| Ok(()))
-            }
-            _ => Err(format!("answered with {kind}, not with an MCP response").into()),
-        }
-    }
-
-    fn initialized(&mut self, version: String) -> Result<(), Box<dyn Error>> {
-        self.version = Some(version);
-        self.post(notification(INITIALIZED)).map(drop)
-    }
-}
-
 fn list_url(url: &str, token: Option<String>) -> Result<(Tools, String), Box<dyn Error>> {
     let client = Client::builder().timeout(None).build()?;
     let mut http = Http {
@@ -461,7 +440,7 @@ fn list_url(url: &str, token: Option<String>) -> Result<(Tools, String), Box<dyn
         session: None,
         version: None,
     };
-    let listed = list(&mut http);
+    let listed = list(&mut Transport::Http(&mut http));
     if http.session.is_some() {
         let _ = http.request(Method::DELETE).send();
     }
