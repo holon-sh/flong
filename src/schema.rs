@@ -463,7 +463,11 @@ pub fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)
         let step = match target {
             Value::Object(object) => {
                 target = object.get(&*token)?;
-                token
+                if token.contains(['~', '/']) {
+                    token.replace('~', "~0").replace('/', "~1").into()
+                } else {
+                    token
+                }
             }
             Value::Array(items) => {
                 if token.starts_with('+') || (token.starts_with('0') && token.len() != 1) {
