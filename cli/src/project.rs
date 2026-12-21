@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::server::{Listed, Server, directory};
@@ -127,16 +128,44 @@ fn languages(dir: &Path) -> Result<Vec<&'static Language>, String> {
     Ok(used)
 }
 
+fn run_flong<T: DeserializeOwned>(request: String) -> Result<T, Failure> {
+    let answer = flong::run(request.into_bytes()).map_err(Failure::refused)?;
+    Ok(serde_json::from_str(&answer).expect("flong answers with JSON"))
+}
+
 fn client(
     language: &Language,
     name: &str,
     tools: impl Display,
 ) -> Result<BTreeMap<String, String>, Failure> {
     let (target, quoted) = (json!(language.target), json!(name));
-    let request =
-        format!(r#"{{"generate":{{"target":{target},"name":{quoted},"tools":{tools}}}}}"#);
-    let answer = flong::run(request.into_bytes()).map_err(Failure::refused)?;
-    Ok(serde_json::from_str(&answer).expect("generate answers with files"))
+    run_flong(format!(
+        r#"{{"generate":{{"target":{target},"name":{quoted},"tools":{tools}}}}}"#
+    ))
+}
+
+pub fn check_servers(servers: &[Server]) -> Result<String, Failure> {
+    let mut count = 0;
+    for server in servers {
+        let Listed { name, tools } = server.list()?;
+        let found: Vec<BTreeMap<String, String>> =
+            run_flong(format!(r#"{{"check":{tools}}}"#)).map_err(|f| f.within(&name))?;
+        let mut stdout = std::io::stdout().lock();
+        for finding in &found {
+            let line = shell::finding(&name, &finding["message"], &finding["spec"]);
+            stdout
+                .write_all(line.as_bytes())
+                .and_then(|()| stdout.flush())
+                .map_err(|error| format!("writing the findings: {error}"))?;
+        }
+        let findings = shell::count(found.len(), "finding");
+        shell::status(
+            "Checked",
+            format_args!("{name}: {}, {findings}", tools.count()),
+        );
+        count += found.len();
+    }
+    Ok(format!("Found {}", shell::count(count, "finding")))
 }
 
 pub fn usable(name: &str) -> Result<(), Failure> {
