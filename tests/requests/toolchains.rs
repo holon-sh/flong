@@ -530,18 +530,28 @@ class Caller:
         sent.append((name, arguments))
         return results[arguments.get("orderId", "missing")]
 
+def raises(kind, call):
+    try:
+        call()
+    except kind as error:
+        return error
+    raise AssertionError
+
+async def raises_async(kind, call):
+    try:
+        await call()
+    except kind as error:
+        return error
+    raise AssertionError
+
 async def main():
     orders = Orders(Caller())
     assert await orders.get_order(orderId="ok") == {"total": 2}
     assert sent == [("get_order", {"orderId": "ok"})]
     for order in ["failed", "missing"]:
-        try:
-            await orders.get_order(orderId=order)
-        except ToolError as error:
-            assert error.tool == "get_order" and error.result is results[order]
-            assert order == "missing" or "no such order" in str(error)
-        else:
-            raise AssertionError(order)
+        error = await raises_async(ToolError, lambda: orders.get_order(orderId=order))
+        assert error.tool == "get_order" and error.result is results[order]
+        assert order == "missing" or "no such order" in str(error)
     assert await orders.then() is results["missing"]
     assert text(await orders.then()) == "two\nthree"
     class Answering:
@@ -553,18 +563,9 @@ async def main():
 
     read = CallToolResult(content=[], structured_content={"content": "notes"})
     assert await Files(Answering(read)).read(path="a") is read
-    try:
-        await Files(Answering(CallToolResult(content=[]))).read(path="a")
-    except FileError:
-        pass
-    else:
-        raise AssertionError
-    try:
-        orders.get_paper
-    except AttributeError as error:
-        assert str(error) == "get_paper: no such tool; the tools are get_order(**{count?, orderId}), then(**{})"
-    else:
-        raise AssertionError
+    await raises_async(FileError, lambda: Files(Answering(CallToolResult(content=[]))).read(path="a"))
+    error = raises(AttributeError, lambda: orders.get_paper)
+    assert str(error) == "get_paper: no such tool; the tools are get_order(**{count?, orderId}), then(**{})"
     assert [(tool["name"], sorted(tool)) for tool in TOOLS] == [("get_order", ["inputSchema", "name", "outputSchema"]), ("then", ["inputSchema", "name"])]
     called = []
 
@@ -576,12 +577,8 @@ async def main():
     clients = {"met_museum": MetMuseum(Recorder()), "wikipedia": Wikipedia(Recorder())}
     for server, key, tool in json.load(open("names.json")):
         if tool is None:
-            try:
-                getattr(clients[server], key)
-            except AttributeError as error:
-                assert str(error).startswith(key + ": no such tool;"), error
-            else:
-                raise AssertionError(key)
+            error = raises(AttributeError, lambda: getattr(clients[server], key))
+            assert str(error).startswith(key + ": no such tool;"), error
         else:
             await getattr(clients[server], key)()
             assert called[-1] == tool, key
@@ -592,8 +589,16 @@ asyncio.run(main())
     app.run(installed(".venv/bin/python"), &["calls.py"]);
 
     let app = Scratch::go("go-calls");
+    let nullable = r#"{"type": ["string", "null"]}"#;
     app.write_client("go", "orders", ORDERS);
     app.write_client("go", "files", FILES);
+    app.write_client(
+        "go",
+        "notes",
+        &format!(
+            r#"[{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"note": {nullable}, "kept": {nullable}}}, "required": ["kept"]}}}}]"#
+        ),
+    );
     app.write(
         "calls.go",
         r#"package main
@@ -605,6 +610,7 @@ import (
 	"strings"
 
 	"app/files"
+	"app/notes"
 	"app/orders"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -659,50 +665,16 @@ func main() {
 	mistyped := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"content":42}`)}
 	_, err = files.Client{Caller: answering{mistyped}}.Read(ctx, files.ReadInput{Path: "a"})
 	check(err != nil, "structured content that is not the declared output fails")
-}
-"#,
-    );
-    app.run("go", &["run", "calls.go"]);
-}
-
-#[test]
-#[ignore = "needs tooling/ installed"]
-fn go_tells_an_absent_property_from_a_null_one() {
-    let app = Scratch::go("go-optional");
-    let nullable = r#"{"type": ["string", "null"]}"#;
-    app.write_client(
-        "go",
-        "notes",
-        &format!(
-            r#"[{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"note": {nullable}, "kept": {nullable}}}, "required": ["kept"]}}}}]"#
-        ),
-    );
-    app.write(
-        "optional.go",
-        r#"package main
-
-import (
-	"encoding/json"
-	"fmt"
-
-	"app/notes"
-)
-
-func main() {
 	for _, text := range []string{`{"kept":null}`, `{"kept":"a","note":null}`, `{"kept":"a","note":"b"}`} {
 		var input notes.TInput
-		if err := json.Unmarshal([]byte(text), &input); err != nil {
-			panic(err)
-		}
+		check(json.Unmarshal([]byte(text), &input) == nil, text)
 		again, err := json.Marshal(input)
-		if err != nil || string(again) != text {
-			panic(fmt.Sprint(string(again), err))
-		}
+		check(err == nil && string(again) == text, string(again))
 	}
 }
 "#,
     );
-    app.run("go", &["run", "optional.go"]);
+    app.run("go", &["run", "calls.go"]);
 }
 
 fn calls(target: &str, tools: &str) -> BTreeSet<(String, String)> {
