@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::iter;
 
 use crate::hints::Hints;
 use crate::json::{Object, Reader, Value, encode, quoted};
@@ -103,13 +102,13 @@ const TYPED: [&str; 16] = [
 ];
 
 pub struct Note {
-    path: String,
+    pub path: String,
     description: String,
     facts: Vec<String>,
 }
 
 impl Note {
-    fn text(&self) -> String {
+    pub fn text(&self) -> String {
         if self.facts.is_empty() {
             return self.description.clone();
         }
@@ -158,25 +157,14 @@ pub fn doc(tool: &Tool) -> Doc {
     }
 }
 
-pub fn section(lead: &[&str], notes: &Notes, item: impl Fn(&str, &str) -> String) -> Vec<String> {
-    if notes.is_empty() {
+pub fn section<T>(lead: &[&str], items: &[T], item: impl Fn(&T) -> String) -> Vec<String> {
+    if items.is_empty() {
         return Vec::new();
     }
-    let items = notes.iter().map(|note| item(&note.path, &note.text()));
     lead.iter()
         .map(|line| line.to_string())
-        .chain(items)
+        .chain(items.iter().map(item))
         .collect()
-}
-
-// The hints that hold, a section of their own for a target with no tags for
-// them.
-pub fn hint_section(hints: &[&str], item: impl Fn(&str) -> String) -> Vec<String> {
-    if hints.is_empty() {
-        return Vec::new();
-    }
-    let items = hints.iter().map(|hint| item(hint));
-    iter::once("Hints:".to_string()).chain(items).collect()
 }
 
 pub fn paragraphs<const N: usize>(blocks: [Vec<String>; N]) -> Vec<String> {

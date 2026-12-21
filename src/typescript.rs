@@ -160,7 +160,7 @@ fn write_object(out: &mut String, fields: &[Field], item: Option<&Type>, scope: 
     let mut entries = Vec::new();
     for field in fields {
         let mut entry = String::new();
-        write_tags(&mut entry, &field.tags);
+        write_comment(&mut entry, "", &tagged(&field.tags));
         entry.push_str(&key(&field.name));
         if !field.required {
             entry.push('?');
@@ -184,10 +184,6 @@ fn write_object(out: &mut String, fields: &[Field], item: Option<&Type>, scope: 
     let _ = write!(out, "{{{body}{start}}}");
 }
 
-fn write_tags(out: &mut String, tags: &[String]) {
-    write_comment(out, &tagged(tags));
-}
-
 fn tagged(tags: &[impl AsRef<str>]) -> Vec<String> {
     tags.iter()
         .map(|tag| format!("@{}", tag.as_ref()))
@@ -195,7 +191,7 @@ fn tagged(tags: &[impl AsRef<str>]) -> Vec<String> {
 }
 
 // A doc comment on one line if it has one, else with each on a line of its own.
-fn write_comment(out: &mut String, lines: &[String]) {
+fn write_comment(out: &mut String, indent: &str, lines: &[String]) {
     let lines: Vec<String> = lines
         .iter()
         .map(|line| line.replace("*/", "*\\/"))
@@ -203,10 +199,14 @@ fn write_comment(out: &mut String, lines: &[String]) {
     match lines.as_slice() {
         [] => {}
         [line] => {
-            let _ = writeln!(out, "/** {line} */");
+            let _ = writeln!(out, "{indent}/** {line} */");
         }
         lines => {
-            let _ = writeln!(out, "/**\n * {}\n */", lines.join("\n * "));
+            let _ = writeln!(out, "{indent}/**");
+            for line in lines {
+                let _ = writeln!(out, "{indent} * {line}");
+            }
+            let _ = writeln!(out, "{indent} */");
         }
     }
 }
@@ -229,11 +229,7 @@ fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) 
 fn write_summary(out: &mut String, tool: &Tool) {
     // Each hint that holds for the tool is a TSDoc modifier tag.
     let lines = [Vec::from_iter(summary(tool)), tagged(&tool.hints.held())].concat();
-    let mut comment = String::new();
-    write_comment(&mut comment, &lines);
-    for line in comment.lines() {
-        let _ = writeln!(out, "  {line}");
-    }
+    write_comment(out, "  ", &lines);
 }
 
 fn write_doc(out: &mut String, name: &str, tool: &Tool, whole: bool) {
@@ -243,11 +239,10 @@ fn write_doc(out: &mut String, name: &str, tool: &Tool, whole: bool) {
         arguments,
         returns,
     } = doc(tool);
-    let parameter = |path: &str, note: &str| format!("@param input.{path} - {note}");
     let arguments = section(
         &["@param input - The tool's arguments."],
         &arguments,
-        parameter,
+        |note| format!("@param input.{} - {}", note.path, note.text()),
     );
     let (lead, within) = if whole {
         (
@@ -257,8 +252,9 @@ fn write_doc(out: &mut String, name: &str, tool: &Tool, whole: bool) {
     } else {
         ("@returns The tool's structured content.", "")
     };
-    let field = |path: &str, note: &str| format!("- {within}{path}: {note}");
-    let returns = section(&[lead], &returns, field);
+    let returns = section(&[lead], &returns, |note| {
+        format!("- {within}{}: {}", note.path, note.text())
+    });
     let tags = [arguments, returns, tagged(&hints)].concat();
     let lines = paragraphs([description, tags]);
     if lines.is_empty() {
