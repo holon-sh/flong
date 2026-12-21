@@ -4,10 +4,13 @@ use std::iter;
 use std::ops::Index;
 
 use crate::names::{Allocator, Map, type_identifier};
-use crate::schema::{self, Cyclic, Kind, Literal, Parsed, ParsedShape, parse_shape};
+use crate::schema::{self, Cyclic, Kind, Literal, Parsed, ParsedShape, StructuralKey, parse_shape};
 use crate::tools::{Refusal, Tools};
 
 pub const EXPORT_NAMES: [&str; 4] = ["Inputs", "Outputs", "InputTypes", "OutputTypes"];
+
+pub type Rest = schema::Rest<Box<Type>>;
+pub type Field = schema::Field<Type>;
 
 #[derive(PartialEq)]
 pub enum Type {
@@ -34,21 +37,6 @@ pub enum Type {
     Declared(DeclarationId),
 }
 
-#[derive(PartialEq)]
-pub enum Rest {
-    Implicit,
-    Closed,
-    Open { value: Box<Type>, recursive: bool },
-}
-
-#[derive(PartialEq)]
-pub struct Field {
-    pub name: String,
-    pub value: Type,
-    pub required: bool,
-    pub tags: Vec<String>,
-}
-
 impl Type {
     pub fn unwrapped(&self) -> &Type {
         let mut value = self;
@@ -64,7 +52,7 @@ impl Type {
         match self {
             Type::Object {
                 fields,
-                rest: Rest::Open { value, .. },
+                rest: Rest::Open(value),
             } if fields.is_empty() => Some(value),
             _ => None,
         }
@@ -78,7 +66,7 @@ pub struct Declaration {
     pub value: Type,
     pub cyclic: bool,
     label: String,
-    key: Vec<u8>,
+    key: StructuralKey,
 }
 
 #[derive(Default)]
@@ -124,7 +112,7 @@ impl Declarations {
             let Type::Object { fields: own, rest } = item else {
                 return None;
             };
-            open |= matches!(rest, Rest::Open { .. });
+            open |= matches!(rest, Rest::Open(_));
             for field in own {
                 let previous: Option<&Field> = fields.insert(field.name.as_str(), field);
                 let differs = |previous: &Field| {
@@ -292,7 +280,6 @@ struct SharedType<'s> {
     shape: usize,
     values: usize,
     several: bool,
-    attached: bool,
     built: bool,
 }
 
@@ -306,7 +293,7 @@ struct Sharing<'s> {
     cyclic: &'s [Cyclic],
     declares: Declares,
     current: usize,
-    types: Map<Vec<u8>, usize>,
+    types: Map<StructuralKey, usize>,
     shared: Vec<SharedType<'s>>,
     references: Vec<usize>,
     declarations: &'s mut Declarations,
@@ -338,12 +325,6 @@ fn share(
     }
     let mut rewritten = Vec::with_capacity(shapes.len());
     for shape in &shapes {
-        for value in &shape.declared {
-            if let Some(&shared) = sharing.types.get(&value.key()) {
-                sharing.attach(shared);
-                sharing.reference(shared);
-            }
-        }
         let value = sharing.rewrite(&shape.value);
         let named = shape
             .named
@@ -383,18 +364,13 @@ impl<'s> Sharing<'s> {
             {
                 continue;
             }
-            let (items, fields, rest) = source.kind().members();
-            let fields = fields.iter().map(|field| &field.value);
-            pending.extend(items.iter().chain(fields).map(|item| (item, false)));
-            if let Some(schema::Rest::Open(value)) = rest {
-                pending.push((value, false));
-            }
+            pending.extend(source.kind().children().map(|item| (item, false)));
         }
     }
 
     fn mention(
         &mut self,
-        key: Vec<u8>,
+        key: StructuralKey,
         source: &'s Parsed,
         definition: &str,
         cyclic: bool,
@@ -420,7 +396,6 @@ impl<'s> Sharing<'s> {
                     shape: self.current,
                     values: 0,
                     several: false,
-                    attached: false,
                     built: false,
                 });
                 (*entry.insert(self.shared.len() - 1), true)
@@ -446,14 +421,11 @@ impl<'s> Sharing<'s> {
         self.rewrite_within(value)
     }
 
-    fn rewrite_rest(&mut self, rest: &schema::Rest) -> Rest {
+    fn rewrite_rest(&mut self, rest: &schema::Rest<Parsed>) -> Rest {
         match rest {
             schema::Rest::Implicit => Rest::Implicit,
             schema::Rest::Closed => Rest::Closed,
-            schema::Rest::Open(value) => Rest::Open {
-                value: Box::new(self.rewrite(value)),
-                recursive: value.recursive(),
-            },
+            schema::Rest::Open(value) => Rest::Open(Box::new(self.rewrite(value))),
         }
     }
 
@@ -495,14 +467,6 @@ impl<'s> Sharing<'s> {
         }
     }
 
-    fn attach(&mut self, shared: usize) {
-        let shared = &mut self.shared[shared];
-        if !shared.attached {
-            shared.attached = true;
-            self.declared[shared.shape].push(shared.declaration);
-        }
-    }
-
     fn reference(&mut self, shared: usize) -> Type {
         self.references.push(shared);
         Type::Declared(self.shared[shared].declaration)
@@ -511,9 +475,9 @@ impl<'s> Sharing<'s> {
     fn build(&mut self) {
         self.references.reverse();
         while let Some(shared) = self.references.pop() {
-            self.attach(shared);
             let shared = &mut self.shared[shared];
             if !std::mem::replace(&mut shared.built, true) {
+                self.declared[shared.shape].push(shared.declaration);
                 let (declaration, source) = (shared.declaration, shared.source);
                 let waiting = self.references.len();
                 self.declarations.0[declaration.0].value = self.rewrite_within(source);

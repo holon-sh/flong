@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ptr;
 use std::rc::Rc;
@@ -22,13 +22,7 @@ pub struct Parsed {
 
 struct Node {
     kind: Kind,
-    key: RefCell<Key>,
-}
-
-struct Key {
-    digest: Option<[u8; 32]>,
-    unkeyed: Vec<usize>,
-    recursive: bool,
+    digest: OnceCell<[u8; 32]>,
 }
 
 pub enum Kind {
@@ -44,11 +38,11 @@ pub enum Kind {
     Tuple {
         prefix: Vec<Parsed>,
         min: i64,
-        rest: Rest,
+        rest: Rest<Parsed>,
     },
     Object {
-        fields: Vec<Field>,
-        rest: Rest,
+        fields: Vec<Field<Parsed>>,
+        rest: Rest<Parsed>,
     },
     Union(Vec<Parsed>),
     Intersection(Vec<Parsed>),
@@ -86,15 +80,17 @@ impl Literal {
     }
 }
 
-pub enum Rest {
+#[derive(PartialEq)]
+pub enum Rest<T> {
     Implicit,
     Closed,
-    Open(Parsed),
+    Open(T),
 }
 
-pub struct Field {
+#[derive(PartialEq)]
+pub struct Field<T> {
     pub name: String,
-    pub value: Parsed,
+    pub value: T,
     pub required: bool,
     pub tags: Vec<String>,
 }
@@ -110,21 +106,17 @@ pub struct Cyclic {
 pub struct ParsedShape {
     pub value: Parsed,
     pub named: BTreeMap<String, Parsed>,
-    pub declared: Vec<Parsed>,
 }
+
+pub type StructuralKey = (String, [u8; 32]);
 
 impl Parsed {
     fn new(kind: Kind) -> Parsed {
-        let key = key_of(&kind);
-        Parsed::keyed(kind, key)
-    }
-
-    fn keyed(kind: Kind, key: Key) -> Parsed {
         Parsed {
             definition: String::new(),
             node: Rc::new(Node {
                 kind,
-                key: RefCell::new(key),
+                digest: OnceCell::new(),
             }),
         }
     }
@@ -133,92 +125,201 @@ impl Parsed {
         &self.node.kind
     }
 
-    pub fn key(&self) -> Vec<u8> {
-        let mut key = self.definition.clone().into_bytes();
-        key.extend_from_slice(digest(&self.node.key.borrow()));
-        key
+    pub fn key(&self) -> StructuralKey {
+        let digest = self
+            .node
+            .digest
+            .get()
+            .copied()
+            .unwrap_or_else(|| hash_partial(self, &mut Map::default()).0.unwrap());
+        (self.definition.clone(), digest)
     }
-
-    pub fn recursive(&self) -> bool {
-        self.node.key.borrow().recursive
-    }
-
-    fn unkeyed(&self) -> bool {
-        !self.node.key.borrow().unkeyed.is_empty()
-    }
-}
-
-fn digest(key: &Key) -> &[u8] {
-    key.digest.as_ref().map_or(&[], |digest| digest.as_slice())
 }
 
 const DECLARED: u8 = 13;
 
-fn key_of(kind: &Kind) -> Key {
-    let mut encoding = vec![kind.code()];
-    let (mut unkeyed, mut recursive) = (Vec::new(), false);
-    let mut numbers = Map::default();
-    let mut member = |encoding: &mut Vec<u8>, member: &Parsed| {
-        let key = member.node.key.borrow();
-        recursive |= key.recursive;
-        append_string(encoding, member.definition.as_bytes());
-        append_key(encoding, &key, &mut |reference| {
-            *numbers.entry(reference).or_insert_with(|| {
-                unkeyed.push(reference);
-                unkeyed.len() - 1
-            })
-        });
-    };
-    match kind {
-        Kind::Literal(literal) => append_string(&mut encoding, literal.json.as_bytes()),
-        Kind::Tuple { min, .. } => append_uvarint(&mut encoding, *min as u64),
-        _ => {}
-    }
-    let (items, fields, rest) = kind.members();
-    append_uvarint(&mut encoding, items.len() as u64);
-    for item in items {
-        member(&mut encoding, item);
-    }
-    append_uvarint(&mut encoding, fields.len() as u64);
-    for field in fields {
-        append_string(&mut encoding, field.name.as_bytes());
-        encoding.extend_from_slice(if field.required { b"true" } else { b"false" });
-        append_uvarint(&mut encoding, field.tags.len() as u64);
-        for tag in &field.tags {
-            append_string(&mut encoding, tag.as_bytes());
-        }
-        member(&mut encoding, &field.value);
-    }
-    encoding.push(rest.map_or(0, Rest::code));
-    if let Some(Rest::Open(value)) = rest {
-        member(&mut encoding, value);
-    }
-    Key {
-        digest: Some(sha256::sum(&encoding)),
-        unkeyed,
-        recursive,
-    }
-}
+type PartialKey = (Option<[u8; 32]>, Vec<usize>);
 
-fn append_key(encoding: &mut Vec<u8>, key: &Key, number: &mut dyn FnMut(usize) -> usize) {
-    append_string(encoding, digest(key));
-    append_uvarint(encoding, key.unkeyed.len() as u64);
-    for &reference in &key.unkeyed {
-        append_uvarint(encoding, number(reference) as u64);
-    }
-}
-
-fn append_string(encoding: &mut Vec<u8>, text: &[u8]) {
-    append_uvarint(encoding, text.len() as u64);
+fn append_bytes(encoding: &mut Vec<u8>, text: &[u8]) {
+    encoding.extend_from_slice(&(text.len() as u64).to_le_bytes());
     encoding.extend_from_slice(text);
 }
 
-fn append_uvarint(encoding: &mut Vec<u8>, mut value: u64) {
-    while value >= 0x80 {
-        encoding.push(value as u8 | 0x80);
-        value >>= 7;
+fn append_partial(
+    encoding: &mut Vec<u8>,
+    digest: Option<&[u8; 32]>,
+    unkeyed: &[usize],
+    numbers: &mut Map<usize, usize>,
+    list: &mut Vec<usize>,
+) {
+    append_bytes(encoding, digest.map_or(&[], |digest| digest.as_slice()));
+    encoding.extend_from_slice(&(unkeyed.len() as u64).to_le_bytes());
+    for &reference in unkeyed {
+        let number = *numbers.entry(reference).or_insert_with(|| {
+            list.push(reference);
+            list.len() - 1
+        });
+        encoding.extend_from_slice(&(number as u64).to_le_bytes());
     }
-    encoding.push(value as u8);
+}
+
+fn hash_partial(value: &Parsed, cache: &mut Map<*const Node, PartialKey>) -> PartialKey {
+    if let Some(&digest) = value.node.digest.get() {
+        return (Some(digest), Vec::new());
+    }
+    if let Kind::Declared(CyclicId(id)) = *value.kind() {
+        return (None, vec![id]);
+    }
+    let pointer = Rc::as_ptr(&value.node);
+    if let Some(cached) = cache.get(&pointer) {
+        return cached.clone();
+    }
+    let kind = value.kind();
+    let mut encoding = vec![kind.code()];
+    let mut unkeyed = Vec::new();
+    let mut numbers = Map::default();
+    let mut member = |encoding: &mut Vec<u8>, child: &Parsed| {
+        append_bytes(encoding, child.definition.as_bytes());
+        let (digest, child_unkeyed) = hash_partial(child, cache);
+        append_partial(
+            encoding,
+            digest.as_ref(),
+            &child_unkeyed,
+            &mut numbers,
+            &mut unkeyed,
+        );
+    };
+    match kind {
+        Kind::Literal(literal) => append_bytes(&mut encoding, literal.json.as_bytes()),
+        Kind::Tuple { min, .. } => encoding.extend_from_slice(&(*min as u64).to_le_bytes()),
+        _ => {}
+    }
+    let (items, fields, rest) = kind.members();
+    encoding.extend_from_slice(&(items.len() as u64).to_le_bytes());
+    for item in items {
+        member(&mut encoding, item);
+    }
+    encoding.extend_from_slice(&(fields.len() as u64).to_le_bytes());
+    for field in fields {
+        append_bytes(&mut encoding, field.name.as_bytes());
+        encoding.push(u8::from(field.required));
+        encoding.extend_from_slice(&(field.tags.len() as u64).to_le_bytes());
+        for tag in &field.tags {
+            append_bytes(&mut encoding, tag.as_bytes());
+        }
+        member(&mut encoding, &field.value);
+    }
+    encoding.push(match rest {
+        None | Some(Rest::Implicit) => 0,
+        Some(Rest::Closed) => 1,
+        Some(Rest::Open(_)) => 2,
+    });
+    if let Some(Rest::Open(value)) = rest {
+        member(&mut encoding, value);
+    }
+    let digest = sha256::sum(&encoding);
+    if unkeyed.is_empty() {
+        let _ = value.node.digest.set(digest);
+        return (Some(digest), Vec::new());
+    }
+    let key = (Some(digest), unkeyed);
+    cache.insert(pointer, key.clone());
+    key
+}
+
+fn collect_deps(
+    value: &Parsed,
+    base: usize,
+    seen: &mut Map<*const Node, ()>,
+    deps: &mut Vec<usize>,
+) {
+    if let Kind::Declared(CyclicId(id)) = *value.kind() {
+        if id >= base {
+            deps.push(id - base);
+        }
+    } else if seen.insert(Rc::as_ptr(&value.node), ()).is_none() {
+        for child in value.kind().children() {
+            collect_deps(child, base, seen, deps);
+        }
+    }
+}
+
+fn sccs(edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    let mut state = vec![0; edges.len()];
+    let (mut open, mut out) = (Vec::new(), Vec::new());
+    for start in 0..edges.len() {
+        if state[start] != 0 {
+            continue;
+        }
+        open.push(start);
+        state[start] = open.len();
+        let mut frames = vec![(start, 0, open.len(), usize::MAX)];
+        while let Some((v, next, index, low)) = frames.last_mut() {
+            let (v, index) = (*v, *index);
+            if let Some(&w) = edges[v].get(*next) {
+                *next += 1;
+                if state[w] == 0 {
+                    open.push(w);
+                    let wi = open.len();
+                    state[w] = wi;
+                    frames.push((w, 0, wi, usize::MAX));
+                } else if state[w] != usize::MAX {
+                    *low = (*low).min(state[w]);
+                }
+            } else {
+                let low = *low;
+                frames.pop();
+                if low >= index {
+                    let scc: Vec<usize> = open.drain(index - 1..).collect();
+                    for &member in &scc {
+                        state[member] = usize::MAX;
+                    }
+                    out.push(scc);
+                }
+                if let Some(parent) = frames.last_mut() {
+                    parent.3 = parent.3.min(low);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn settle_cyclic(cyclic: &[Cyclic], base: usize, mentions: &[Parsed]) {
+    let edges: Vec<Vec<usize>> = (base..cyclic.len())
+        .map(|id| {
+            let (mut seen, mut deps) = (Map::default(), Vec::new());
+            collect_deps(&cyclic[id].value, base, &mut seen, &mut deps);
+            deps
+        })
+        .collect();
+    for scc in sccs(&edges) {
+        let mut cache = Map::default();
+        let body_keys: Map<usize, PartialKey> = scc
+            .iter()
+            .map(|&m| (base + m, hash_partial(&cyclic[base + m].value, &mut cache)))
+            .collect();
+        for &m in &scc {
+            let root = base + m;
+            let mut members = vec![root];
+            let mut numbers = Map::from_iter([(root, 0usize)]);
+            let mut encoding = vec![DECLARED];
+            let mut i = 0;
+            while let Some(&id) = members.get(i) {
+                append_bytes(&mut encoding, cyclic[id].definition.as_bytes());
+                let (digest, unkeyed) = &body_keys[&id];
+                append_partial(
+                    &mut encoding,
+                    digest.as_ref(),
+                    unkeyed,
+                    &mut numbers,
+                    &mut members,
+                );
+                i += 1;
+            }
+            let _ = mentions[m].node.digest.set(sha256::sum(&encoding));
+        }
+    }
 }
 
 impl Kind {
@@ -241,7 +342,7 @@ impl Kind {
         }
     }
 
-    pub fn members(&self) -> (&[Parsed], &[Field], Option<&Rest>) {
+    fn members(&self) -> (&[Parsed], &[Field<Parsed>], Option<&Rest<Parsed>>) {
         match self {
             Kind::Array(item) => (std::slice::from_ref(item), &[], None),
             Kind::Tuple { prefix, rest, .. } => (prefix, &[], Some(rest)),
@@ -258,15 +359,17 @@ impl Kind {
             | Kind::Declared(_) => (&[], &[], None),
         }
     }
-}
 
-impl Rest {
-    fn code(&self) -> u8 {
-        match self {
-            Rest::Implicit => 0,
-            Rest::Closed => 1,
-            Rest::Open(_) => 2,
-        }
+    pub fn children(&self) -> impl Iterator<Item = &Parsed> {
+        let (items, fields, rest) = self.members();
+        let rest = match rest {
+            Some(Rest::Open(value)) => Some(value),
+            _ => None,
+        };
+        items
+            .iter()
+            .chain(fields.iter().map(|field| &field.value))
+            .chain(rest)
     }
 }
 
@@ -275,25 +378,23 @@ pub fn parse_shape(
     cyclic: &mut Vec<Cyclic>,
     tagged: bool,
 ) -> Result<ParsedShape, Refusal> {
+    let base = cyclic.len();
     let mut parser = Parser {
         root,
         tagged,
         located: Map::default(),
         references: Vec::new(),
-        open: Vec::new(),
         deepest: 0,
-        waiting: Vec::new(),
-        recursive: Vec::new(),
+        mentions: Vec::new(),
         cyclic,
     };
-    let whole = parser.place(root, "", "#".into());
+    let whole = parser.place(root, "");
     let mut definitions = Vec::new();
     if let Value::Object(object) = root {
         for section in ["definitions", "$defs"] {
             if let Some(Value::Object(defined)) = object.get(section) {
                 for (name, definition) in defined {
-                    let pointer = format!("#/{section}/{}", escape_pointer_token(name));
-                    definitions.push((name, parser.place(definition, name, pointer)));
+                    definitions.push((name, parser.place(definition, name)));
                 }
             }
         }
@@ -316,31 +417,10 @@ pub fn parse_shape(
     for (name, definition) in definitions {
         named.insert(name.clone(), parser.expand(definition, 0)?);
     }
-    let mut recursive: Vec<(&str, usize)> = parser
-        .references
-        .iter()
-        .filter_map(|reference| match reference.cached {
-            Cached::Declared(recursive) => Some((&*reference.pointer, recursive)),
-            Cached::Empty | Cached::Inline { .. } => None,
-        })
-        .collect();
-    recursive.sort_unstable();
-    let declared = recursive
-        .into_iter()
-        .map(|(_, recursive)| parser.recursive[recursive].mention.clone())
-        .collect();
-    Ok(ParsedShape {
-        value,
-        named,
-        declared,
-    })
-}
-
-fn escape_pointer_token(token: &str) -> Cow<'_, str> {
-    if !token.bytes().any(|byte| matches!(byte, b'~' | b'/')) {
-        return token.into();
+    if !parser.mentions.is_empty() {
+        settle_cyclic(parser.cyclic, base, &parser.mentions);
     }
-    token.replace('~', "~0").replace('/', "~1").into()
+    Ok(ParsedShape { value, named })
 }
 
 fn decode_fragment(fragment: &str) -> Option<Cow<'_, str>> {
@@ -383,7 +463,11 @@ pub fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)
         let step = match target {
             Value::Object(object) => {
                 target = object.get(&*token)?;
-                escape_pointer_token(&token)
+                if token.contains(['~', '/']) {
+                    token.replace('~', "~0").replace('/', "~1").into()
+                } else {
+                    token
+                }
             }
             Value::Array(items) => {
                 if token.starts_with('+') || (token.starts_with('0') && token.len() != 1) {
@@ -463,26 +547,13 @@ enum State {
 
 enum Cached {
     Empty,
-    Declared(usize),
+    Declared(Parsed),
     Inline { value: Parsed, span: usize },
-}
-
-struct Recursive {
-    cyclic: CyclicId,
-    mention: Parsed,
-    open: bool,
-    awaits: usize,
-}
-
-enum Waiting {
-    Value(Parsed),
-    Recursive { root: usize, inside: Vec<Waiting> },
 }
 
 struct Reference<'a> {
     target: &'a Value,
     definition: String,
-    pointer: Box<str>,
     state: State,
     stack_index: usize,
     cached: Cached,
@@ -501,20 +572,17 @@ struct Parser<'a, 'c> {
     tagged: bool,
     located: Map<*const Value, usize>,
     references: Vec<Reference<'a>>,
-    open: Vec<usize>,
     deepest: usize,
-    waiting: Vec<Waiting>,
-    recursive: Vec<Recursive>,
+    mentions: Vec<Parsed>,
     cyclic: &'c mut Vec<Cyclic>,
 }
 
 impl<'a> Parser<'a, '_> {
-    fn place(&mut self, target: &'a Value, definition: &str, pointer: String) -> usize {
+    fn place(&mut self, target: &'a Value, definition: &str) -> usize {
         *self.located.entry(target).or_insert_with(|| {
             self.references.push(Reference {
                 target,
                 definition: definition.to_string(),
-                pointer: pointer.into_boxed_str(),
                 state: State::Unchecked,
                 stack_index: 0,
                 cached: Cached::Empty,
@@ -530,10 +598,10 @@ impl<'a> Parser<'a, '_> {
         let Some((target, pointer)) = locate(self.root, fragment) else {
             refuse!("unresolved schema reference: {name}");
         };
-        let id = self.place(target, "", pointer);
+        let id = self.place(target, "");
         let found = &mut self.references[id];
         if found.definition.is_empty() {
-            found.definition = found.pointer.to_string();
+            found.definition = pointer;
         }
         Ok(id)
     }
@@ -568,30 +636,18 @@ impl<'a> Parser<'a, '_> {
                 definition: String::new(),
                 value: Parsed::new(Kind::Unknown),
             });
-            let recursive = self.recursive.len();
-            self.recursive.push(Recursive {
-                cyclic,
-                mention: Parsed::keyed(
-                    Kind::Declared(cyclic),
-                    Key {
-                        digest: None,
-                        unkeyed: vec![recursive],
-                        recursive: true,
-                    },
-                ),
-                open: true,
-                awaits: recursive,
-            });
-            self.references[id].cached = Cached::Declared(recursive);
+            let mention = Parsed::new(Kind::Declared(cyclic));
+            self.mentions.push(mention.clone());
+            self.references[id].cached = Cached::Declared(mention);
         }
-        if let Cached::Declared(recursive) = self.references[id].cached {
-            return Ok(self.recursive[recursive].mention.clone());
+        if let Cached::Declared(mention) = &self.references[id].cached {
+            return Ok(mention.clone());
         }
         if self.references[id].state == State::Unchecked {
             self.connect(id, target);
         }
         if self.references[id].state == State::SelfDefined {
-            return Ok(self.fresh(Kind::Unknown));
+            return Ok(Parsed::new(Kind::Unknown));
         }
         if let Cached::Inline { value, span } = &self.references[id].cached {
             let (value, peak) = (value.clone(), depth + span - 1);
@@ -599,7 +655,6 @@ impl<'a> Parser<'a, '_> {
             return Ok(value);
         }
         let state = self.references[id].state;
-        let mark = self.waiting.len();
         if state == State::Target {
             self.references[id].state = State::Expanding;
         }
@@ -614,12 +669,14 @@ impl<'a> Parser<'a, '_> {
         if state == State::Target && !definition.is_empty() {
             value.definition = definition.clone();
         }
-        if let Cached::Declared(recursive) = self.references[id].cached {
+        if let Cached::Declared(mention) = &self.references[id].cached {
+            let Kind::Declared(cyclic) = *mention.kind() else {
+                unreachable!()
+            };
             let definition = std::mem::take(&mut value.definition);
-            self.cyclic[self.recursive[recursive].cyclic.0] = Cyclic { definition, value };
+            self.cyclic[cyclic.0] = Cyclic { definition, value };
             self.deepest = outer;
-            self.settle(recursive, mark);
-            return Ok(self.recursive[recursive].mention.clone());
+            return Ok(mention.clone());
         }
         self.references[id].cached = Cached::Inline {
             value: value.clone(),
@@ -628,115 +685,9 @@ impl<'a> Parser<'a, '_> {
         Ok(value)
     }
 
-    fn settle(&mut self, root: usize, mark: usize) {
-        self.recursive[root].open = false;
-        let inside = self.waiting.split_off(mark);
-        if let Some(open) = self.awaited(root) {
-            self.recursive[root].awaits = open;
-            self.waiting.push(Waiting::Recursive { root, inside });
-            return;
-        }
-        let (digest, members) = self.declaration_key(root);
-        for (i, &member) in members.iter().enumerate() {
-            let digest = if i == 0 {
-                digest
-            } else {
-                self.declaration_key(member).0
-            };
-            *self.recursive[member].mention.node.key.borrow_mut() = Key {
-                digest: Some(digest),
-                unkeyed: Vec::new(),
-                recursive: true,
-            };
-        }
-        self.settle_inside(inside);
-    }
-
-    fn settle_inside(&mut self, inside: Vec<Waiting>) {
-        for waiting in inside {
-            match waiting {
-                Waiting::Value(value) => {
-                    let key = key_of(value.kind());
-                    *value.node.key.borrow_mut() = key;
-                    self.wait(value);
-                }
-                Waiting::Recursive { root, inside } => {
-                    let mark = self.waiting.len();
-                    let recursive = &mut self.recursive[root];
-                    let open = recursive.mention.unkeyed();
-                    if open {
-                        recursive.open = true;
-                        recursive.awaits = root;
-                    }
-                    self.settle_inside(inside);
-                    if open {
-                        self.settle(root, mark);
-                    }
-                }
-            }
-        }
-    }
-
-    fn awaited(&self, root: usize) -> Option<usize> {
-        let mut reached = vec![root];
-        let mut known = BTreeSet::from([root]);
-        while let Some(member) = reached.pop() {
-            let body = &self.cyclic[self.recursive[member].cyclic.0].value;
-            for &next in &body.node.key.borrow().unkeyed {
-                let mut awaits = self.recursive[next].awaits;
-                while awaits != self.recursive[awaits].awaits {
-                    awaits = self.recursive[awaits].awaits;
-                }
-                if self.recursive[awaits].open {
-                    return Some(awaits);
-                }
-                if known.insert(next) {
-                    reached.push(next);
-                }
-            }
-        }
-        None
-    }
-
-    fn wait(&mut self, value: Parsed) {
-        if value.unkeyed() {
-            self.waiting.push(Waiting::Value(value));
-        }
-    }
-
-    fn declaration_key(&self, root: usize) -> ([u8; 32], Vec<usize>) {
-        let mut members = vec![root];
-        let mut numbers: Map<usize, usize> = Map::default();
-        numbers.insert(root, 0);
-        let mut encoding = vec![DECLARED];
-        let mut i = 0;
-        while let Some(&member) = members.get(i) {
-            let declared = &self.cyclic[self.recursive[member].cyclic.0];
-            append_string(&mut encoding, declared.definition.as_bytes());
-            append_key(
-                &mut encoding,
-                &declared.value.node.key.borrow(),
-                &mut |reference| {
-                    *numbers.entry(reference).or_insert_with(|| {
-                        members.push(reference);
-                        members.len() - 1
-                    })
-                },
-            );
-            i += 1;
-        }
-        (sha256::sum(&encoding), members)
-    }
-
-    fn fresh(&mut self, kind: Kind) -> Parsed {
-        let value = Parsed::new(kind);
-        self.wait(value.clone());
-        value
-    }
-
-    fn frame(&mut self, reference: usize, target: &'a Value) -> Frame<'a> {
-        self.open.push(reference);
-        let index = self.open.len();
+    fn frame(&mut self, open: &mut Vec<usize>, reference: usize, target: &'a Value) -> Frame<'a> {
+        open.push(reference);
+        let index = open.len();
         self.references[reference].stack_index = index;
         Frame {
             index,
@@ -748,7 +699,8 @@ impl<'a> Parser<'a, '_> {
     }
 
     fn connect(&mut self, reference: usize, target: &'a Value) {
-        let mut frames = vec![self.frame(reference, target)];
+        let mut open = Vec::new();
+        let mut frames = vec![self.frame(&mut open, reference, target)];
         while let Some(frame) = frames.last_mut() {
             if let Some(&name) = frame.names.get(frame.next) {
                 frame.next += 1;
@@ -757,7 +709,7 @@ impl<'a> Parser<'a, '_> {
                     if found.stack_index != 0 {
                         frame.low = frame.low.min(found.stack_index);
                     } else if found.state == State::Unchecked {
-                        let child = self.frame(next, found.target);
+                        let child = self.frame(&mut open, next, found.target);
                         frames.push(child);
                     }
                 }
@@ -773,7 +725,7 @@ impl<'a> Parser<'a, '_> {
                     (false, true) => State::Alias,
                     (false, false) => State::Target,
                 };
-                for member in self.open.drain(index - 1..) {
+                for member in open.drain(index - 1..) {
                     self.references[member].state = state;
                     self.references[member].stack_index = 0;
                 }
@@ -795,8 +747,8 @@ impl<'a> Parser<'a, '_> {
         self.enter(depth)?;
         match schema {
             Value::Object(object) => self.object(object, depth),
-            Value::Bool(false) => Ok(self.fresh(Kind::Never)),
-            Value::Bool(true) => Ok(self.fresh(Kind::Unknown)),
+            Value::Bool(false) => Ok(Parsed::new(Kind::Never)),
+            Value::Bool(true) => Ok(Parsed::new(Kind::Unknown)),
             _ => refuse!("schema must be an object or boolean"),
         }
     }
@@ -831,7 +783,7 @@ impl<'a> Parser<'a, '_> {
             {
                 return Ok(only.clone());
             }
-            return Ok(self.fresh(if union {
+            return Ok(Parsed::new(if union {
                 Kind::Union(types)
             } else {
                 Kind::Intersection(types)
@@ -842,24 +794,24 @@ impl<'a> Parser<'a, '_> {
         if !union {
             all.extend(types.into_iter().filter(|value| !unknown(value)));
         } else if !types.iter().any(unknown) {
-            all.push(self.fresh(Kind::Union(types)));
+            all.push(Parsed::new(Kind::Union(types)));
         }
         if all.len() == 1 {
             return Ok(all.remove(0));
         }
-        Ok(self.fresh(Kind::Intersection(all)))
+        Ok(Parsed::new(Kind::Intersection(all)))
     }
 
     fn own(&mut self, object: &Object, depth: usize) -> Result<Parsed, Refusal> {
         if let Some(value) = object.get("const") {
-            return Ok(self.fresh(Kind::Literal(Literal::of(value))));
+            return Ok(Parsed::new(Kind::Literal(Literal::of(value))));
         }
         if let Some(Value::Array(values)) = object.get("enum") {
             let literals = values
                 .iter()
                 .map(|value| Parsed::new(Kind::Literal(Literal::of(value))))
                 .collect();
-            return Ok(self.fresh(Kind::Union(literals)));
+            return Ok(Parsed::new(Kind::Union(literals)));
         }
         let names = match object.get("type") {
             Some(Value::Array(names)) => names,
@@ -874,7 +826,7 @@ impl<'a> Parser<'a, '_> {
                 types.push(self.named(object, name, depth + 1)?);
             }
         }
-        Ok(self.fresh(Kind::Union(types)))
+        Ok(Parsed::new(Kind::Union(types)))
     }
 
     fn named(
@@ -883,7 +835,7 @@ impl<'a> Parser<'a, '_> {
         name: Option<&str>,
         depth: usize,
     ) -> Result<Parsed, Refusal> {
-        Ok(self.fresh(match name {
+        Ok(Parsed::new(match name {
             Some("string") => Kind::String,
             Some("integer") => Kind::Integer,
             Some("number") => Kind::Number,
@@ -909,10 +861,10 @@ impl<'a> Parser<'a, '_> {
                 Some(Value::Number(text)) => count(text),
                 _ => 0,
             };
-            return Ok(self.fresh(Kind::Tuple { prefix, min, rest }));
+            return Ok(Parsed::new(Kind::Tuple { prefix, min, rest }));
         }
         let item = self.parse(object.get("items").unwrap_or(&TRUE), depth + 1)?;
-        Ok(self.fresh(Kind::Array(item)))
+        Ok(Parsed::new(Kind::Array(item)))
     }
 
     fn fields(&mut self, object: &Object, depth: usize) -> Result<Parsed, Refusal> {
@@ -950,7 +902,7 @@ impl<'a> Parser<'a, '_> {
             Rest::Implicit if titled => Rest::Closed,
             rest => rest,
         };
-        let mut value = self.fresh(Kind::Object { fields, rest });
+        let mut value = Parsed::new(Kind::Object { fields, rest });
         if let Some(Value::String(title)) = object.get("title")
             && titled
         {
@@ -959,7 +911,7 @@ impl<'a> Parser<'a, '_> {
         Ok(value)
     }
 
-    fn rest(&mut self, value: Option<&Value>, depth: usize) -> Result<Rest, Refusal> {
+    fn rest(&mut self, value: Option<&Value>, depth: usize) -> Result<Rest<Parsed>, Refusal> {
         match value {
             None => Ok(Rest::Implicit),
             Some(Value::Bool(false)) => Ok(Rest::Closed),

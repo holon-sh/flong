@@ -121,16 +121,10 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
                     out.push_str(separator);
                     out.push_str("unknown[]");
                 }
-                Rest::Open { value, recursive } => {
-                    let (open, close) = if *recursive {
-                        ("", "[]")
-                    } else {
-                        ("Array<", ">")
-                    };
+                Rest::Open(value) => {
                     out.push_str(separator);
-                    out.push_str(open);
                     write_type(out, value, scope);
-                    out.push_str(close);
+                    out.push_str("[]");
                 }
             }
             out.push(']');
@@ -138,9 +132,7 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
         Type::Object { fields, rest } => {
             let item = match rest {
                 Rest::Closed => None,
-                Rest::Implicit | Rest::Open { .. } => {
-                    Some(value.map_value().unwrap_or(&Type::Unknown))
-                }
+                Rest::Implicit | Rest::Open(_) => Some(value.map_value().unwrap_or(&Type::Unknown)),
             };
             write_object(out, fields, item, scope);
         }

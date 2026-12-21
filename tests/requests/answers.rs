@@ -525,6 +525,11 @@ fn a_value_a_reference_names_is_declared_under_the_name_of_its_place() {
             ),
             vec!["Value", "X"],
         ),
+        (
+            r##"{"type": "object", "properties": {"group/properties/node": {"type": "object", "properties": {"next": {"$ref": "#/properties/group~1properties~1node"}}}, "group": {"type": "object", "properties": {"node": {"type": "object", "properties": {"next": {"$ref": "#/properties/group/properties/node"}}}}}}}"##
+                .to_string(),
+            vec!["PropertiesGroup1properties1node", "PropertiesGroupPropertiesNode"],
+        ),
     ] {
         let types = types("typescript", &schema);
         let names = names.into_iter().collect();
