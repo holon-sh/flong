@@ -1,5 +1,3 @@
-mod findings;
-mod osc;
 mod project;
 mod server;
 mod shell;
@@ -59,23 +57,20 @@ fn servers<'a>(words: &[&'a str]) -> Result<Vec<Server<'a>>, Failure> {
     words.iter().map(|word| Server::parse(word)).collect()
 }
 
-type Work<'a> = Box<dyn FnOnce() -> Result<String, Failure> + 'a>;
-
 fn command(words: &[String]) -> Option<Result<(), Failure>> {
     let (verb, rest) = words.split_first()?;
     let (dir, words) = parse(rest)?;
     let here = dir.unwrap_or(Path::new("."));
-    let work: Work = match (verb.as_str(), dir, words.is_empty()) {
-        ("generate", _, false) => {
-            Box::new(|| servers(&words).and_then(|servers| project::generate(here, &servers)))
-        }
-        ("check", _, true) => Box::new(|| project::check(here)),
+    match (verb.as_str(), dir, words.is_empty()) {
+        ("generate", _, false) => Some(shell::session(|| {
+            project::generate(here, &servers(&words)?)
+        })),
+        ("check", _, true) => Some(shell::session(|| project::check(here))),
         ("check", None, false) => {
-            Box::new(|| servers(&words).and_then(|servers| findings::check(&servers)))
+            Some(shell::session(|| project::check_servers(&servers(&words)?)))
         }
-        _ => return None,
-    };
-    Some(shell::session(work))
+        _ => None,
+    }
 }
 
 fn main() -> ExitCode {

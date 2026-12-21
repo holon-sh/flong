@@ -11,7 +11,7 @@ use crate::schema::{self, Kind as Schema, LiteralKind, Parsed};
 use crate::share::{
     Catalog, Declaration, DeclarationId, Declarations, Field, Merged, Rest, Returns, Scope, Type,
 };
-use crate::tools::{Doc, Refusal, Tools, doc, hint_section, paragraphs, plain, section};
+use crate::tools::{Doc, Refusal, Tools, doc, paragraphs, plain, section};
 
 const RAW_MESSAGE: &str = "json.RawMessage";
 
@@ -178,11 +178,6 @@ fn go_struct<'n>(mut names: impl ExactSizeIterator<Item = &'n str>, open: bool) 
         })
 }
 
-fn null(value: &Type) -> bool {
-    matches!(value, Type::Null)
-        || matches!(value, Type::Literal(literal) if literal.kind == LiteralKind::Null)
-}
-
 fn fixed(value: &Type) -> Option<&'static str> {
     match value {
         Type::String => Some("string"),
@@ -195,7 +190,7 @@ fn fixed(value: &Type) -> Option<&'static str> {
             LiteralKind::Null | LiteralKind::Composite => None,
         },
         Type::Object { fields, rest } => {
-            let open = matches!(rest, Rest::Open { .. });
+            let open = matches!(rest, Rest::Open(_));
             let typed = go_struct(fields.iter().map(|field| field.name.as_str()), open)
                 || value.map_value().is_some();
             (!typed).then_some("map[string]json.RawMessage")
@@ -211,7 +206,9 @@ fn alternative(value: &Type) -> (Option<&Type>, bool) {
     };
     let (mut chosen, mut nullable) = (None, false);
     for item in items {
-        if null(item) {
+        if matches!(item, Type::Null)
+            || matches!(item, Type::Literal(literal) if literal.kind == LiteralKind::Null)
+        {
             nullable = true;
         } else if *item != Type::Never {
             let (Some(value), item_nullable) = alternative(item) else {
@@ -435,14 +432,15 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> St
             arguments,
             returns,
         } = doc(tool);
-        let item = |path: &str, note: &str| format!("  - {path}: {note}");
         let lines = paragraphs([
             description,
-            section(&["Arguments:"], &arguments, item),
-            section(&["Returns:"], &returns, |path, note| {
-                item(&format!("{within}{path}"), note)
+            section(&["Arguments:"], &arguments, |note| {
+                format!("  - {}: {}", note.path, note.text())
             }),
-            hint_section(&hints, |hint| format!("  - {hint}")),
+            section(&["Returns:"], &returns, |note| {
+                format!("  - {within}{}: {}", note.path, note.text())
+            }),
+            section(&["Hints:"], &hints, |hint| format!("  - {hint}")),
         ]);
         let lead = vec![format!("{method} calls the {} tool.", plain(name))];
         let lines = if lines.is_empty() {

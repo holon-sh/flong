@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::iter;
 
 use crate::hints::Hints;
 use crate::json::{Object, Reader, Value, encode, quoted};
@@ -24,13 +23,10 @@ pub struct Tool {
 
 pub type Tools = BTreeMap<String, Tool>;
 
-fn valid_mcp_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 1024 && !name.contains(['\0', '\r', '\n'])
-}
-
+/// Validates a tool's name and schemas, checking its input schema's [type](https://json-schema.org/draft/2020-12/json-schema-validation#section-6.1.1).
 pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
     let name = listed.name;
-    if !valid_mcp_name(&name) {
+    if name.is_empty() || name.len() > 1024 || name.contains(['\0', '\r', '\n']) {
         refuse!("tool name {} is not a valid MCP name", quoted(&name));
     }
     let Some(Value::Object(input)) = &mut listed.input else {
@@ -46,13 +42,15 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
         refuse!("{name}: inputSchema must have type object");
     }
     let input = Value::Object(std::mem::take(input));
-    let tool = Tool {
-        description: listed.description,
-        input,
-        output: listed.output,
-        hints: listed.hints,
-    };
-    Ok((name, tool))
+    Ok((
+        name,
+        Tool {
+            description: listed.description,
+            input,
+            output: listed.output,
+            hints: listed.hints,
+        },
+    ))
 }
 
 pub fn decode_tools(listed: Vec<wire::Tool>) -> Result<Tools, Refusal> {
@@ -104,13 +102,13 @@ const TYPED: [&str; 16] = [
 ];
 
 pub struct Note {
-    path: String,
+    pub path: String,
     description: String,
     facts: Vec<String>,
 }
 
 impl Note {
-    fn text(&self) -> String {
+    pub fn text(&self) -> String {
         if self.facts.is_empty() {
             return self.description.clone();
         }
@@ -159,25 +157,14 @@ pub fn doc(tool: &Tool) -> Doc {
     }
 }
 
-pub fn section(lead: &[&str], notes: &Notes, item: impl Fn(&str, &str) -> String) -> Vec<String> {
-    if notes.is_empty() {
+pub fn section<T>(lead: &[&str], items: &[T], item: impl Fn(&T) -> String) -> Vec<String> {
+    if items.is_empty() {
         return Vec::new();
     }
-    let items = notes.iter().map(|note| item(&note.path, &note.text()));
     lead.iter()
         .map(|line| line.to_string())
-        .chain(items)
+        .chain(items.iter().map(item))
         .collect()
-}
-
-// The hints that hold, a section of their own for a target with no tags for
-// them.
-pub fn hint_section(hints: &[&str], item: impl Fn(&str) -> String) -> Vec<String> {
-    if hints.is_empty() {
-        return Vec::new();
-    }
-    let items = hints.iter().map(|hint| item(hint));
-    iter::once("Hints:".to_string()).chain(items).collect()
 }
 
 pub fn paragraphs<const N: usize>(blocks: [Vec<String>; N]) -> Vec<String> {
@@ -316,7 +303,7 @@ fn tag_value(value: &Value) -> String {
 
 fn json(text: &str) -> bool {
     let mut reader = Reader::new(text.as_bytes());
-    reader.skip().and_then(|()| reader.end()).is_ok()
+    reader.value().and_then(|_| reader.end()).is_ok()
 }
 
 fn referenced<'v>(

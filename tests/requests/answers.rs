@@ -208,23 +208,19 @@ fn check_answers_each_quality_rule_a_tool_breaks_without_refusing() {
 }
 
 #[test]
-fn an_input_schema_without_a_type_is_an_object_schema() {
+fn check_and_generate_agree_on_input_schema_type() {
     let typed = input("go", r#"{"type": "object"}"#);
     assert_eq!(files(&input("go", "{}")), files(&typed));
-}
-
-#[test]
-fn check_and_generate_agree_on_what_a_tool_is() {
-    for input in [
-        r#"{"Type": "object"}"#,
-        r#"{"type": "object", "TYPE": "string"}"#,
-        r#"{"type": "string", "type": "object"}"#,
-        r#"{"type": "object", "type": "string"}"#,
-        r#"{"type": "object", "type": null}"#,
+    for (schema, valid) in [
+        (r#"{"Type": "object"}"#, true),
+        (r#"{"type": "object", "TYPE": "string"}"#, true),
+        (r#"{"type": "string", "type": "object"}"#, true),
+        (r#"{"type": "object", "type": "string"}"#, false),
+        (r#"{"type": "object", "type": null}"#, false),
     ] {
-        let checked = run(&check(&tool(input)));
-        let generated = run(&generate("go", "x", &tool(input)));
-        assert_eq!(checked.is_ok(), generated.is_ok(), "{input}");
+        let checked = run(&check(&tool(schema))).is_ok();
+        let generated = run(&generate("go", "x", &tool(schema))).is_ok();
+        assert_eq!((checked, generated), (valid, valid), "{schema}");
     }
 }
 

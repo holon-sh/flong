@@ -12,8 +12,8 @@ use crate::share::{
     Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Returns, Scope, Type,
 };
 use crate::tools::{
-    Doc, Refusal, Tool, Tools, description_lines, doc, encode_tools, hint_section, paragraphs,
-    plain, section, summary,
+    Doc, Refusal, Tool, Tools, description_lines, doc, encode_tools, paragraphs, plain, section,
+    summary,
 };
 
 pub const KEYWORDS: [&str; 35] = [
@@ -564,34 +564,30 @@ fn write_method(
     };
     let overload = format!("    @{}overload\n", spelling.typing);
     let decorator = if arguments.len() > 1 { &overload } else { "" };
-    let hints = hint_section(&tool.hints.held(), hint);
+    let hints = section(&["Hints:"], &tool.hints.held(), |h| format!("    {h}"));
     let summary = docstring(
         &paragraphs([Vec::from_iter(summary(tool)), hints.clone()]),
         8,
         0,
     );
-    let summary = if summary.is_empty() {
-        " ...".into()
-    } else {
-        summary
+    let summary = if summary.is_empty() { " ..." } else { &summary };
+    let declare = |(i, arg): (usize, &String)| {
+        let body = if i == 0 { summary } else { " ..." };
+        format!("{decorator}{}{body}", signature(arg, declared))
     };
-    let declare = |(i, argument): (usize, &String)| {
-        let body = if i == 0 { &summary } else { " ..." };
-        format!("{decorator}{}{body}", signature(argument, declared))
-    };
-    let stub = arguments.iter().enumerate().map(declare);
-    let stub = stub.collect::<Vec<_>>().join("\n");
+    let stub: Vec<String> = arguments.iter().enumerate().map(declare).collect();
+    let stub = stub.join("\n");
     let (overloads, argument) = match arguments {
         [argument] => (String::new(), argument.clone()),
-        arguments => {
-            let overloads = arguments
+        arguments => (
+            arguments
                 .iter()
-                .map(|argument| format!("{overload}{} ...\n", signature(argument, &returned)));
-            (overloads.collect(), format!("{}object", spelling.builtins))
-        }
+                .map(|arg| format!("{overload}{} ...\n", signature(arg, &returned)))
+                .collect(),
+            format!("{}object", spelling.builtins),
+        ),
     };
-    let about = paragraphs([description_lines(tool), hints]);
-    let docstring = docstring(&about, 8, 0);
+    let docstring = docstring(&paragraphs([description_lines(tool), hints]), 8, 0);
     let defined = format!(
         "{overloads}{}{docstring}\n        return {result}",
         signature(&argument, &returned)
@@ -608,20 +604,19 @@ fn write_doc(method: &str, tool: &Tool, whole: bool) -> Option<String> {
         arguments,
         returns,
     } = doc(tool);
-    let item = |path: &str, note: &str| format!("    {path}: {note}");
-    let arguments = section(&["Args:"], &arguments, item);
     let within = if whole { "structured_content." } else { "" };
-    let field = |path: &str, note: &str| item(&format!("{within}{path}"), note);
-    let returns = section(&["Returns:"], &returns, field);
-    let hints = hint_section(&hints, hint);
-    let lines = paragraphs([description, arguments, returns, hints]);
+    let lines = paragraphs([
+        description,
+        section(&["Args:"], &arguments, |n| {
+            format!("    {}: {}", n.path, n.text())
+        }),
+        section(&["Returns:"], &returns, |n| {
+            format!("    {within}{}: {}", n.path, n.text())
+        }),
+        section(&["Hints:"], &hints, |h| format!("    {h}")),
+    ]);
     let docstring = docstring(&lines, 4, 4);
     (!docstring.is_empty()).then(|| format!("    {method} = _Client.{method}{docstring}"))
-}
-
-// A Google-style section entry.
-fn hint(name: &str) -> String {
-    format!("    {name}")
 }
 
 fn declare_caller(spelling: Spelling) -> String {

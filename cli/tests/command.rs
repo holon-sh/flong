@@ -295,45 +295,36 @@ fn a_url_that_answers_in_a_session_with_events_is_listed() {
 }
 
 #[test]
-fn a_url_gets_its_servers_token_from_the_environment() {
-    let project = Project::new("token", &[("go.mod", GO_MOD)]);
-    for mode in ["unauthorized", "forbidden"] {
+fn http_servers_authenticate_default_to_http_for_host_port_and_hint_on_tls_mismatch() {
+    let project = Project::new("http", &[("go.mod", GO_MOD)]);
+    let server = HttpServer::start("unauthorized");
+    let https = server.1.replacen("http://", "https://", 1);
+    let outcome = project.generate(&[&format!("orders={https}")]);
+    outcome.exits(2).names(&https);
+    outcome.names(&server.1);
+    assert!(!project.0.join("clients").exists());
+
+    let forbidden = HttpServer::start("forbidden");
+    for url in [server.1.as_str(), forbidden.1.as_str()] {
         const TOKEN: &str = "MY_ORDERS_MCP_TOKEN";
-        let server = HttpServer::start(mode);
-        let named = format!("my-orders={}", server.1);
+        let named = format!("my-orders={url}");
         let token = |value| project.generate_with(&[&named], &[(TOKEN, value)]);
         project.generate(&[&named]).exits(2).names(TOKEN);
+        token("wrong").exits(2).names(TOKEN);
         token("right").exits(0);
-        project
-            .generate(&[&server.1])
-            .exits(2)
-            .names("NAME_MCP_TOKEN");
+        project.generate(&[url]).exits(2).names("NAME_MCP_TOKEN");
     }
-}
 
-#[test]
-fn a_host_and_port_without_a_scheme_uses_http() {
-    let project = Project::new("host-port", &[("go.mod", GO_MOD)]);
-    let server = HttpServer::start("unauthorized");
     let bare = server.1.strip_prefix("http://").unwrap();
     let localhost = bare.replacen("127.0.0.1:", "localhost:", 1);
     for address in [bare, localhost.as_str()] {
-        let named = format!("orders={address}");
         project
-            .generate_with(&[&named], &[("ORDERS_MCP_TOKEN", "right")])
+            .generate_with(
+                &[&format!("orders={address}")],
+                &[("ORDERS_MCP_TOKEN", "right")],
+            )
             .exits(0);
     }
-}
-
-#[test]
-fn an_https_url_to_an_http_server_names_the_http_url() {
-    let project = Project::new("https-to-http", &[("go.mod", GO_MOD)]);
-    let http = HttpServer::start("unauthorized");
-    let https = http.1.replacen("http://", "https://", 1);
-    project
-        .generate(&[&format!("orders={https}")])
-        .exits(2)
-        .names(&http.1);
 }
 
 #[test]

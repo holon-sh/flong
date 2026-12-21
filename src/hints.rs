@@ -13,10 +13,10 @@ pub const HINTS: [&str; 4] = [
 pub struct Hints([Option<bool>; 4]);
 
 impl Hints {
-    /// Gives the hint `name`, if it is one; `None` takes it back.
-    pub fn give(&mut self, name: &str, value: Option<bool>) {
+    /// Gives the hint `name`, if it is one.
+    pub fn give(&mut self, name: &str, value: bool) {
         if let Some(at) = HINTS.iter().position(|hint| *hint == name) {
-            self.0[at] = value;
+            self.0[at] = Some(value);
         }
     }
 

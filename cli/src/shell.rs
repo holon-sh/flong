@@ -1,6 +1,13 @@
 //! What flong shows a person at a terminal: cargo-style status lines,
-//! spinners and colors, and the reports in [`osc`]. A stream that flong does
-//! not style gets exactly the bytes it got before flong styled anything.
+//! spinners and colors, and [program status](https://www.superlogical.com/rex/docs/build/program-status)
+//! (OSC 7501) reports. Terminals that do not know OSC 7501 ignore it, as they
+//! ignore every unknown OSC. A stream that flong does not style gets exactly
+//! the bytes it got before flong styled anything.
+//!
+//! flong does not send [program resume](https://www.superlogical.com/rex/docs/build/program-resume)
+//! reports: what a run reads depends on its environment (`PATH`, a virtual
+//! environment, a server's token, where stdout goes), and a program whose
+//! target depends on its environment should not report.
 
 use std::fmt::Display;
 use std::io::{self, BufRead, BufReader, IsTerminal, Read, Write};
@@ -11,12 +18,36 @@ use std::time::Duration;
 
 use anstream::{AutoStream, ColorChoice};
 use anstyle::{AnsiColor, Style};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use indicatif::{ProgressBar, ProgressStyle};
 use signal_hook::consts::SIGINT;
 use signal_hook::iterator::Signals;
 
 use crate::Failure;
-use crate::osc;
+
+/// See [limits](https://www.superlogical.com/rex/docs/build/program-status#limits).
+const OSC_MESSAGE: usize = 2048;
+
+/// Emits an OSC 7501 [state](https://www.superlogical.com/rex/docs/build/program-status#states) report.
+fn osc(state: &str, message: Option<&str>) {
+    let message = message.map(|text| {
+        let mut line: String = text
+            .chars()
+            .map(|rune| if rune.is_control() { ' ' } else { rune })
+            .collect();
+        line.truncate(line.floor_char_boundary(OSC_MESSAGE));
+        format!(":msg={}", STANDARD.encode(line))
+    });
+    let report = format!(
+        "\x1b]7501;state={state}:app=flong{}\x1b\\",
+        message.unwrap_or_default()
+    );
+    let mut stderr = io::stderr().lock();
+    let _ = stderr
+        .write_all(report.as_bytes())
+        .and_then(|()| stderr.flush());
+}
 
 const ERROR: Style = AnsiColor::Red.on_default().bold();
 const WARNING: Style = AnsiColor::Yellow.on_default().bold();
@@ -78,15 +109,15 @@ pub fn session(work: impl FnOnce() -> Result<String, Failure>) -> Result<(), Fai
         thread::spawn(move || {
             if signals.forever().next().is_some() {
                 let _ = io::stderr().write_all(b"\r\x1b[2K");
-                osc::idle();
+                osc("idle", None);
                 std::process::exit(130);
             }
         });
     }
     let outcome = work();
     match &outcome {
-        Ok(summary) => osc::done(summary),
-        Err(failure) => osc::error(&failure.message),
+        Ok(summary) => osc("done", Some(summary)),
+        Err(failure) => osc("error", Some(&failure.message)),
     }
     outcome.map(drop)
 }
@@ -104,7 +135,7 @@ pub fn spin<T>(doing: &str, message: impl Display, work: impl FnOnce() -> T) -> 
         return work();
     }
     let message = message.to_string();
-    osc::working(&format!("{doing} {message}"));
+    osc("working", Some(&format!("{doing} {message}")));
     let frames = FRAMES.map(|frame| paint(streams().styled_stderr, BUSY, frame));
     let style = ProgressStyle::with_template("{prefix} {msg} {spinner}")
         .expect("the spinner's template parses")
