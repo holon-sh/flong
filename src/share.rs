@@ -1,5 +1,5 @@
-use std::collections::BTreeMap;
 use std::collections::hash_map;
+use std::collections::{BTreeMap, BTreeSet};
 use std::iter;
 use std::ops::Index;
 
@@ -90,11 +90,7 @@ impl Declarations {
 
     /// The fields of an object type, or of an intersection of object types.
     pub fn object<'t>(&'t self, value: &'t Type) -> Option<Merged<'t>> {
-        let items = match self.expanded(value) {
-            Type::Intersection(items) => items.as_slice(),
-            value => std::slice::from_ref(value),
-        };
-        self.merged(items, |_| true)
+        self.merged(std::slice::from_ref(value), |_| true)
     }
 
     pub fn merged<'t>(
@@ -104,13 +100,22 @@ impl Declarations {
     ) -> Option<Merged<'t>> {
         let mut fields = BTreeMap::new();
         let mut open = false;
-        for item in items {
-            let item = match item.unwrapped() {
-                Type::Declared(id) if expands(&self[*id]) => self[*id].value.unwrapped(),
-                item => item,
-            };
-            let Type::Object { fields: own, rest } = item else {
-                return None;
+        let mut seen = BTreeSet::new();
+        let mut pending: Vec<&Type> = items.iter().collect();
+        while let Some(item) = pending.pop() {
+            let (own, rest) = match item.unwrapped() {
+                Type::Object { fields, rest } => (fields, rest),
+                Type::Intersection(items) => {
+                    pending.extend(items);
+                    continue;
+                }
+                Type::Declared(id) if expands(&self[*id]) => {
+                    if seen.insert(*id) {
+                        pending.push(&self[*id].value);
+                    }
+                    continue;
+                }
+                _ => return None,
             };
             open |= matches!(rest, Rest::Open(_));
             for field in own {

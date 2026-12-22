@@ -391,6 +391,36 @@ fn definitions_that_merge_the_one_before_do_not_double_what_is_generated() {
 }
 
 #[test]
+fn a_type_has_the_fields_of_every_base_its_bases_inherit() {
+    const LEVELS: usize = 40;
+    let field = |i: usize| format!(r#""k{i}": {{"type": "string"}}"#);
+    let own = |fields: &str| format!(r#"{{"type": "object", "properties": {{{fields}}}}}"#);
+    let (mut inheriting, mut definitions) = (own(&field(0)), Vec::new());
+    for i in 1..=LEVELS {
+        definitions.push(format!(r#""D{i}": {inheriting}"#));
+        let base = format!(r##"{{"$ref": "#/$defs/D{i}"}}"##);
+        inheriting = format!(r#"{{"allOf": [{base}, {base}, {}]}}"#, own(&field(i)));
+    }
+    let definitions = definitions.join(", ");
+    let declaration = |target: &str, p: &str| {
+        let schema = format!(
+            r#"{{"type": "object", "properties": {{"p": {p}}}, "$defs": {{{definitions}}}}}"#
+        );
+        let types = types(target, &schema);
+        let mut declarations = types.split("\n\n");
+        let last = declarations.find(|text| text.contains(&format!("k{LEVELS}")));
+        last.unwrap().to_string()
+    };
+    let listing = own(&(0..=LEVELS).map(field).collect::<Vec<_>>().join(", "));
+    for target in ["python", "go"] {
+        assert_eq!(
+            declaration(target, &inheriting),
+            declaration(target, &listing)
+        );
+    }
+}
+
+#[test]
 fn properties_share_a_declaration_only_when_their_types_are_the_same() {
     let tuple = |min: usize| {
         format!(r#"{{"type": "array", "prefixItems": [{{"type": "number"}}], "minItems": {min}}}"#)
