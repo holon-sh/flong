@@ -440,7 +440,7 @@ fn list_url(url: &str, token: Option<String>) -> Result<(Tools, String), Box<dyn
     };
     let listed = list(&mut Transport::Http(&mut http));
     if http.session.is_some() {
-        let _ = http.request(Method::DELETE).send();
+        let _ = http.request(Method::DELETE).timeout(GRACE).send();
     }
     listed
 }
