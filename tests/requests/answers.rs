@@ -517,6 +517,41 @@ fn a_reference_is_the_place_it_points_at_however_it_is_spelled() {
 }
 
 #[test]
+fn a_schema_is_all_that_its_keywords_say() {
+    let schema = |p: &str| {
+        let page = r#"{"type": "object", "properties": {"cursor": {"type": "string"}}}"#;
+        format!(r#"{{"type": "object", "properties": {{"p": {p}}}, "$defs": {{"Page": {page}}}}}"#)
+    };
+    for (together, all_of) in [
+        (
+            r##"{"$ref": "#/$defs/Page", "properties": {"q": {}}, "required": ["q"]}"##,
+            r##"{"allOf": [{"properties": {"q": {}}, "required": ["q"]}, {"$ref": "#/$defs/Page"}]}"##,
+        ),
+        (
+            r##"{"$ref": "#/$defs/Page", "oneOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}"##,
+            r##"{"allOf": [{"$ref": "#/$defs/Page"}, {"oneOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}]}"##,
+        ),
+        (
+            r#"{"type": "array", "items": {"type": "string"}, "anyOf": [{"contains": {"const": "a"}}, {"contains": {"const": "b"}}]}"#,
+            r#"{"type": "array", "items": {"type": "string"}}"#,
+        ),
+        (
+            r##"{"allOf": [{"$ref": "#/$defs/Page"}, {"required": ["cursor"]}]}"##,
+            r##"{"allOf": [{"$ref": "#/$defs/Page"}]}"##,
+        ),
+        (
+            r#"{"properties": {"a": {}}, "if": {"properties": {"a": {"const": 1}}}, "then": {"required": ["b"]}}"#,
+            r#"{"allOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}"#,
+        ),
+    ] {
+        for target in ["typescript", "go"] {
+            let types = |p: &str| types(target, &schema(p));
+            assert_eq!(types(together), types(all_of), "{target} {together}");
+        }
+    }
+}
+
+#[test]
 fn a_value_a_reference_names_is_declared_under_the_name_of_its_place() {
     let value = r#"{"anyOf": [{"type": "string"}, {"type": "number"}]}"#;
     for (schema, names) in [
