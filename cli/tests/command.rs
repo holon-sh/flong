@@ -441,6 +441,21 @@ fn a_name_that_any_language_cannot_use_is_refused() {
 }
 
 #[test]
+fn a_terminal_shows_all_that_a_failing_server_wrote_to_stderr() {
+    let server = "orders=seq 3000 >&2; echo its reason >&2; exit 1";
+    let on_a_terminal = "import os, pty, sys
+pty.spawn(sys.argv[1:], lambda terminal: os.read(terminal, 1024) or sys.exit())";
+    let shown = Command::new("python3")
+        .args(["-c", on_a_terminal, env!("CARGO_BIN_EXE_flong")])
+        .args(["check", "-s", server])
+        .env("TERM", "xterm")
+        .output()
+        .unwrap();
+    let shown = String::from_utf8(shown.stdout).unwrap();
+    assert!(shown.contains("its reason\r\n"), "{shown}");
+}
+
+#[test]
 fn a_server_without_a_name_is_named_by_what_it_calls_itself() {
     let project = Project::new("inferred", &[("go.mod", GO_MOD)]);
     let server = format!("python3 '{SERVER}' stdio");
