@@ -34,19 +34,19 @@ enum Source<'a> {
 }
 
 pub struct Tools {
-    json: String,
-    count: usize,
+    listed: Vec<Box<RawValue>>,
 }
 
 impl Tools {
     pub fn count(&self) -> String {
-        shell::count(self.count, "tool")
+        shell::count(self.listed.len(), "tool")
     }
 }
 
 impl Display for Tools {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        formatter.write_str(&self.json)
+        let json = serde_json::to_string(&self.listed).map_err(|_| fmt::Error)?;
+        formatter.write_str(&json)
     }
 }
 
@@ -288,10 +288,7 @@ fn list(transport: &mut Transport) -> Result<(Tools, String), Box<dyn Error>> {
         let page: Page = parse("tools/list", &transport.call(id, "tools/list", params)?)?;
         tools.extend(page.tools);
         let Some(cursor) = page.next_cursor else {
-            let count = tools.len();
-            let tools: Vec<&str> = tools.iter().map(|tool| tool.get()).collect();
-            let json = format!("[{}]", tools.join(","));
-            return Ok((Tools { json, count }, initialized.server_info.name));
+            return Ok((Tools { listed: tools }, initialized.server_info.name));
         };
         params = json!({"cursor": cursor});
     }
