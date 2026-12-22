@@ -1,7 +1,7 @@
 use crate::tools::Tools;
 
 /// The hints of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations), in the spec's order.
-pub const HINTS: [&str; 4] = [
+const HINTS: [&str; 4] = [
     "readOnlyHint",
     "destructiveHint",
     "idempotentHint",
@@ -18,10 +18,6 @@ impl Hints {
         if let Some(at) = HINTS.iter().position(|hint| *hint == name) {
             self.0[at] = Some(value);
         }
-    }
-
-    pub fn any(self) -> bool {
-        self.0.iter().any(Option::is_some)
     }
 
     /// The names of the hints the tool declares true. A hint it leaves out is
@@ -43,6 +39,29 @@ impl Hints {
             .zip(held)
             .filter_map(|(name, holds)| holds.then_some(name))
             .collect()
+    }
+
+    /// Findings for missing or contradictory
+    /// [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations).
+    pub fn findings(self) -> Vec<String> {
+        let [read_only, destructive, idempotent, open_world] = HINTS;
+        match self.0 {
+            [None, None, None, None] => {
+                vec![format!(
+                    "declares no {read_only}, {destructive}, {idempotent} or {open_world}"
+                )]
+            }
+            [Some(true), dest, idem, _] => [
+                (dest == Some(true))
+                    .then(|| format!("declares {read_only} true and {destructive} true")),
+                (idem == Some(false))
+                    .then(|| format!("declares {read_only} true and {idempotent} false")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+            _ => Vec::new(),
+        }
     }
 }
 
