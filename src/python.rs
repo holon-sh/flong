@@ -166,12 +166,13 @@ fn method_name(tool: &str) -> String {
     method
 }
 
-fn block(header: &str, lines: &[String], indent: &str) -> String {
-    if lines.is_empty() {
-        format!("{header}\n{indent}pass")
+fn block(header: String, members: &[String], separator: &str, indent: &str) -> String {
+    let body = if members.is_empty() {
+        format!("{indent}pass")
     } else {
-        format!("{header}\n{}", lines.join("\n"))
-    }
+        members.join(separator)
+    };
+    header + "\n" + &body
 }
 
 fn union(spelling: Spelling, members: &[String]) -> String {
@@ -295,14 +296,9 @@ impl Emitter<'_> {
                 let doc = docstring(note.as_slice(), 4, 0);
                 format!("    {}: {member}{doc}", field.name)
             });
-            let body = lines.collect::<Vec<_>>().join(separator);
-            let body = if body.is_empty() {
-                "    pass".into()
-            } else {
-                body
-            };
-            self.shapes
-                .push(format!("class {name}({typed_dict}):\n{body}"));
+            let header = format!("class {name}({typed_dict}):");
+            let lines = lines.collect::<Vec<_>>();
+            self.shapes.push(block(header, &lines, separator, "    "));
             return;
         }
         let entries = members
@@ -403,13 +399,11 @@ impl Emitter<'_> {
                 fields,
                 rest: Rest::Closed,
             } => self.inline(fields, name),
-            Type::Object { .. } => match value.map_value() {
-                Some(item) => {
-                    let item = self.render(item, &format!("{name}Value"));
-                    self.map(&item)
-                }
-                None => self.map(&self.builtin("object")),
-            },
+            Type::Object { .. } => {
+                let item = value.map_value().unwrap_or(&Type::Unknown);
+                let item = self.render(item, &format!("{name}Value"));
+                self.map(&item)
+            }
             Type::Unknown => self.builtin("object"),
         }
     }
@@ -530,6 +524,8 @@ fn docstring(lines: &[String], column: usize, hang: usize) -> String {
     format!("\n{}", source.join("\n"))
 }
 
+const RESULT: &str = "_CallToolResult";
+
 // The method's definition and its declaration. The definition returns
 // Outputs.<method> and carries the whole description; the declaration
 // returns the output's type and carries the summary. Both carry the hints.
@@ -543,27 +539,23 @@ fn write_method(
 ) -> (String, String) {
     let name = quoted(name);
     let call = format!("await self._caller.call_tool({name}, {{**arguments}})");
+    let output = format!("Outputs.{method}");
     let (declared, returned, result) = match returns {
-        Returns::Structured(output) => {
-            let returned = format!("Outputs.{method}");
-            let cast = quoted(&returned);
+        Returns::Structured(declared) => {
+            let cast = quoted(&output);
             let result = format!("_typing.cast({cast}, _structured({name}, {call}))");
-            (output.as_str(), returned, result)
+            (declared.as_str(), output.as_str(), result)
         }
-        Returns::Result(_) => {
-            let result = format!("_whole({name}, {call})");
-            ("_CallToolResult", "_CallToolResult".into(), result)
-        }
-        Returns::Content => {
-            let result = format!("_complete({name}, {call})");
-            ("_CallToolResult", "_CallToolResult".into(), result)
-        }
+        Returns::Result(_) => (RESULT, RESULT, format!("_whole({name}, {call})")),
+        Returns::Content => (RESULT, RESULT, format!("_complete({name}, {call})")),
     };
     let signature = |argument: &str, returned: &str| {
         format!("    async def {method}(self, /, **arguments: {argument}) -> {returned}:")
     };
-    let overload = format!("    @{}overload\n", spelling.typing);
-    let decorator = if arguments.len() > 1 { &overload } else { "" };
+    let overload = match arguments {
+        [_] => String::new(),
+        _ => format!("    @{}overload\n", spelling.typing),
+    };
     let hints = section(&["Hints:"], &tool.hints.held(), |h| format!("    {h}"));
     let summary = docstring(
         &paragraphs([Vec::from_iter(summary(tool)), hints.clone()]),
@@ -573,7 +565,7 @@ fn write_method(
     let summary = if summary.is_empty() { " ..." } else { &summary };
     let declare = |(i, arg): (usize, &String)| {
         let body = if i == 0 { summary } else { " ..." };
-        format!("{decorator}{}{body}", signature(arg, declared))
+        format!("{overload}{}{body}", signature(arg, declared))
     };
     let stub: Vec<String> = arguments.iter().enumerate().map(declare).collect();
     let stub = stub.join("\n");
@@ -582,7 +574,7 @@ fn write_method(
         arguments => (
             arguments
                 .iter()
-                .map(|arg| format!("{overload}{} ...\n", signature(arg, &returned)))
+                .map(|arg| format!("{overload}{} ...\n", signature(arg, returned)))
                 .collect(),
             format!("{}object", spelling.builtins),
         ),
@@ -590,7 +582,7 @@ fn write_method(
     let docstring = docstring(&paragraphs([description_lines(tool), hints]), 8, 0);
     let defined = format!(
         "{overloads}{}{docstring}\n        return {result}",
-        signature(&argument, &returned)
+        signature(&argument, returned)
     );
     (defined, stub)
 }
@@ -704,7 +696,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         docs.extend(write_doc(method, listed, whole));
         let output = match returns {
             Returns::Structured(output) => output,
-            Returns::Result(_) | Returns::Content => "_CallToolResult".into(),
+            Returns::Result(_) | Returns::Content => RESULT.into(),
         };
         exports[0].push(format!("    {method}: {alias} = {input}"));
         exports[1].push(format!("    {method}: {alias} = {output}"));
@@ -718,7 +710,8 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
                 }
             }
             if !types.is_empty() {
-                exports[i + 2].push(block(&format!("    class {method}:"), &types, "        "));
+                let header = format!("    class {method}:");
+                exports[i + 2].push(block(header, &types, "\n", "        "));
             }
         }
     }
@@ -726,7 +719,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     let exports: Vec<String> = EXPORT_NAMES
         .iter()
         .zip(&exports)
-        .map(|(name, lines)| block(&format!("class {name}:"), lines, "    "))
+        .map(|(name, lines)| block(format!("class {name}:"), lines, "\n", "    "))
         .collect();
     let (b, t) = (spelling.builtins, spelling.typing);
     let tools_type = format!("{b}list[{b}dict[{b}str, {t}Any]]");
@@ -734,26 +727,24 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         "" => format!("{IMPORTS}\n{}\n\n{SDK_IMPORTS}", spelling.imports(&TYPING)),
         _ => format!("{IMPORTS}\n\n{SDK_IMPORTS}"),
     };
-    let mut module = vec![imports];
-    module.extend(types.iter().cloned());
-    module.extend(exports.iter().cloned());
-    module.push(format!(
-        "TOOLS: {tools_type} = _json.loads({})",
-        quoted(&encode_tools(tools))
-    ));
-    module.push(CALLER.to_string());
+    let listed = quoted(&encode_tools(tools));
+    let listed = format!("TOOLS: {tools_type} = _json.loads({listed})");
     let entries: Vec<String> = catalog
         .tools
         .keys()
         .zip(&methods)
         .map(|(tool, method)| format!("{}: {}", quoted(tool), quoted(method)))
         .collect();
-    module.push(format!(
+    let methods = format!(
         "_SERVER = {}\n_METHODS: _builtins.dict[_builtins.str, _builtins.str] = {{{}}}\n\n{NAMED}",
         quoted(name),
         entries.join(", ")
-    ));
-    module.extend(body);
+    );
+    let mut module = vec![imports.as_str()];
+    module.extend(types.iter().chain(&exports).map(String::as_str));
+    module.extend([&listed, CALLER, &methods]);
+    module.extend(body.iter().map(String::as_str));
+    let module = module.join("\n\n") + "\n";
     let sdk = "from mcp.types import CallToolResult as _CallToolResult";
     let exported = EXPORT_NAMES.iter().chain(&MODULE_NAMES);
     let exported = exported.map(|name| format!("{name} as {name}"));
@@ -768,21 +759,19 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     )];
     stub.extend(types);
     stub.extend(declared);
-    let documented = !docs.is_empty();
-    let imported = documented.then(|| format!("{class} as _Client"));
+    let imported = (!docs.is_empty()).then(|| format!("{class} as _Client"));
     let imported: Vec<String> = imported.into_iter().chain(emitter.referenced).collect();
     let mut header = format!("{}\n\n{sdk}", spelling.imports(&CLIENT_TYPING));
     if !imported.is_empty() {
         header += &format!("\nfrom . import {}", imported.join(", "));
     }
-    let docs = documented.then(|| docs.join("\n\n"));
     let mut client = vec![header];
     client.extend(exports);
     client.push(format!("TOOLS: {tools_type}"));
     client.push(declare_caller(spelling));
-    client.push(block("class Docs:", docs.as_slice(), "    "));
+    client.push(block("class Docs:".into(), &docs, "\n\n", "    "));
     Ok(vec![
-        ("__init__.py", module.join("\n\n") + "\n"),
+        ("__init__.py", module),
         ("__init__.pyi", stub.join("\n\n") + "\n"),
         ("client.pyi", client.join("\n\n") + "\n"),
     ])
