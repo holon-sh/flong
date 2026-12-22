@@ -655,8 +655,9 @@ func main() {
 	_, err = client.GetOrder(ctx, orders.GetOrderInput{OrderId: "missing"})
 	check(err != nil, "missing structured content fails")
 	results[""] = results["missing"]
-	result, err := client.Then(ctx, orders.ThenInput{})
+	result, err := client.Then(ctx, nil)
 	check(err == nil && result == results["missing"], "a tool without an output schema answers its result")
+	check(caller.sent == "then {}", caller.sent)
 	check(orders.Text(result) == "two\nthree", "Text joins the text blocks")
 	check(len(orders.Tools) == 2 && orders.Tools[0].OutputSchema != nil && orders.Tools[1].OutputSchema == nil, "the tools are listed")
 	read := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"content":"notes"}`)}
