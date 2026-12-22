@@ -357,7 +357,10 @@ impl Emitter<'_> {
                 LiteralKind::String => format!("{}[{json}]", self.typing("Literal")),
                 LiteralKind::Bool(true) => format!("{}[True]", self.typing("Literal")),
                 LiteralKind::Bool(false) => format!("{}[False]", self.typing("Literal")),
-                LiteralKind::Number if json != "-0" && !json.contains(['.', 'e', 'E']) => {
+                // mypy rejects an integer Literal whose digits, sign aside, exceed 2**63 - 1.
+                LiteralKind::Number
+                    if json != "-0" && json.parse::<i64>().is_ok_and(|n| n != i64::MIN) =>
+                {
                     format!("{}[{json}]", self.typing("Literal"))
                 }
                 LiteralKind::Number => self.builtin("float"),
