@@ -421,6 +421,17 @@ fn properties_share_a_declaration_only_when_their_types_are_the_same() {
 }
 
 #[test]
+fn a_field_that_a_subclass_only_requires_keeps_the_type_its_base_gives_it() {
+    let base = r#"{"type": "object", "properties": {"id": {"type": "string"}}}"#;
+    let subclass = r#"{"type": "object", "properties": {"a": {}}, "required": ["id"]}"#;
+    for inherited in [[base, subclass], [subclass, base]] {
+        let schema = property(&format!(r#"{{"allOf": [{}]}}"#, inherited.join(", ")));
+        let types = types("go", &schema);
+        assert!(types.contains("Id *string"), "{types}");
+    }
+}
+
+#[test]
 fn types_that_differ_in_one_character_are_not_merged() {
     const LONGEST: usize = 192;
     let one = |length: usize, at: usize| "a".repeat(at) + "b" + &"a".repeat(length - at - 1);
@@ -493,6 +504,29 @@ fn a_type_list_is_the_union_of_the_types_it_names() {
         ),
     ] {
         assert_eq!(types(listed), types(union), "{listed}");
+    }
+}
+
+#[test]
+fn an_object_takes_the_keys_that_required_and_patterns_name() {
+    for (named, listed) in [
+        (
+            r#"{"type": "object", "properties": {"a": {}}, "required": ["b"]}"#,
+            r#"{"type": "object", "properties": {"a": {}, "b": {}}, "required": ["b"]}"#,
+        ),
+        (
+            r#"{"type": "object", "properties": {"a": {}}, "patternProperties": {"^x-": {"type": "string"}}}"#,
+            r#"{"type": "object", "properties": {"a": {}}, "additionalProperties": true}"#,
+        ),
+        (
+            r#"{"type": "object", "patternProperties": {"^x-": {"type": "string"}}, "additionalProperties": {"type": "null"}}"#,
+            r#"{"type": "object", "additionalProperties": {"type": ["string", "null"]}}"#,
+        ),
+    ] {
+        for target in ["typescript", "go"] {
+            let types = |schema: &str| types(target, &property(schema));
+            assert_eq!(types(named), types(listed), "{target} {named}");
+        }
     }
 }
 

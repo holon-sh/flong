@@ -114,12 +114,14 @@ impl Declarations {
             };
             open |= matches!(rest, Rest::Open(_));
             for field in own {
-                let previous: Option<&Field> = fields.insert(field.name.as_str(), field);
-                let differs = |previous: &Field| {
-                    (previous.required, &previous.value) != (field.required, &field.value)
-                };
-                if previous.is_some_and(differs) {
+                let merged: &mut &Field = fields.entry(field.name.as_str()).or_insert(field);
+                let typed = |field: &Field| field.value != Type::Unknown;
+                let same = (merged.required, &merged.value) == (field.required, &field.value);
+                if typed(merged) && typed(field) && !same {
                     return None;
+                }
+                if (typed(field), field.required) > (typed(merged), merged.required) {
+                    *merged = field;
                 }
             }
         }
