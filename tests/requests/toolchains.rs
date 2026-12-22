@@ -196,6 +196,20 @@ export const described: Sink["files"] = [{ id: "1", mimeType: "image/png", size:
 export const fileNames: Sink["files"] = ["a.png"];
 "#,
     );
+    app.write_client(
+        "typescript",
+        "all",
+        r#"[{"name": "t", "inputSchema": {"type": "object", "properties": {"p": {"allOf": [{"type": "string"}, {"type": ["string", "integer"]}]}, "q": {"allOf": [{"type": "string"}, {"enum": ["a", 5]}]}}}}]"#,
+    );
+    app.write(
+        "all.ts",
+        r#"import type { Inputs } from "./all/index.mjs";
+// @ts-expect-error
+export const numberBesideTypes: Inputs["t"] = { p: 5 };
+// @ts-expect-error
+export const numberBesideEnum: Inputs["t"] = { q: 5 };
+"#,
+    );
     app.write(
         "recursion.ts",
         r#"import type { Inputs } from "./recursion/index.mjs";

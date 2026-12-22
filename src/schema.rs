@@ -844,13 +844,12 @@ impl<'a> Parser<'a, '_> {
         let most = most(&parts);
         let further = self.further(object, &parts, conditions);
         let mut all: Vec<Parsed> = parts.into_iter().map(|(_, value)| value).collect();
-        // An object type without properties opens the types beside it.
+        // An object type without properties opens the types beside it. Python cannot type a bare JSON type and a fuller one together, so only allOf keeps both.
         all.retain(|value| {
-            Some(value.node.detail) == most || matches!(value.kind(), Kind::Object { .. })
+            Some(value.node.detail) == most
+                || matches!(value.kind(), Kind::Object { .. })
+                || inherits && value.node.detail > Detail::Nothing
         });
-        if most != Some(Detail::Contents) {
-            all.drain(..all.len() - 1);
-        }
         all.extend(further);
         // Python types the fields of an open object only where allOf merges it.
         let merges = |only: &Parsed| {
