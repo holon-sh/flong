@@ -357,6 +357,18 @@ fn http_servers_authenticate_default_to_http_for_host_port_and_hint_on_tls_misma
 }
 
 #[test]
+fn a_server_that_sends_more_than_fits_in_memory_is_refused() {
+    let json = HttpServer::start("application/json");
+    let events = HttpServer::start("text/event-stream");
+    for source in ["head -c 70000000 /dev/zero", &json.1, &events.1] {
+        let server = format!("orders={source}");
+        flong(&["check", "-s", &server], &[("ORDERS_MCP_TOKEN", "right")])
+            .exits(2)
+            .names("64 MiB");
+    }
+}
+
+#[test]
 fn a_server_that_cannot_be_listed_is_named_and_nothing_is_written() {
     let project = Project::new("failures", &[("go.mod", GO_MOD)]);
     let run = project.0.join("run");
