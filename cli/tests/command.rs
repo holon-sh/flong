@@ -450,6 +450,18 @@ fn a_file_flong_did_not_write_is_kept() {
 }
 
 #[test]
+fn a_run_that_cannot_write_a_file_changes_none() {
+    let project = Project::new("read-only", &[("go.mod", GO_MOD)]);
+    let (client, types) = ("clients/orders/client.go", "clients/orders/types.go");
+    project.generate(&[&command("orders", "")]).exits(0);
+    let before = project.read(client);
+    std::fs::set_permissions(project.0.join(types), PermissionsExt::from_mode(0o444)).unwrap();
+    let failed = project.generate(&[&command("orders", "cancel_order")]);
+    failed.exits(2).names(types);
+    assert_eq!(project.read(client), before);
+}
+
+#[test]
 fn check_runs_the_projects_own_checker_of_each_language() {
     let files = [
         ("app/package.json", PACKAGE_JSON),
