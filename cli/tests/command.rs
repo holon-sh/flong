@@ -230,14 +230,6 @@ fn a_command_is_run_by_the_shell_and_every_page_of_its_tools_is_listed() {
 }
 
 #[test]
-fn check_names_a_server_it_cannot_list() {
-    let url = "http://127.0.0.1:1/mcp";
-    flong(&["check", "-s", &format!("down={url}")], &[])
-        .exits(2)
-        .names(url);
-}
-
-#[test]
 fn generate_and_check_answer_as_the_library_does_for_the_tools_a_server_lists() {
     const ORDER: &str = r#""name":"get_order","inputSchema":{"type":"object","properties":{"id":{"type":"string"}}}"#;
     let number = r#"{"name":"get_order","inputSchema":{"type":"object","properties":{"id":{"type":"number","maximum":1e3}}}}"#;
@@ -368,6 +360,8 @@ fn a_server_that_cannot_be_listed_is_named_and_nothing_is_written() {
         let servers = [command("orders", ""), format!("down={source}")];
         let outcome = project.generate(&[&servers[0], &servers[1]]);
         outcome.exits(2).names(source);
+        let checked = flong(&["check", "-s", &servers[1]], &[]);
+        checked.exits(2).names(source);
         assert!(!outcome.message.contains("MCP_TOKEN"), "{source}");
         if source.starts_with("https://") {
             assert!(!outcome.message.contains("http://"), "{source}");
@@ -387,13 +381,6 @@ fn a_command_has_time_to_finish_once_its_tools_are_listed() {
         finished.exists(),
         "the command was stopped before it finished"
     );
-}
-
-#[test]
-fn a_command_that_pings_while_its_tools_are_listed_is_answered() {
-    let project = Project::new("ping", &[("go.mod", GO_MOD)]);
-    let server = format!("orders=python3 '{SERVER}' pinging");
-    project.generate(&[&server]).exits(0);
 }
 
 #[test]
