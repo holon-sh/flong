@@ -21,10 +21,11 @@ use anstyle::{AnsiColor, Style};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use indicatif::{ProgressBar, ProgressStyle};
-use signal_hook::consts::SIGINT;
+use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
 use signal_hook::iterator::Signals;
+use signal_hook::low_level::emulate_default_handler;
 
-use crate::Failure;
+use crate::{Failure, server};
 
 /// See [limits](https://www.superlogical.com/rex/docs/build/program-status#limits).
 const OSC_MESSAGE: usize = 2048;
@@ -100,24 +101,27 @@ fn verb(style: Style, verb: &str) -> String {
     paint(streams().styled_stderr, style, format!("{verb:>12}"))
 }
 
-/// Runs a command, telling the terminal what it is doing.
+/// Runs a command, telling the terminal what it is doing. A signal that ends
+/// flong first ends the server it is listing.
 pub fn session(work: impl FnOnce() -> Result<String, Failure>) -> Result<(), Failure> {
-    if !streams().live {
-        return work().map(drop);
-    }
-    if let Ok(mut signals) = Signals::new([SIGINT]) {
+    if let Ok(mut signals) = Signals::new([SIGHUP, SIGINT, SIGQUIT, SIGTERM]) {
         thread::spawn(move || {
-            if signals.forever().next().is_some() {
-                let _ = io::stderr().write_all(b"\r\x1b[2K");
-                osc("idle", None);
-                std::process::exit(130);
+            if let Some(signal) = signals.forever().next() {
+                let _stopped = server::stop(&["TERM", "KILL"]);
+                if streams().live {
+                    let _ = io::stderr().write_all(b"\r\x1b[2K");
+                    osc("idle", None);
+                }
+                let _ = emulate_default_handler(signal);
             }
         });
     }
     let outcome = work();
-    match &outcome {
-        Ok(summary) => osc("done", Some(summary)),
-        Err(failure) => osc("error", Some(&failure.message)),
+    if streams().live {
+        match &outcome {
+            Ok(summary) => osc("done", Some(summary)),
+            Err(failure) => osc("error", Some(&failure.message)),
+        }
     }
     outcome.map(drop)
 }

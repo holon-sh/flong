@@ -2,7 +2,9 @@ use std::env;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{self, BufRead, BufReader, Write};
-use std::process::{ChildStdin, ChildStdout, Command, Stdio};
+use std::os::unix::process::CommandExt;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -359,9 +361,51 @@ fn send(stdin: &mut ChildStdin, method: &str, message: String) -> Result<(), Box
         .map_err(|_| closed(method))
 }
 
+fn within_grace(mut done: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + GRACE;
+    while Instant::now() < end {
+        if done() {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    false
+}
+
+/// The stdio server that is running, which leads a process group of its own.
+static SERVER: Mutex<Option<Child>> = Mutex::new(None);
+
+/// Sends each of `signals` to the server and everything it started, until all
+/// have exited; `0` only waits. No server starts while the guard is held.
+pub fn stop(signals: &[&str]) -> MutexGuard<'static, Option<Child>> {
+    let mut running = SERVER.lock().expect("the server is not poisoned");
+    let Some(mut server) = running.take() else {
+        return running;
+    };
+    let group = server.id();
+    let kill = |signal: &str| {
+        Command::new("sh")
+            .args(["-c", &format!("kill -{signal} -{group}")])
+            // Ctrl-C goes to every process in flong's own group.
+            .process_group(0)
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    };
+    for signal in signals {
+        kill(signal);
+        if within_grace(|| matches!(server.try_wait(), Ok(Some(_))) && !kill("0")) {
+            break;
+        }
+    }
+    running
+}
+
 fn list_command(command: &str) -> Result<(Tools, String), Box<dyn Error>> {
+    let mut running = SERVER.lock().expect("the server is not poisoned");
     let mut child = Command::new("sh")
         .args(["-c", command])
+        .process_group(0)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(if shell::live() {
@@ -377,14 +421,11 @@ fn list_command(command: &str) -> Result<(Tools, String), Box<dyn Error>> {
         stdin: child.stdin.take().expect("stdin is piped"),
         stdout: BufReader::new(child.stdout.take().expect("stdout is piped")),
     };
+    *running = Some(child);
+    drop(running);
     let listed = list(&mut transport);
     drop(transport);
-    let stop = Instant::now() + GRACE;
-    while child.try_wait()?.is_none() && Instant::now() < stop {
-        thread::sleep(Duration::from_millis(10));
-    }
-    child.kill()?;
-    child.wait()?;
+    drop(stop(&["0", "TERM", "KILL"]));
     listed
 }
 

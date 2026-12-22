@@ -378,6 +378,40 @@ fn a_server_that_cannot_be_listed_is_named_and_nothing_is_written() {
 }
 
 #[test]
+fn what_a_command_started_is_asked_to_stop_and_then_killed_before_flong_exits() {
+    const LINGERS: &str = "trap 'sleep 0.5; touch cleaned-up' TERM
+        echo $$ > pid
+        for tick in $(seq 200); do sleep 0.1; done";
+    const RUN: &str = r#"ready='until test -s pid; do sleep 0.1; done'
+        "$0" check -s "orders=./lingers & $ready; $2" > /dev/null 2>&1 &
+        eval "$ready"
+        kill -"$1" $!
+        wait $!
+        test -e cleaned-up && ! kill -0 "$(cat pid)""#;
+    let lists = format!("python3 '{SERVER}' stdio");
+    let runs = [
+        ("0", lists.as_str()),
+        ("HUP", "wait"),
+        ("INT", "wait"),
+        ("QUIT", "wait"),
+        ("TERM", "wait"),
+    ]
+    .map(|(signal, server)| {
+        let project = Project::new(&format!("stopped-{signal}"), &[]);
+        project.program("lingers", LINGERS);
+        Command::new("sh")
+            .args(["-c", RUN, env!("CARGO_BIN_EXE_flong"), signal, server])
+            .current_dir(&project.0)
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    });
+    for mut run in runs {
+        assert!(run.wait().unwrap().success(), "{run:?}");
+    }
+}
+
+#[test]
 fn a_command_has_time_to_finish_once_its_tools_are_listed() {
     let project = Project::new("finish", &[("go.mod", GO_MOD)]);
     let finished = project.0.join("finished");
