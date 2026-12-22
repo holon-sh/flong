@@ -136,6 +136,21 @@ fn a_tool_is_read_as_tools_list_returns_it() {
 }
 
 #[test]
+fn a_request_that_is_not_json_is_refused_at_the_byte_that_breaks_it() {
+    let before = br#"{"check": [{"inputSchema": {}, "name": "a", "title": "#;
+    for (json, broken) in [
+        (&b"0"[..], &b"100"[..]),
+        (b"-0", b"07"),
+        (b"\"caf", b"\xe9\""),
+    ] {
+        let request = [before, json, broken, b"}]}"].concat();
+        let at = before.len() + json.len();
+        let refusal = format!("malformed request at byte {at}");
+        assert_eq!(flong::run(request), Err(refusal), "{:?}", broken);
+    }
+}
+
+#[test]
 fn check_answers_each_quality_rule_a_tool_breaks_without_refusing() {
     let answered = r#""outputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}"#;
     let spec = "https://modelcontextprotocol.io/specification/2025-11-25/schema";
