@@ -20,17 +20,13 @@ use crate::{Failure, project, shell};
 pub struct Server<'a> {
     given: Option<&'a str>,
     word: &'a str,
-    source: Source<'a>,
+    /// None when `word` is a command.
+    url: Option<String>,
 }
 
 pub struct Listed {
     pub name: String,
     pub tools: Tools,
-}
-
-enum Source<'a> {
-    Url(String),
-    Command(&'a str),
 }
 
 pub struct Tools {
@@ -52,6 +48,9 @@ impl Display for Tools {
 
 /// See [scheme](https://www.rfc-editor.org/rfc/rfc3986#section-3.1).
 fn url(source: &str) -> Option<String> {
+    if has_port(source) {
+        return Some(format!("http://{source}"));
+    }
     let (scheme, rest) = source.split_once("://")?;
     let scheme = scheme.to_ascii_lowercase();
     ["http", "https"]
@@ -120,13 +119,7 @@ impl<'a> Server<'a> {
         Ok(Server {
             given,
             word: source,
-            source: if let Some(url) = url(source) {
-                Source::Url(url)
-            } else if has_port(source) {
-                Source::Url(format!("http://{source}"))
-            } else {
-                Source::Command(source)
-            },
+            url: url(source),
         })
     }
 
@@ -155,12 +148,10 @@ impl<'a> Server<'a> {
     }
 
     fn tools(&self) -> Result<(Tools, String), String> {
-        let url = match &self.source {
-            Source::Command(command) => {
-                return list_command(command)
-                    .map_err(|error| format!("{command}: {}", reason(error.as_ref(), None)));
-            }
-            Source::Url(url) => url.as_str(),
+        let Some(url) = &self.url else {
+            let command = self.word;
+            return list_command(command)
+                .map_err(|error| format!("{command}: {}", reason(error.as_ref(), None)));
         };
         let variable = self
             .given
