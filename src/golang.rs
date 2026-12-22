@@ -1,7 +1,7 @@
 use std::fmt::Write;
 use std::slice;
 
-use crate::generate::Files;
+use crate::generate::{Files, documentation};
 use crate::hints::legend;
 use crate::json::{Value, encode, quoted};
 use crate::names::{
@@ -11,7 +11,7 @@ use crate::schema::{self, Kind as Schema, LiteralKind, Parsed};
 use crate::share::{
     Catalog, Declaration, DeclarationId, Declarations, Field, Merged, Rest, Returns, Scope, Type,
 };
-use crate::tools::{Doc, Refusal, Tools, doc, paragraphs, plain, section};
+use crate::tools::{Refusal, Tools, paragraphs, plain};
 
 const RAW_MESSAGE: &str = "json.RawMessage";
 
@@ -426,22 +426,7 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> St
                 "",
             ),
         };
-        let Doc {
-            description,
-            hints,
-            arguments,
-            returns,
-        } = doc(tool);
-        let lines = paragraphs([
-            description,
-            section(&["Arguments:"], &arguments, |note| {
-                format!("  - {}: {}", note.path, note.text())
-            }),
-            section(&["Returns:"], &returns, |note| {
-                format!("  - {within}{}: {}", note.path, note.text())
-            }),
-            section(&["Hints:"], &hints, |hint| format!("  - {hint}")),
-        ]);
+        let lines = documentation(tool, "Arguments:", "  - ", within);
         let lead = vec![format!("{method} calls the {} tool.", plain(name))];
         let lines = if lines.is_empty() {
             lines
