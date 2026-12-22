@@ -217,9 +217,7 @@ pub fn count(count: usize, noun: &str) -> String {
 
 /// Why flong stopped, on stderr.
 pub fn error(message: &str) {
-    if streams().styled_stderr {
-        eprintln!("{} {message}", paint(true, ERROR, "error:"));
-    } else {
-        eprintln!("flong: {message}");
-    }
+    let styled = streams().styled_stderr;
+    let prefix = paint(styled, ERROR, if styled { "error:" } else { "flong:" });
+    let _ = writeln!(io::stderr(), "{prefix} {message}");
 }
