@@ -50,6 +50,15 @@ impl Display for Tools {
     }
 }
 
+/// See [scheme](https://www.rfc-editor.org/rfc/rfc3986#section-3.1).
+fn url(source: &str) -> Option<String> {
+    let (scheme, rest) = source.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    ["http", "https"]
+        .contains(&scheme.as_str())
+        .then(|| format!("{scheme}://{rest}"))
+}
+
 fn has_port(source: &str) -> bool {
     let authority = source.split(['/', '?', '#']).next().unwrap_or("");
     let Some((host, port)) = authority.rsplit_once(':') else {
@@ -111,8 +120,8 @@ impl<'a> Server<'a> {
         Ok(Server {
             given,
             word: source,
-            source: if source.starts_with("http://") || source.starts_with("https://") {
-                Source::Url(source.into())
+            source: if let Some(url) = url(source) {
+                Source::Url(url)
             } else if has_port(source) {
                 Source::Url(format!("http://{source}"))
             } else {
