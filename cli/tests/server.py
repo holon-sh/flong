@@ -39,6 +39,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(401 if mode == "unauthorized" else 403, "text/plain", "", {"www-authenticate": 'Bearer scope="read", error="insufficient_scope"'})
         elif mode == "events" and not initializing and not in_session:
             self.reply(400, "text/plain", "")
+        elif "/" in mode:
+            self.reply(200, mode, ("data: " + "x" * 1000000 + "\n") * 70)
         elif "id" not in request:
             self.reply(202, "text/plain", "")
         elif mode == "events":
