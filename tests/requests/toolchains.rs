@@ -232,7 +232,7 @@ from files import Files
 from orders import TOOLS, Caller, Inputs, Orders, Outputs, ToolError, text
 from recursion import Inputs as Recursion
 from schemas import Inputs as Schemas
-from shapes import Inputs as ShapeInputs, Shapes
+from shapes import Inputs as ShapeInputs, InputTypes as ShapeTypes, Shapes
 
 async def use(client: Client, session: ClientSession) -> float:
     callers: list[Caller] = [client, session]
@@ -258,6 +258,8 @@ async def use(client: Client, session: ClientSession) -> float:
 
 collided: ShapeInputs.collide = {"p": {"e": {"b": {"p": "a"}}}}
 collided = {"p": {"e": {"b": {"e": {}}}}}  # type: ignore[typeddict-unknown-key]
+item: ShapeTypes.swap.Item = {"a": "a"}
+input_item: ShapeTypes.swap.InputItem = {"b": "b"}
 
 pair: Recursion.pair = {"q": {"z": {"y": 1}, "own": {"own": {}}}}
 pair = {"q": {"a": {"x": "a"}}}  # type: ignore[typeddict-unknown-key]
