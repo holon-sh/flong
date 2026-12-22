@@ -111,7 +111,7 @@ fn generated_typescript_type_checks_against_the_official_client() {
     app.write(
         "orders.ts",
         r#"import { Client as Official, type CallToolResult } from "@modelcontextprotocol/client";
-import { client, text, tools, ToolError, type Caller, type Client, type ContentResult, type Outputs, type Result, type Tool } from "./orders/index.mjs";
+import { client, text, tools, ToolError, type Caller, type Client, type ContentResult, type Inputs, type Outputs, type Result, type Tool } from "./orders/index.mjs";
 import { client as empty } from "./empty/index.mjs";
 import { client as schemas } from "./schemas/index.mjs";
 import { client as files } from "./files/index.mjs";
@@ -134,6 +134,10 @@ orders.get_orders({ orderId: "1" });
 orders.get_order({ count: 1 });
 // @ts-expect-error
 orders.get_order();
+// @ts-expect-error
+orders.then({ any: 1 });
+// @ts-expect-error
+export const unchecked = (either: Inputs["then"] | { id: string }): string => either.id;
 // @ts-expect-error
 orders.get_order({ orderId: "1" }).then(order => order.subtotal);
 // @ts-expect-error

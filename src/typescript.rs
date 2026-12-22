@@ -126,6 +126,10 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
             }
             out.push(']');
         }
+        Type::Object {
+            fields,
+            rest: Rest::Closed,
+        } if fields.is_empty() => out.push_str("{ [key: string]: undefined; }"),
         Type::Object { fields, rest } => {
             let item = match rest {
                 Rest::Closed => None,
