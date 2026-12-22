@@ -434,7 +434,7 @@ impl Emitter<'_> {
                         }
                         None => {
                             let input = self.render(value, name);
-                            let argument = if self.scope.names.taken(&input) {
+                            let argument = if self.referenced.contains(&input) {
                                 format!("{}[{input}]", self.typing("Unpack"))
                             } else {
                                 self.builtin("object")
