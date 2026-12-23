@@ -382,19 +382,25 @@ fn what_a_command_started_is_asked_to_stop_and_then_killed_before_flong_exits() 
     const LINGERS: &str = "trap 'sleep 0.5; touch cleaned-up' TERM
         echo $$ > pid
         for tick in $(seq 200); do sleep 0.1; done";
-    const RUN: &str = r#"ready='until test -s pid; do sleep 0.1; done'
-        "$0" check -s "orders=./lingers & $ready; $2" > /dev/null 2>&1 &
-        eval "$ready"
+    const RUN: &str = r#"
+        "$0" check -s "orders=$2" > /dev/null 2>&1 &
+        until test -s pid; do sleep 0.1; done
         kill -"$1" $!
         wait $!
         test -e cleaned-up && ! kill -0 "$(cat pid)""#;
-    let lists = format!("python3 '{SERVER}' stdio");
+    // `setsid`, which forks when it leads a group, is not on every system.
+    const LEAVES: &str = r#"exec python3 -c '
+import os
+if os.getpid() == os.getpgrp() and os.fork(): os._exit(0)
+os.setsid()
+os.execl("./lingers", "lingers")'"#;
+    let lists = format!("./lingers & until test -s pid; do :; done; python3 '{SERVER}' stdio");
     let runs = [
         ("0", lists.as_str()),
-        ("HUP", "wait"),
-        ("INT", "wait"),
-        ("QUIT", "wait"),
-        ("TERM", "wait"),
+        ("HUP", "./lingers"),
+        ("INT", "./lingers"),
+        ("QUIT", "./lingers"),
+        ("TERM", LEAVES),
     ]
     .map(|(signal, server)| {
         let project = Project::new(&format!("stopped-{signal}"), &[]);
