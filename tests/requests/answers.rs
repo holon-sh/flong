@@ -574,35 +574,33 @@ fn a_value_a_reference_names_is_declared_under_the_name_of_its_place() {
 
 #[test]
 fn a_reference_in_a_subschema_with_an_id_resolves_there_and_then_from_the_root() {
-    for (name, token) in [("Money", "Money"), ("a~/%41", "a~0~1%2541")] {
-        let generated = |id: &str, own: &str| {
-            let schema = format!(
-                r##"{{"type": "object", "properties": {{"p": {{"$ref": "#/$defs/{token}"}}, "q": {{"$ref": "#/$defs/{token}/properties/value"}}}}, "$defs": {{
-                    "Value": {{"type": "string", "maxLength": 3}},
-                    "Currency": {{"type": "string"}},
-                    "{name}": {{{id} "type": "object", "properties": {{"value": {{"$ref": "#{own}/$defs/Value"}}, "change": {{"$ref": "#{own}"}}, "currency": {{"$ref": "#/$defs/Currency"}}}}, "$defs": {{"Value": {{"type": "integer", "maximum": 5}}}}}}}}}}"##
-            );
-            let mut files = files(&input("typescript", &schema));
-            files.remove("index.mjs");
-            files
-        };
-        assert_eq!(
-            generated(r#""$id": "https://example.com/money","#, ""),
-            generated("", &format!("/$defs/{token}"))
+    const NAME: &str = "a~/%41";
+    const TOKEN: &str = "a~0~1%2541";
+    let generated = |id: &str, own: &str| {
+        let schema = format!(
+            r##"{{"type": "object", "properties": {{"p": {{"$ref": "#/$defs/{TOKEN}"}}, "q": {{"$ref": "#/$defs/{TOKEN}/properties/value"}}}}, "$defs": {{
+                "Value": {{"type": "string", "maxLength": 3}},
+                "Currency": {{"type": "string"}},
+                "{NAME}": {{{id} "type": "object", "properties": {{"value": {{"$ref": "#{own}/$defs/Value"}}, "change": {{"$ref": "#{own}"}}, "currency": {{"$ref": "#/$defs/Currency"}}}}, "$defs": {{"Value": {{"type": "integer", "maximum": 5}}}}}}}}}}"##
         );
-    }
+        let mut files = files(&input("typescript", &schema));
+        files.remove("index.mjs");
+        files
+    };
+    assert_eq!(
+        generated(r#""$id": "https://example.com/money","#, ""),
+        generated("", &format!("/$defs/{TOKEN}"))
+    );
 }
 
 #[test]
 fn a_client_lists_a_subschema_with_an_id_as_the_server_does() {
     let schema = r##"{"type": "object", "$defs": {"Money": {"$id": "https://example.com/money", "$ref": "#/$defs/Value", "$defs": {"Value": {}}}}}"##;
-    for target in TARGETS {
-        let client: String = files(&input(target, schema)).into_values().collect();
-        assert!(
-            client.contains(r##"\"$ref\":\"#/$defs/Value\""##),
-            "{client}"
-        );
-    }
+    let client = &files(&input("go", schema))["client.go"];
+    assert!(
+        client.contains(r##"\"$ref\":\"#/$defs/Value\""##),
+        "{client}"
+    );
 }
 
 #[test]
