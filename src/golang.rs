@@ -1,8 +1,7 @@
 use std::fmt::Write;
 use std::slice;
 
-use crate::execution::{self, TaskCalls};
-use crate::generate::Files;
+use crate::generate::{Files, documentation, withheld};
 use crate::hints::legend;
 use crate::json::{Value, encode, quoted};
 use crate::names::{
@@ -10,9 +9,9 @@ use crate::names::{
 };
 use crate::schema::{self, Kind as Schema, LiteralKind, Parsed};
 use crate::share::{
-    Catalog, Declaration, DeclarationId, Declarations, Field, Merged, Rest, Scope, Type,
+    Catalog, Declaration, DeclarationId, Declarations, Field, Merged, Rest, Returns, Scope, Type,
 };
-use crate::tools::{Doc, Refusal, Tools, doc, hint_section, paragraphs, plain, section};
+use crate::tools::{Refusal, Tools, paragraphs, plain};
 
 const RAW_MESSAGE: &str = "json.RawMessage";
 
@@ -108,6 +107,10 @@ func Text(result *mcp.CallToolResult) string {
 
 const CALL: &str = "
 func call(ctx context.Context, caller Caller, name string, input any) (*mcp.CallToolResult, error) {
+	// A nil map or json.RawMessage would go out as null, which is not an object.
+	if value := reflect.ValueOf(input); value.Kind() != reflect.Struct && value.IsZero() {
+		input = struct{}{}
+	}
 	result, err := caller.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: input})
 	if err != nil {
 		return nil, err
@@ -120,20 +123,20 @@ func call(ctx context.Context, caller Caller, name string, input any) (*mcp.Call
 ";
 
 const STRUCTURED: &str = r#"
-func structured[Output any](ctx context.Context, caller Caller, name string, input any) (Output, error) {
+func structured[Output any](ctx context.Context, caller Caller, name string, input any) (*mcp.CallToolResult, Output, error) {
 	var output Output
 	result, err := call(ctx, caller, name, input)
 	if err != nil {
-		return output, err
+		return nil, output, err
 	}
 	data, err := json.Marshal(result.StructuredContent)
 	if err != nil {
-		return output, err
+		return nil, output, err
 	}
 	if string(data) == "null" {
-		return output, fmt.Errorf("%s: no structured content", name)
+		return nil, output, fmt.Errorf("%s: no structured content", name)
 	}
-	return output, json.Unmarshal(data, &output)
+	return result, output, json.Unmarshal(data, &output)
 }
 "#;
 
@@ -179,11 +182,6 @@ fn go_struct<'n>(mut names: impl ExactSizeIterator<Item = &'n str>, open: bool) 
         })
 }
 
-fn null(value: &Type) -> bool {
-    matches!(value, Type::Null)
-        || matches!(value, Type::Literal(literal) if literal.kind == LiteralKind::Null)
-}
-
 fn fixed(value: &Type) -> Option<&'static str> {
     match value {
         Type::String => Some("string"),
@@ -196,7 +194,7 @@ fn fixed(value: &Type) -> Option<&'static str> {
             LiteralKind::Null | LiteralKind::Composite => None,
         },
         Type::Object { fields, rest } => {
-            let open = matches!(rest, Rest::Open { .. });
+            let open = matches!(rest, Rest::Open(_));
             let typed = go_struct(fields.iter().map(|field| field.name.as_str()), open)
                 || value.map_value().is_some();
             (!typed).then_some("map[string]json.RawMessage")
@@ -212,7 +210,9 @@ fn alternative(value: &Type) -> (Option<&Type>, bool) {
     };
     let (mut chosen, mut nullable) = (None, false);
     for item in items {
-        if null(item) {
+        if matches!(item, Type::Null)
+            || matches!(item, Type::Literal(literal) if literal.kind == LiteralKind::Null)
+        {
             nullable = true;
         } else if *item != Type::Never {
             let (Some(value), item_nullable) = alternative(item) else {
@@ -383,63 +383,63 @@ impl Writer<'_> {
     }
 }
 
-const TASK_CALLS: TaskCalls = TaskCalls::Withheld;
-
-fn write_client(tools: &Tools, symbols: &[[String; 3]]) -> String {
-    let mut called = tools
-        .values()
-        .filter(|tool| tool.called(TASK_CALLS))
-        .peekable();
-    let calls = called.peek().is_some();
-    let structured = called.any(|tool| tool.output.is_some());
+fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> String {
+    let structured = tools.values().any(|tool| tool.output.is_some());
     let mut imports = vec!["\"context\""];
-    if calls {
+    if !tools.is_empty() {
         imports.push("\"encoding/json\"");
     }
     if structured {
         imports.push("\"fmt\"");
     }
+    if !tools.is_empty() {
+        imports.push("\"reflect\"");
+    }
     imports.push("\"strings\"");
+    let legend = legend(tools, "Each method's doc lists under Hints", "");
     let mut client = format!(
-        "\nimport (\n\t{}\n\n\t\"github.com/modelcontextprotocol/go-sdk/mcp\"\n)\n\n{CALLER}\n// Client calls the server's tools. Each method's doc lists under Hints {}\n{CLIENT}",
+        "\nimport (\n\t{}\n\n\t\"github.com/modelcontextprotocol/go-sdk/mcp\"\n)\n\n{CALLER}\n// Client calls the server's tools.{}\n{CLIENT}",
         imports.join("\n\t"),
-        legend("")
+        legend
+            .map(|legend| format!(" {legend}"))
+            .unwrap_or_default()
     );
-    if calls {
+    if !tools.is_empty() {
         client.push_str(CALL);
     }
     if structured {
         client.push_str(STRUCTURED);
     }
     let mut listed = String::new();
-    for ((name, tool), [method, input, output]) in tools.iter().zip(symbols) {
-        if !tool.called(TASK_CALLS) {
-            let types = [input]
-                .into_iter()
-                .chain(tool.output.as_ref().map(|_| output));
-            let types: Vec<&str> = types.map(String::as_str).collect();
-            for line in execution::withheld(&plain(name), &types) {
-                let _ = write!(client, "\n// {line}\n");
-            }
+    for ((name, shared), [method, input, output]) in catalog.tools.iter().zip(symbols) {
+        let Some(tool) = tools.get(name) else {
+            let typed = match shared.returns.output() {
+                Some(_) => format!("{input} and {output} type"),
+                None => format!("{input} types"),
+            };
+            let _ = write!(client, "\n// {}\n", withheld(name, &typed));
             continue;
-        }
-        let (returned, call) = match tool.output {
-            Some(_) => (output.as_str(), format!("structured[{output}]")),
-            None => ("*mcp.CallToolResult", "call".to_string()),
         };
-        let Doc {
-            description,
-            hints,
-            arguments,
-            returns,
-        } = doc(tool);
-        let item = |path: &str, note: &str| format!("  - {path}: {note}");
-        let lines = paragraphs([
-            description,
-            section(&["Arguments:"], &arguments, item),
-            section(&["Returns:"], &returns, item),
-            hint_section(&hints, |hint| format!("  - {hint}")),
-        ]);
+        let called = quoted(name);
+        let structured = format!("structured[{output}](ctx, c.Caller, {called}, input)");
+        let (returned, body, within) = match shared.returns {
+            Returns::Structured(_) => (
+                output.as_str(),
+                format!("_, output, err := {structured}\n\treturn output, err"),
+                "",
+            ),
+            Returns::Result(_) => (
+                "*mcp.CallToolResult",
+                format!("result, _, err := {structured}\n\treturn result, err"),
+                "StructuredContent.",
+            ),
+            Returns::Content => (
+                "*mcp.CallToolResult",
+                format!("return call(ctx, c.Caller, {called}, input)"),
+                "",
+            ),
+        };
+        let lines = documentation(tool, "Arguments:", "  - ", within);
         let lead = vec![format!("{method} calls the {} tool.", plain(name))];
         let lines = if lines.is_empty() {
             lines
@@ -451,14 +451,13 @@ fn write_client(tools: &Tools, symbols: &[[String; 3]]) -> String {
             let line = format!("// {line}");
             let _ = writeln!(client, "{}", line.trim_end());
         }
-        let name = quoted(name);
         let _ = write!(
             client,
-            "func (c Client) {method}(ctx context.Context, input {input}) ({returned}, error) {{\n\treturn {call}(ctx, c.Caller, {name}, input)\n}}\n"
+            "func (c Client) {method}(ctx context.Context, input {input}) ({returned}, error) {{\n\t{body}\n}}\n"
         );
         let schema = |schema: &Value| format!("json.RawMessage({})", quoted(&encode(schema)));
         let input = schema(&tool.input);
-        let _ = write!(listed, "\t{{Name: {name}, InputSchema: {input}");
+        let _ = write!(listed, "\t{{Name: {called}, InputSchema: {input}");
         if let Some(output) = &tool.output {
             let _ = write!(listed, ", OutputSchema: {}", schema(output));
         }
@@ -492,7 +491,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         json: false,
         optional: false,
     };
-    let client = write_client(tools, &symbols);
+    let client = write_client(catalog, tools, &symbols);
     let types = writer.write_types(catalog, &symbols);
     Ok(vec![
         ("client.go", format!("package {package}\n{client}")),

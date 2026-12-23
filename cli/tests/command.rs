@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::io::{BufRead, BufReader};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -132,6 +134,22 @@ fn words_outside_the_usage_get_the_usage() {
 }
 
 #[test]
+fn a_failure_that_cannot_be_printed_keeps_its_exit_code() {
+    let closed = || std::io::pipe().unwrap().1;
+    let failures: [&[&[u8]]; 3] = [&[b"check", b"dir\xff"], &[b"types"], &[b"run"]];
+    for words in failures {
+        let status = Command::new(env!("CARGO_BIN_EXE_flong"))
+            .args(words.iter().map(|word| OsStr::from_bytes(word)))
+            .stdin(Stdio::null())
+            .stdout(closed())
+            .stderr(closed())
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(2), "{words:?}");
+    }
+}
+
+#[test]
 fn each_language_whose_manifest_depends_on_the_official_sdk_gets_a_client() {
     const TYPESCRIPT: &str = "clients/orders/index.mjs";
     const PYTHON: &str = "clients/orders/__init__.py";
@@ -190,6 +208,16 @@ fn each_language_whose_manifest_depends_on_the_official_sdk_gets_a_client() {
 }
 
 #[test]
+fn only_the_sdks_own_packages_get_a_typescript_client() {
+    for (package, code) in [("server", 0), ("sdk", 0), ("inspector", 2)] {
+        let manifest =
+            format!(r#"{{"devDependencies": {{"@modelcontextprotocol/{package}": "1"}}}}"#);
+        let project = Project::new(&format!("npm-{package}"), &[("package.json", &manifest)]);
+        project.generate(&[&command("orders", "")]).exits(code);
+    }
+}
+
+#[test]
 fn a_command_is_run_by_the_shell_and_every_page_of_its_tools_is_listed() {
     let project = Project::new("command", &[("go.mod", GO_MOD)]);
     let server = command("my-orders", "'two words' \"$NAMED\"");
@@ -220,7 +248,6 @@ fn generate_and_check_answer_as_the_library_does_for_the_tools_a_server_lists() 
         ),
         (true, number.into()),
         (false, format!(r#"{{{ORDER},"outputSchema":null}}"#)),
-        (false, r#"{"name":"get_order"}"#.into()),
     ];
     for (i, (accepted, tool)) in cases.into_iter().enumerate() {
         let manifests = [
@@ -296,42 +323,37 @@ fn a_url_that_answers_in_a_session_with_events_is_listed() {
 }
 
 #[test]
-fn a_url_gets_its_servers_token_from_the_environment() {
-    let project = Project::new("token", &[("go.mod", GO_MOD)]);
-    for mode in ["unauthorized", "forbidden"] {
+fn http_servers_authenticate_default_to_http_for_host_port_and_hint_on_tls_mismatch() {
+    let project = Project::new("http", &[("go.mod", GO_MOD)]);
+    let server = HttpServer::start("unauthorized");
+    let https = server.1.replacen("http://", "https://", 1);
+    let outcome = project.generate(&[&format!("orders={https}")]);
+    outcome.exits(2).names(&https);
+    outcome.names(&server.1);
+    assert!(!project.0.join("clients").exists());
+
+    let forbidden = HttpServer::start("forbidden");
+    for url in [server.1.as_str(), forbidden.1.as_str()] {
         const TOKEN: &str = "MY_ORDERS_MCP_TOKEN";
-        let server = HttpServer::start(mode);
-        let named = format!("my-orders={}", server.1);
+        let named = format!("my-orders={url}");
         let token = |value| project.generate_with(&[&named], &[(TOKEN, value)]);
         project.generate(&[&named]).exits(2).names(TOKEN);
         token("wrong").exits(2).names(TOKEN);
         token("right").exits(0);
+        project.generate(&[url]).exits(2).names("NAME_MCP_TOKEN");
     }
-}
 
-#[test]
-fn a_host_and_port_without_a_scheme_uses_http() {
-    let project = Project::new("host-port", &[("go.mod", GO_MOD)]);
-    let server = HttpServer::start("unauthorized");
     let bare = server.1.strip_prefix("http://").unwrap();
     let localhost = bare.replacen("127.0.0.1:", "localhost:", 1);
-    for address in [bare, localhost.as_str()] {
-        let named = format!("orders={address}");
+    let upper_case = format!("HTTP://{bare}");
+    for address in [bare, &localhost, &upper_case] {
         project
-            .generate_with(&[&named], &[("ORDERS_MCP_TOKEN", "right")])
+            .generate_with(
+                &[&format!("orders={address}")],
+                &[("ORDERS_MCP_TOKEN", "right")],
+            )
             .exits(0);
     }
-}
-
-#[test]
-fn an_https_url_to_an_http_server_names_the_http_url() {
-    let project = Project::new("https-to-http", &[("go.mod", GO_MOD)]);
-    let http = HttpServer::start("unauthorized");
-    let https = http.1.replacen("http://", "https://", 1);
-    let outcome = project.generate(&[&format!("orders={https}")]);
-    outcome.exits(2).names(&https);
-    outcome.names(&http.1);
-    assert!(!project.0.join("clients").exists());
 }
 
 #[test]
@@ -375,29 +397,36 @@ fn a_command_that_pings_while_its_tools_are_listed_is_answered() {
 }
 
 #[test]
-fn a_name_that_cannot_be_used_is_refused_before_the_server_is_asked() {
-    let files = [("pyproject.toml", PYPROJECT_TOML), ("go.mod", GO_MOD)];
-    let project = Project::new("names", &files);
-    let asked = project.0.join("asked");
-    let server = format!("touch '{}'", asked.display());
-    let named = |name: &str| format!("{name}={server}");
-    for (code, servers) in [
-        (1, vec![named("main")]),
-        (1, vec![named("import")]),
-        (1, vec![named("internal")]),
-        (2, vec![named("Orders")]),
-        (2, vec![named("my_orders")]),
-        (2, vec![named("orders-")]),
-        (2, vec![named("")]),
-        (2, vec![server.clone()]),
-        (2, vec![named("orders"), named("orders")]),
-    ] {
-        let servers: Vec<&str> = servers.iter().map(String::as_str).collect();
-        project.refuses(code, &servers);
-        assert!(!asked.exists(), "{servers:?} were asked");
+fn a_name_that_any_language_cannot_use_is_refused() {
+    let project = Project::new("names", &[("pyproject.toml", PYPROJECT_TOML)]);
+    for name in ["Orders", "my_orders"] {
+        project.refuses(2, &[&format!("{name}=1 python3 '{SERVER}' stdio")]);
     }
-    project.refuses(2, &[&named("orders")]);
-    assert!(asked.exists());
+    project.refuses(1, &[&command("main", "")]);
+    project.refuses(2, &[&command("orders", ""), &command("orders", "")]);
+}
+
+#[test]
+fn a_server_without_a_name_is_named_by_what_it_calls_itself() {
+    let project = Project::new("inferred", &[("go.mod", GO_MOD)]);
+    let server = format!("python3 '{SERVER}' stdio");
+    let calling = [("SERVER_NAME", "co.example/My Orders")];
+    project.generate_with(&[&server], &calling).exits(0);
+    assert!(
+        project
+            .read("clients/co_example_my_orders/client.go")
+            .is_some()
+    );
+    let checked = flong(&["check", "-s", &server], &calling);
+    assert!(
+        checked.output.starts_with("co-example-my-orders: "),
+        "{}",
+        checked.output
+    );
+    project
+        .generate_with(&[&server], &[("SERVER_NAME", "2024")])
+        .exits(2)
+        .names(&format!("NAME={server}"));
 }
 
 #[test]

@@ -1,7 +1,5 @@
 use std::collections::BTreeMap;
-use std::iter;
 
-use crate::execution::{Execution, TaskCalls};
 use crate::hints::Hints;
 use crate::json::{Object, Reader, Value, encode, quoted};
 use crate::schema::{DEPTH_LIMIT, locate};
@@ -21,25 +19,16 @@ pub struct Tool {
     pub input: Value,
     pub output: Option<Value>,
     pub hints: Hints,
-    pub execution: Execution,
-}
-
-impl Tool {
-    /// Whether a target's client has a method that calls this tool.
-    pub fn called(&self, calls: TaskCalls) -> bool {
-        self.execution == Execution::Plain || calls == TaskCalls::Made
-    }
+    /// Whether the server requires a client to call the tool as an MCP task.
+    pub task: bool,
 }
 
 pub type Tools = BTreeMap<String, Tool>;
 
-fn valid_mcp_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 1024 && !name.contains(['\0', '\r', '\n'])
-}
-
+/// Validates a tool's name and schemas, checking its input schema's [type](https://json-schema.org/draft/2020-12/json-schema-validation#section-6.1.1).
 pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
     let name = listed.name;
-    if !valid_mcp_name(&name) {
+    if name.is_empty() || name.len() > 1024 || name.contains(['\0', '\r', '\n']) {
         refuse!("tool name {} is not a valid MCP name", quoted(&name));
     }
     let Some(Value::Object(input)) = &mut listed.input else {
@@ -55,18 +44,30 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
         refuse!("{name}: inputSchema must have type object");
     }
     let input = Value::Object(std::mem::take(input));
-    let execution = match Execution::listed(listed.execution.as_ref()) {
-        Ok(execution) => execution,
-        Err(rule) => refuse!("{name}: {rule}"),
+    // Under [tool-level negotiation](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks#tool-level-negotiation) a client must call a "required" tool as a task, and may call the others plainly.
+    let support = match &listed.execution {
+        None => None,
+        Some(Value::Object(execution)) => execution.get("taskSupport"),
+        Some(_) => refuse!("{name}: execution must be an object"),
     };
-    let tool = Tool {
-        description: listed.description,
-        input,
-        output: listed.output,
-        hints: listed.hints,
-        execution,
+    let task = match support {
+        None => false,
+        Some(Value::String(support)) if support == "required" => true,
+        Some(Value::String(support)) if support == "forbidden" || support == "optional" => false,
+        Some(_) => {
+            refuse!("{name}: execution.taskSupport must be forbidden, optional or required")
+        }
     };
-    Ok((name, tool))
+    Ok((
+        name,
+        Tool {
+            description: listed.description,
+            input,
+            output: listed.output,
+            hints: listed.hints,
+            task,
+        },
+    ))
 }
 
 pub fn decode_tools(listed: Vec<wire::Tool>) -> Result<Tools, Refusal> {
@@ -81,16 +82,14 @@ pub fn decode_tools(listed: Vec<wire::Tool>) -> Result<Tools, Refusal> {
     Ok(tools)
 }
 
-// The tools a client has methods for, as tools/list gives them. A tool that
-// must run as a task keeps that fact in the spec's own member.
-pub fn encode_tools(tools: &Tools, calls: TaskCalls) -> String {
+pub fn encode_tools(tools: &Tools) -> String {
     let tools: Vec<String> = tools
         .iter()
-        .filter(|(_, tool)| tool.called(calls))
         .map(|(name, tool)| {
-            let execution = match tool.execution {
-                Execution::Task => "\"execution\":{\"taskSupport\":\"required\"},",
-                Execution::Plain => "",
+            let execution = if tool.task {
+                "\"execution\":{\"taskSupport\":\"required\"},"
+            } else {
+                ""
             };
             let output = tool.output.iter().map(encode);
             let output = output.map(|output| format!(",\"outputSchema\":{output}"));
@@ -125,13 +124,13 @@ const TYPED: [&str; 16] = [
 ];
 
 pub struct Note {
-    path: String,
+    pub path: String,
     description: String,
     facts: Vec<String>,
 }
 
 impl Note {
-    fn text(&self) -> String {
+    pub fn text(&self) -> String {
         if self.facts.is_empty() {
             return self.description.clone();
         }
@@ -180,25 +179,14 @@ pub fn doc(tool: &Tool) -> Doc {
     }
 }
 
-pub fn section(lead: &[&str], notes: &Notes, item: impl Fn(&str, &str) -> String) -> Vec<String> {
-    if notes.is_empty() {
+pub fn section<T>(lead: &[&str], items: &[T], item: impl Fn(&T) -> String) -> Vec<String> {
+    if items.is_empty() {
         return Vec::new();
     }
-    let items = notes.iter().map(|note| item(&note.path, &note.text()));
     lead.iter()
         .map(|line| line.to_string())
-        .chain(items)
+        .chain(items.iter().map(item))
         .collect()
-}
-
-// The hints that hold, a section of their own for a target with no tags for
-// them.
-pub fn hint_section(hints: &[&str], item: impl Fn(&str) -> String) -> Vec<String> {
-    if hints.is_empty() {
-        return Vec::new();
-    }
-    let items = hints.iter().map(|hint| item(hint));
-    iter::once("Hints:".to_string()).chain(items).collect()
 }
 
 pub fn paragraphs<const N: usize>(blocks: [Vec<String>; N]) -> Vec<String> {
@@ -337,7 +325,7 @@ fn tag_value(value: &Value) -> String {
 
 fn json(text: &str) -> bool {
     let mut reader = Reader::new(text.as_bytes());
-    reader.skip().and_then(|()| reader.end()).is_ok()
+    reader.value().and_then(|_| reader.end()).is_ok()
 }
 
 fn referenced<'v>(

@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
-use crate::hints;
 use crate::json::{Object, Value, encode};
 use crate::tools::{Refusal, Tool, decode_tool, plain};
 use crate::wire;
@@ -54,11 +53,8 @@ pub fn check(listed: Vec<wire::Tool>) -> Result<String, Refusal> {
                 "has no outputSchema".into(),
             );
         }
-        if !tool.hints.any() {
-            let [read_only, destructive, idempotent, open_world] = hints::names();
-            let missing =
-                format!("declares no {read_only}, {destructive}, {idempotent} or {open_world}");
-            finding("behavior-hints", "toolannotations", missing);
+        for issue in tool.hints.findings() {
+            finding("behavior-hints", "toolannotations", issue);
         }
     }
     Ok(encode(&Value::Array(found)))

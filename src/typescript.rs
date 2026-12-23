@@ -1,12 +1,11 @@
 use std::fmt::Write;
 
-use crate::execution::{self, Execution, TaskCalls};
 use crate::generate::Files;
 use crate::hints::legend;
 use crate::json::quoted;
 use crate::names::Allocator;
 use crate::schema::{Literal, LiteralKind};
-use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Scope, Type};
+use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Returns, Scope, Shape, Type};
 use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, section, summary};
 
 const INDEX: &str = "// client(caller).<tool>(Inputs[tool]) resolves to Outputs[tool] and throws ToolError if the tool fails. Full docs: client.d.mts.
@@ -39,18 +38,18 @@ const named = (key, names) => {
   }
 };
 export function client(caller) {
-  const call = async (tool, structured, input) => {
+  const call = async (tool, structured, whole, input) => {
     const result = await send(caller, tool, input);
     const content = Array.isArray(result.content);
     if (result.isError) throw new ToolError(tool, result, (content && text(result)) || "the tool failed");
     if (structured) {
       if (typeof result.structuredContent !== "object" || result.structuredContent === null) throw new ToolError(tool, result, "the tool declares an output schema and its result has no structured content");
-      return result.structuredContent;
+      if (!whole) return result.structuredContent;
     }
-    if (!content) throw new ToolError(tool, result, "the tool declares no output schema and its result has no content");
-    return result;
+    if (!content) throw new ToolError(tool, result, "the tool's result has no content");
+    return whole ? Object.defineProperty({ ...result }, "content", { enumerable: false }) : result;
   };
-  return new Proxy(Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, input)])), {
+  return new Proxy(Object.fromEntries(tools.map(({ name, outputSchema }) => [name, (input = {}) => call(name, outputSchema !== undefined, wholeResults.has(name), input)])), {
     get(methods, key) {
       if (typeof key === "symbol" || key in methods || key === "then" || key === "toJSON") return methods[key];
       const tool = named(key, Object.keys(methods));
@@ -65,16 +64,17 @@ export function client(caller) {
 const SEND: &str =
     "const send = (caller, name, input) => caller.callTool({ name, arguments: input });\n";
 
-// How a client sends a call when some tool must run as a task: as the MCP
-// 2025-11-25 tool-level negotiation says, through the caller's task API, and
-// only to a server that declares tasks.requests.tools.call.
+// How a client sends a call when some tool must run as a task. Under
+// [tool-level negotiation](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks#tool-level-negotiation)
+// it makes a task call only to a server that declares tasks.requests.tools.call.
 const SEND_TASKS: &str = r#"const tasked = new Set(tools.filter(tool => tool.execution?.taskSupport === "required").map(tool => tool.name));
 const send = async (caller, name, input) => {
   const params = { name, arguments: input };
   if (!tasked.has(name)) return caller.callTool(params);
+  const refuse = reason => { throw new ToolError(name, undefined, `the server requires it to run as an MCP task (execution.taskSupport "required"), and ${reason}; nothing was sent`); };
   const tasks = caller.experimental?.tasks;
-  if (typeof tasks?.callToolStream !== "function") throw new ToolError(name, undefined, noTaskCalls);
-  if (!caller.getServerCapabilities?.()?.tasks?.requests?.tools?.call) throw new ToolError(name, undefined, noTasks);
+  if (typeof tasks?.callToolStream !== "function") refuse("the caller has no experimental.tasks.callToolStream");
+  if (!caller.getServerCapabilities?.()?.tasks?.requests?.tools?.call) refuse("the server declares no tasks.requests.tools.call");
   let task;
   for await (const message of tasks.callToolStream(params, undefined, { task: {} })) {
     if (message.type === "taskStatus") task = message.task;
@@ -85,10 +85,13 @@ const send = async (caller, name, input) => {
 };
 "#;
 
+// What an index says once of the tag on a tool that must run as a task.
+const TASK_LEGEND: &str = "// A tool tagged @taskSupport required runs as an MCP task: its method calls it through caller.experimental.tasks.callToolStream and resolves when the task completes. It throws ToolError, sending nothing, if the caller has no such method or the server declares no tasks.requests.tools.call.\n";
+
 const CLIENT_TYPES: &str = "export interface Tool { readonly name: string; readonly inputSchema: { readonly [key: string]: unknown }; readonly outputSchema?: { readonly [key: string]: unknown }; readonly execution?: { readonly taskSupport?: \"forbidden\" | \"optional\" | \"required\" } }
 export declare const tools: readonly Tool[];
 export interface Result { readonly [key: string]: unknown }
-/** What a tool without an output schema resolves to: the MCP content blocks of its result. The tool declares no format for their text, so text(result) joins it for you to parse. */
+/** The MCP content blocks of a tool's result: what a tool without an output schema resolves to. The tool declares no format for their text, so text(result) joins it for you to parse. */
 export interface ContentResult {
   content: Array<
     | { type: \"text\"; text: string }
@@ -139,33 +142,22 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
                     out.push('?');
                 }
             }
-            let separator = if prefix.is_empty() { "..." } else { ", ..." };
-            match rest {
-                Rest::Closed => {}
-                Rest::Implicit => {
-                    out.push_str(separator);
-                    out.push_str("unknown[]");
-                }
-                Rest::Open { value, recursive } => {
-                    let (open, close) = if *recursive {
-                        ("", "[]")
-                    } else {
-                        ("Array<", ">")
-                    };
-                    out.push_str(separator);
-                    out.push_str(open);
-                    write_type(out, value, scope);
-                    out.push_str(close);
-                }
+            let rest = match rest {
+                Rest::Closed => None,
+                Rest::Implicit => Some(&Type::Unknown),
+                Rest::Open(value) => Some(&**value),
+            };
+            if let Some(rest) = rest {
+                out.push_str(if prefix.is_empty() { "..." } else { ", ..." });
+                write_type(out, rest, scope);
+                out.push_str("[]");
             }
             out.push(']');
         }
         Type::Object { fields, rest } => {
             let item = match rest {
                 Rest::Closed => None,
-                Rest::Implicit | Rest::Open { .. } => {
-                    Some(value.map_value().unwrap_or(&Type::Unknown))
-                }
+                Rest::Implicit | Rest::Open(_) => Some(value.map_value().unwrap_or(&Type::Unknown)),
             };
             write_object(out, fields, item, scope);
         }
@@ -185,7 +177,7 @@ fn write_object(out: &mut String, fields: &[Field], item: Option<&Type>, scope: 
     let mut entries = Vec::new();
     for field in fields {
         let mut entry = String::new();
-        write_tags(&mut entry, &field.tags);
+        write_comment(&mut entry, "", &tagged(&field.tags));
         entry.push_str(&key(&field.name));
         if !field.required {
             entry.push('?');
@@ -209,31 +201,41 @@ fn write_object(out: &mut String, fields: &[Field], item: Option<&Type>, scope: 
     let _ = write!(out, "{{{body}{start}}}");
 }
 
-fn write_tags(out: &mut String, tags: &[String]) {
-    write_comment(out, &tagged(tags));
-}
-
 fn tagged(tags: &[impl AsRef<str>]) -> Vec<String> {
     tags.iter()
         .map(|tag| format!("@{}", tag.as_ref()))
         .collect()
 }
 
+// The TSDoc modifier tags of what the server says of a tool: whether it must
+// run as a task, then each hint that holds.
+fn tool_tags(tool: &Tool) -> Vec<String> {
+    let task = tool.task.then_some("taskSupport required");
+    tagged(&Vec::from_iter(task.into_iter().chain(tool.hints.held())))
+}
+
 // A doc comment on one line if it has one, else with each on a line of its own.
-fn write_comment(out: &mut String, lines: &[String]) {
-    let lines: Vec<String> = lines
-        .iter()
-        .map(|line| line.replace("*/", "*\\/"))
-        .collect();
-    match lines.as_slice() {
+fn write_comment(out: &mut String, indent: &str, lines: &[String]) {
+    match lines {
         [] => {}
         [line] => {
-            let _ = writeln!(out, "/** {line} */");
+            let _ = writeln!(out, "{indent}/** {} */", escaped(line));
         }
-        lines => {
-            let _ = writeln!(out, "/**\n * {}\n */", lines.join("\n * "));
-        }
+        lines => write_block(out, indent, lines),
     }
+}
+
+fn write_block(out: &mut String, indent: &str, lines: &[String]) {
+    let _ = writeln!(out, "{indent}/**");
+    for line in lines {
+        let space = if line.is_empty() { "" } else { " " };
+        let _ = writeln!(out, "{indent} *{space}{}", escaped(line));
+    }
+    let _ = writeln!(out, "{indent} */");
+}
+
+fn escaped(line: &str) -> String {
+    line.replace("*/", "*\\/")
 }
 
 fn indented(text: &str) -> String {
@@ -251,138 +253,144 @@ fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) 
     out.push(')');
 }
 
-// The tags of what the tool's server says of it: whether it must run as a
-// task, then each hint that holds, all TSDoc modifier tags.
-fn tool_tags(tool: &Tool) -> Vec<String> {
-    let task = (tool.execution == Execution::Task).then_some(execution::TAG.to_string());
-    task.into_iter().chain(tagged(&tool.hints.held())).collect()
-}
-
-fn write_summary(out: &mut String, tool: &Tool) {
-    let lines = [Vec::from_iter(summary(tool)), tool_tags(tool)].concat();
-    let mut comment = String::new();
-    write_comment(&mut comment, &lines);
-    for line in comment.lines() {
-        let _ = writeln!(out, "  {line}");
-    }
-}
-
-fn write_doc(out: &mut String, name: &str, tool: &Tool) {
+fn write_doc(out: &mut String, name: &str, tool: &Tool, whole: bool) {
     let Doc {
         description,
         arguments,
         returns,
         ..
     } = doc(tool);
-    let parameter = |path: &str, note: &str| format!("@param input.{path} - {note}");
     let arguments = section(
         &["@param input - The tool's arguments."],
         &arguments,
-        parameter,
+        |note| format!("@param input.{} - {}", note.path, note.text()),
     );
-    let field = |path: &str, note: &str| format!("- {path}: {note}");
-    let returns = section(
-        &["@returns The tool's structured content."],
-        &returns,
-        field,
-    );
+    let (lead, within) = if whole {
+        (
+            "@returns The tool's result: its content blocks, and its structuredContent.",
+            "structuredContent.",
+        )
+    } else {
+        ("@returns The tool's structured content.", "")
+    };
+    let returns = section(&[lead], &returns, |note| {
+        format!("- {within}{}: {}", note.path, note.text())
+    });
     let tags = [arguments, returns, tool_tags(tool)].concat();
     let lines = paragraphs([description, tags]);
     if lines.is_empty() {
         return;
     }
-    out.push_str("  /**\n");
-    for line in &lines {
-        let line = format!("   * {}", line.replace("*/", "*\\/"));
-        let _ = writeln!(out, "{}", line.trim_end());
-    }
-    let _ = writeln!(out, "   */\n  {}: Client[{}];", key(name), quoted(name));
+    write_block(out, "  ", &lines);
+    let _ = writeln!(out, "  {}: Client[{}];", key(name), quoted(name));
+}
+
+fn result(tool: &crate::share::Tool) -> (bool, Option<&Type>) {
+    let whole = matches!(tool.returns, Returns::Result(_));
+    (whole, tool.returns.output().map(|shape| &shape.value))
 }
 
 fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
-    let mut types = String::new();
+    let [mut inputs, mut outputs, mut types, mut docs]: [String; 4] = Default::default();
+    let [mut input_types, mut output_types]: [String; 2] = Default::default();
     let mut imported = vec!["Inputs", "Outputs"];
-    let mut exports = EXPORT_NAMES.map(|name| format!("export interface {name} {{\n"));
-    let mut docs = String::from("export interface Docs {\n");
+    let shared = catalog.tools.values().map(result).find(|shared| {
+        let tools = catalog.tools.values().map(result);
+        let tools = tools.filter(|result| result == shared).count();
+        tools > 1 && tools * 2 > catalog.tools.len()
+    });
+    let (mut listed, mut heritage) = (Vec::new(), None);
     for (name, tool) in &catalog.tools {
-        write_summary(&mut exports[0], &tools[name]);
-        write_doc(&mut docs, name, &tools[name]);
-        for (index, shape) in tool.shapes().enumerate() {
+        let (key, listing, result) = (key(name), &tools[name], result(tool));
+        let lines = [Vec::from_iter(summary(listing)), tool_tags(listing)].concat();
+        write_comment(&mut inputs, "  ", &lines);
+        write_doc(&mut docs, name, listing, result.0);
+        let mut write_shape = |shape: &Shape, named: &mut String| {
             for &id in &shape.declared {
                 imported.push(scope.name(id));
                 let _ = write!(types, "export type {} = ", scope.name(id));
                 write_type(&mut types, &catalog.declarations[id].value, scope);
                 types.push_str(";\n");
             }
-            let name = key(name);
+            if !shape.named.is_empty() {
+                let _ = write!(named, "  {key}: ");
+                write_object(named, &shape.named, None, scope);
+                named.push_str(";\n");
+            }
             let mut value = String::new();
             write_type(&mut value, &shape.value, scope);
-            let _ = writeln!(exports[index], "  {name}: {};", indented(&value));
-            if shape.named.is_empty() {
-                continue;
+            value
+        };
+        let input = write_shape(&tool.input, &mut input_types);
+        let _ = writeln!(inputs, "  {key}: {};", indented(&input));
+        let output = match &tool.returns {
+            Returns::Structured(output) => write_shape(output, &mut output_types),
+            Returns::Result(output) => {
+                let output = write_shape(output, &mut output_types);
+                format!("ContentResult & {{ structuredContent: {output} }}")
             }
-            let _ = write!(exports[index + 2], "  {name}: ");
-            write_object(&mut exports[index + 2], &shape.named, None, scope);
-            exports[index + 2].push_str(";\n");
-        }
-        if tool.output.is_none() {
-            let _ = writeln!(exports[1], "  {}: ContentResult;", key(name));
+            Returns::Content => "ContentResult".into(),
+        };
+        if shared == Some(result) {
+            heritage = Some(output);
+        } else {
+            listed.push(quoted(name));
+            let _ = writeln!(outputs, "  {key}: {};", indented(&output));
         }
     }
-    let [inputs, outputs, input_types, output_types] = exports.map(|export| export + "}\n");
-    let imported = imported.join(", ");
-    let untyped = catalog.tools.values().any(|tool| tool.output.is_none());
-    let content_result = if untyped { IMPORT_CONTENT_RESULT } else { "" };
-    let tasks = if tasked(tools) {
-        format!("// {}\n", execution::LEGEND)
-    } else {
-        String::new()
+    let heritage = match (heritage, listed.as_slice()) {
+        (None, _) => String::new(),
+        (Some(output), []) => format!(" extends Record<keyof Inputs, {output}>"),
+        (Some(output), listed) => {
+            let listed = listed.join(" | ");
+            format!(" extends Record<Exclude<keyof Inputs, {listed}>, {output}>")
+        }
     };
+    let imported = imported.join(", ");
+    let untyped = catalog
+        .tools
+        .values()
+        .any(|tool| !matches!(tool.returns, Returns::Structured(_)));
+    let content_result = if untyped { IMPORT_CONTENT_RESULT } else { "" };
+    let legend = legend(tools, "Each tool's doc tags", "@");
+    let legend = legend
+        .map(|legend| format!("// {legend}\n"))
+        .unwrap_or_default();
+    let task_legend = if tasked(tools) { TASK_LEGEND } else { "" };
     [
         format!(
-            "import type {{ {imported} }} from \"./index.mjs\";\n{CLIENT_TYPES}{input_types}{output_types}{docs}}}\n"
+            "import type {{ {imported} }} from \"./index.mjs\";\n{CLIENT_TYPES}export interface InputTypes {{\n{input_types}}}\nexport interface OutputTypes {{\n{output_types}}}\nexport interface Docs {{\n{docs}}}\n"
         ),
         format!(
-            "{INDEX}{content_result}// Each tool's doc tags {}\n{tasks}{inputs}{outputs}{types}",
-            legend("@")
+            "{INDEX}{content_result}{legend}{task_legend}export interface Inputs {{\n{inputs}}}\nexport interface Outputs{heritage} {{\n{outputs}}}\n{types}"
         ),
     ]
 }
 
-const TASK_CALLS: TaskCalls = TaskCalls::Made;
-
 fn tasked(tools: &Tools) -> bool {
-    tools.values().any(|tool| tool.execution == Execution::Task)
+    tools.values().any(|tool| tool.task)
 }
 
 pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
     let scope = Scope::new(catalog, Allocator::reserving(&EXPORT_NAMES));
     let [client, index] = write_types(catalog, tools, &scope);
     let no_such_tool =
-        quoted(&catalog.no_such_tool(catalog.tools.keys().map(|name| Some(name.as_str())), ""));
-    let send = if tasked(tools) {
-        let refusal = |reason: &str| {
-            quoted(&format!(
-                "{}, {reason}; nothing was sent",
-                execution::REQUIRED
-            ))
-        };
-        format!(
-            "const noTaskCalls = {};\nconst noTasks = {};\n{SEND_TASKS}",
-            refusal("and the caller has no experimental.tasks.callToolStream"),
-            refusal("and the server declares no tasks.requests.tools.call")
-        )
-    } else {
-        SEND.to_string()
-    };
-    let tools = quoted(&encode_tools(tools, TASK_CALLS));
+        quoted(&catalog.no_such_tool(catalog.tools.keys().zip(catalog.tools.keys()), ""));
+    let whole = catalog
+        .tools
+        .iter()
+        .filter(|(_, tool)| matches!(tool.returns, Returns::Result(_)));
+    let whole: Vec<String> = whole.map(|(name, _)| quoted(name)).collect();
+    let whole = whole.join(", ");
+    let send = if tasked(tools) { SEND_TASKS } else { SEND };
+    let tools = quoted(&encode_tools(tools));
     let server = quoted(name);
     Ok(vec![
         ("client.d.mts", client),
         (
             "index.mjs",
             format!(
-                "export const tools = JSON.parse({tools});\nconst noSuchTool = {no_such_tool};\nconst server = {server};\n{send}{CLIENT}"
+                "export const tools = JSON.parse({tools});\nconst noSuchTool = {no_such_tool};\nconst server = {server};\nconst wholeResults = new Set([{whole}]);\n{send}{CLIENT}"
             ),
         ),
         ("index.d.mts", index),
