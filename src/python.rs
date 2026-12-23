@@ -461,12 +461,20 @@ fn closed(value: &Type) -> bool {
     )
 }
 
-fn never(value: &Type, declarations: &Declarations) -> bool {
+// A declaration is read once: where each names the one before twice, the work would double at every step.
+fn never(value: &Type, declarations: &Declarations, read: &mut Map<DeclarationId, bool>) -> bool {
     match value {
         Type::Never => true,
-        Type::Union(items) => items.iter().all(|item| never(item, declarations)),
-        Type::Intersection(items) => items.iter().any(|item| never(item, declarations)),
-        Type::Declared(id) => never(&declarations[*id].value, declarations),
+        Type::Union(items) => items.iter().all(|item| never(item, declarations, read)),
+        Type::Intersection(items) => items.iter().any(|item| never(item, declarations, read)),
+        Type::Declared(id) => {
+            if let Some(&never) = read.get(id) {
+                return never;
+            }
+            let never = never(&declarations[*id].value, declarations, read);
+            read.insert(*id, never);
+            never
+        }
         _ => false,
     }
 }
@@ -689,7 +697,8 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
             .map(|shape| emitter.render(&shape.value, &output));
         let listed = &tools[name];
         let output = tool.returns.output();
-        let never = output.is_some_and(|shape| never(&shape.value, &catalog.declarations));
+        let never = output
+            .is_some_and(|shape| never(&shape.value, &catalog.declarations, &mut Map::default()));
         let (defined, stub) =
             write_method(spelling, name, listed, method, &arguments, &returns, never);
         body.push(defined);
