@@ -40,17 +40,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(401 if mode == "unauthorized" else 403, "text/plain", "", {"www-authenticate": 'Bearer scope="read", error="insufficient_scope"'})
         elif mode == "events" and not initializing and not in_session:
             self.reply(400, "text/plain", "")
-        elif "/" in mode:
-            self.reply(200, mode, ("data: " + "x" * 1000000 + "\n") * 70)
+        elif mode == "oversized":
+            self.reply(200, "application/json", " " * 70000000)
         elif "id" not in request:
             self.reply(202, "text/plain", "")
-        elif mode == "silent":
-            self.send_response(200)
-            self.send_header("content-type", "text/event-stream")
-            self.end_headers()
-            while True:
-                self.wfile.write(b": still here\n\n")
-                time.sleep(1)
         elif mode in ("resumable", "closing") and not initializing:
             Handler.streams = ["", "data: " + answer(request) + "\n\n"]
             self.close_stream("id: 1\nretry: 1100\ndata:\n\nid: 2\ndata: cut off")
@@ -60,6 +53,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, "text/event-stream", "".join(event + "\n\n" for event in events), {"mcp-session-id": "session"})
         else:
             self.reply(200, "Application/JSON", answer(request))
+
+    def do_DELETE(self):
+        time.sleep(60)
 
     def reply(self, status, kind, text, headers={}):
         self.send_response(status)

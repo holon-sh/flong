@@ -323,6 +323,10 @@ fn within_limit(
     });
     listed.recv_timeout(LIMIT).unwrap_or_else(|_| {
         drop(stop(&["TERM", "KILL"]));
+        // A server that listed its tools in time may still have been ending.
+        if let Ok(Ok(tools)) = listed.recv_timeout(GRACE) {
+            return Ok(tools);
+        }
         let minutes = LIMIT.as_secs() / 60;
         Err(format!("did not list its tools within {minutes} minutes"))
     })
@@ -458,20 +462,25 @@ fn within_grace(mut done: impl FnMut() -> bool) -> bool {
     false
 }
 
-/// The stdio server that is running, which leads a process group of its own.
-static SERVER: Mutex<Option<Child>> = Mutex::new(None);
+/// The leader of a process group, and the stdio server that is running in it.
+static SERVER: Mutex<Option<[Child; 2]>> = Mutex::new(None);
 
 /// Sends each of `signals` to the server and everything it started, until all
 /// have exited; `0` only waits. No server starts while the guard is held.
-pub fn stop(signals: &[&str]) -> MutexGuard<'static, Option<Child>> {
+pub fn stop(signals: &[&str]) -> MutexGuard<'static, Option<[Child; 2]>> {
     let mut running = SERVER.lock().expect("the server is not poisoned");
-    let Some(mut server) = running.take() else {
+    let Some([mut leader, mut server]) = running.take() else {
         return running;
     };
-    let group = server.id();
+    let _ = leader.wait();
+    // The server leads its own group once it has called `setsid`.
+    let (group, own) = (leader.id(), server.id());
     let kill = |signal: &str| {
         Command::new("sh")
-            .args(["-c", &format!("kill -{signal} -{group}")])
+            .args([
+                "-c",
+                &format!("kill -{signal} -{group}; kill -{signal} -{own} || kill -0 -{group}"),
+            ])
             // Ctrl-C goes to every process in flong's own group.
             .process_group(0)
             .stderr(Stdio::null())
@@ -489,9 +498,15 @@ pub fn stop(signals: &[&str]) -> MutexGuard<'static, Option<Child>> {
 
 fn list_command(command: &str) -> Result<(Tools, String), Box<dyn Error>> {
     let mut running = SERVER.lock().expect("the server is not poisoned");
+    // `setsid` fails in a process that leads a group, so the server does not lead its own.
+    // `cat` leads it instead, and ends when waiting for it closes its stdin.
+    let leader = Command::new("cat")
+        .stdin(Stdio::piped())
+        .process_group(0)
+        .spawn()?;
     let mut child = Command::new("sh")
         .args(["-c", command])
-        .process_group(0)
+        .process_group(leader.id().try_into()?)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(if shell::live() {
@@ -500,18 +515,20 @@ fn list_command(command: &str) -> Result<(Tools, String), Box<dyn Error>> {
             Stdio::inherit()
         })
         .spawn()?;
-    if let Some(stderr) = child.stderr.take() {
-        shell::forward(stderr, false);
-    }
+    let stderr = child.stderr.take();
+    let forwarding = stderr.map(|stderr| shell::forward(stderr, false));
     let mut transport = Transport::Process {
         stdin: child.stdin.take().expect("stdin is piped"),
         stdout: BufReader::new(limited(child.stdout.take().expect("stdout is piped"))),
     };
-    *running = Some(child);
+    *running = Some([leader, child]);
     drop(running);
     let listed = list(&mut transport);
     drop(transport);
     drop(stop(&["0", "TERM", "KILL"]));
+    if let Some(forwarding) = forwarding {
+        within_grace(|| forwarding.is_finished());
+    }
     listed
 }
 
@@ -567,7 +584,7 @@ fn list_url(url: &str, token: Option<String>) -> Result<(Tools, String), Box<dyn
     };
     let listed = list(&mut Transport::Http(&mut http));
     if http.session.is_some() {
-        let _ = http.request(Method::DELETE).send();
+        let _ = http.request(Method::DELETE).timeout(GRACE).send();
     }
     listed
 }
