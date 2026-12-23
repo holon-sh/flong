@@ -65,6 +65,7 @@ pub struct DeclarationId(usize);
 pub struct Declaration {
     pub value: Type,
     pub cyclic: bool,
+    anonymous: bool,
     label: String,
     key: StructuralKey,
 }
@@ -383,7 +384,8 @@ impl<'s> Sharing<'s> {
         let (index, first) = match self.types.entry(key) {
             hash_map::Entry::Occupied(entry) => (*entry.get(), false),
             hash_map::Entry::Vacant(entry) => {
-                let label = if definition.is_empty() {
+                let anonymous = definition.is_empty();
+                let label = if anonymous {
                     structural_label(source, self.cyclic)
                 } else {
                     definition.to_string()
@@ -391,6 +393,7 @@ impl<'s> Sharing<'s> {
                 self.declarations.0.push(Declaration {
                     value: Type::Unknown,
                     cyclic,
+                    anonymous,
                     label,
                     key: entry.key().clone(),
                 });
@@ -528,9 +531,10 @@ impl<'d> Scope<'d> {
             let mut ids: Vec<DeclarationId> = shapes
                 .flat_map(|shape| shape.declared.iter().copied())
                 .collect();
+            // A label made from fields never takes a name that a schema gives.
             ids.sort_by(|a, b| {
                 let (a, b) = (&declarations[*a], &declarations[*b]);
-                (&a.label, &a.key).cmp(&(&b.label, &b.key))
+                (a.anonymous, &a.label, &a.key).cmp(&(b.anonymous, &b.label, &b.key))
             });
             for id in ids {
                 let label = type_identifier(&declarations[id].label);

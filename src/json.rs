@@ -197,7 +197,10 @@ impl<'a> Reader<'a> {
         if self.bytes[self.at] == b'-' {
             self.at += 1;
         }
-        let mut valid = digits(self);
+        // [An integer part of more than one digit does not start with 0](https://www.rfc-editor.org/rfc/rfc8259#section-6).
+        let zero = self.bytes.get(self.at) == Some(&b'0');
+        self.at += usize::from(zero);
+        let mut valid = zero || digits(self);
         if self.bytes.get(self.at) == Some(&b'.') {
             self.at += 1;
             valid &= digits(self);
@@ -224,12 +227,9 @@ impl<'a> Reader<'a> {
                 .iter()
                 .position(|&b| b == b'"' || b == b'\\' || b < 0x20)
                 .ok_or(self.malformed())?;
-            for chunk in rest[..run].utf8_chunks() {
-                out.push_str(chunk.valid());
-                if !chunk.invalid().is_empty() {
-                    out.push(char::REPLACEMENT_CHARACTER);
-                }
-            }
+            let text = std::str::from_utf8(&rest[..run])
+                .map_err(|error| Malformed(self.at + error.valid_up_to()))?;
+            out.push_str(text);
             self.at += run;
             match self.bytes[self.at] {
                 b'"' => {
