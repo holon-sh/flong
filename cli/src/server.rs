@@ -282,7 +282,15 @@ impl Transport<'_, '_> {
                     }
                     Some("text/event-stream") => {
                         let mut stream = BufReader::new(response);
-                        answer(id, method, || event(&mut stream), |_| Ok(()))
+                        answer(
+                            id,
+                            method,
+                            || event(&mut stream),
+                            |message| {
+                                let _ = http.posting(message).timeout(GRACE).send();
+                                Ok(())
+                            },
+                        )
                     }
                     _ => Err(format!("answered with {kind}, not with an MCP response").into()),
                 }
@@ -489,13 +497,15 @@ impl Http<'_> {
         request
     }
 
-    fn post(&mut self, message: String) -> Result<Response, Box<dyn Error>> {
-        let response = self
-            .request(Method::POST)
+    fn posting(&self, message: String) -> RequestBuilder {
+        self.request(Method::POST)
             .header(ACCEPT, "application/json, text/event-stream")
             .header(CONTENT_TYPE, "application/json")
             .body(message)
-            .send()?;
+    }
+
+    fn post(&mut self, message: String) -> Result<Response, Box<dyn Error>> {
+        let response = self.posting(message).send()?;
         let status = response.status();
         if !status.is_success() {
             return Err(format!("HTTP {status}").into());

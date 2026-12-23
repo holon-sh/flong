@@ -10,11 +10,17 @@ const files = generate("go", "orders", tools);
 if (!files["client.go"].includes("package orders")) throw files;
 if (!Object.values(files).join("").includes("é")) throw files;
 
-let refused: unknown;
-try {
-  // @ts-expect-error
-  generate("rust", "orders", tools);
-} catch (error) {
-  refused = error;
-}
+const thrown = (call: () => unknown): unknown => {
+  try {
+    return call();
+  } catch (error) {
+    return error;
+  }
+};
+// @ts-expect-error
+const refused = thrown(() => generate("rust", "orders", tools));
 if (!(refused instanceof Refused && refused.message !== "")) throw refused;
+
+const properties = Object.fromEntries(Array.from({ length: 250_000 }, (_, i) => [i, {}]));
+const failed = thrown(() => check([{ name: "x".repeat(1024), inputSchema: { type: "object", properties } }]));
+if (!(failed instanceof Error && failed.message.includes("too large"))) throw failed;
