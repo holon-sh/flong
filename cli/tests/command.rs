@@ -315,11 +315,13 @@ fn generate_and_check_answer_as_the_library_does_for_the_tools_a_server_lists() 
 #[test]
 fn a_url_that_answers_in_a_session_with_events_is_listed() {
     let project = Project::new("events", &[("go.mod", GO_MOD)]);
-    let server = HttpServer::start("events");
-    let named = format!("orders={}", server.1);
-    project
-        .generate_with(&[&named], &[("ORDERS_MCP_TOKEN", "right")])
-        .exits(0);
+    for mode in ["events", "events+\r", "events+\r\n"] {
+        let server = HttpServer::start(mode);
+        let named = format!("orders={}", server.1);
+        project
+            .generate_with(&[&named], &[("ORDERS_MCP_TOKEN", "right")])
+            .exits(0);
+    }
 }
 
 #[test]
