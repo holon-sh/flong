@@ -237,7 +237,7 @@ impl Emitter<'_> {
             rest: Rest::Closed,
         } = value
         {
-            let members = self.members(fields, &name);
+            let members = self.members(own(fields), &name);
             self.typed_dict(&name, &members);
         } else {
             let rendered = self.render(value, &name);
@@ -257,22 +257,24 @@ impl Emitter<'_> {
 
     fn members<'t>(
         &mut self,
-        fields: impl IntoIterator<Item = &'t Field>,
+        fields: impl IntoIterator<Item = (&'t Field, bool)>,
         name: &str,
     ) -> Vec<(&'t Field, String)> {
-        let members = fields.into_iter().map(|field| {
+        let members = fields.into_iter().map(|(field, required)| {
             let written = ptr::from_ref(field);
-            if let Some(member) = self.members.get(&written) {
-                return (field, member.clone());
-            }
-            let name = format!("{name}{}", type_identifier(&field.name));
-            let rendered = self.render(&field.value, &name);
-            let member = if field.required {
+            let rendered = if let Some(rendered) = self.members.get(&written) {
+                rendered.clone()
+            } else {
+                let name = format!("{name}{}", type_identifier(&field.name));
+                let rendered = self.render(&field.value, &name);
+                self.members.insert(written, rendered.clone());
+                rendered
+            };
+            let member = if required {
                 rendered
             } else {
                 format!("{}[{rendered}]", self.typing("NotRequired"))
             };
-            self.members.insert(written, member.clone());
             (field, member)
         });
         members.collect()
@@ -323,7 +325,11 @@ impl Emitter<'_> {
         ));
     }
 
-    fn inline<'t>(&mut self, fields: impl IntoIterator<Item = &'t Field>, name: &str) -> String {
+    fn inline<'t>(
+        &mut self,
+        fields: impl IntoIterator<Item = (&'t Field, bool)>,
+        name: &str,
+    ) -> String {
         let referenced = mem::take(&mut self.referenced);
         let members = self.members(fields, name);
         self.referenced = referenced;
@@ -384,7 +390,10 @@ impl Emitter<'_> {
                 let Some(Merged { fields, .. }) =
                     declarations.merged(items, |base| !merging || !base.cyclic)
                 else {
-                    return self.builtin("object");
+                    return match declarations.part(items) {
+                        Some(part) => self.render(part, name),
+                        None => self.builtin("object"),
+                    };
                 };
                 if fields.is_empty() {
                     return self.map(&self.builtin("object"));
@@ -402,7 +411,7 @@ impl Emitter<'_> {
             Type::Object {
                 fields,
                 rest: Rest::Closed,
-            } => self.inline(fields, name),
+            } => self.inline(own(fields), name),
             Type::Object { .. } => match value.map_value() {
                 Some(item) => {
                     let item = self.render(item, &format!("{name}Value"));
@@ -449,6 +458,10 @@ impl Emitter<'_> {
         }
         (union(self.spelling, &inputs), arguments)
     }
+}
+
+fn own(fields: &[Field]) -> impl Iterator<Item = (&Field, bool)> {
+    fields.iter().map(|field| (field, field.required))
 }
 
 fn facts(field: &Field) -> Option<String> {

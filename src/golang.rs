@@ -199,9 +199,12 @@ fn fixed(value: &Type) -> Option<&'static str> {
     }
 }
 
-fn alternative(value: &Type) -> (Option<&Type>, bool) {
+fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t Type>, bool) {
     let items = match value.unwrapped() {
         Type::Union(items) => items,
+        Type::Intersection(items) if let Some(part) = declarations.part(items) => {
+            return alternative(part, declarations);
+        }
         value => return (Some(value), false),
     };
     let (mut chosen, mut nullable) = (None, false);
@@ -211,7 +214,7 @@ fn alternative(value: &Type) -> (Option<&Type>, bool) {
         {
             nullable = true;
         } else if *item != Type::Never {
-            let (Some(value), item_nullable) = alternative(item) else {
+            let (Some(value), item_nullable) = alternative(item, declarations) else {
                 return (None, false);
             };
             let same = |chosen: &Type| {
@@ -231,14 +234,14 @@ fn struct_fields<'t>(
     value: &'t Type,
     declarations: &'t Declarations,
     expand: bool,
-) -> Option<Vec<&'t Field>> {
+) -> Option<Vec<(&'t Field, bool)>> {
     let items = match value {
         Type::Object { .. } => slice::from_ref(value),
         Type::Intersection(items) => items,
         _ => return None,
     };
     let Merged { fields, open } = declarations.merged(items, |base| expand && !base.cyclic)?;
-    go_struct(fields.iter().map(|field| field.name.as_str()), open).then_some(fields)
+    go_struct(fields.iter().map(|(field, _)| field.name.as_str()), open).then_some(fields)
 }
 
 struct Writer<'s> {
@@ -261,7 +264,7 @@ impl Writer<'_> {
     }
 
     fn kind(&mut self, value: &Type, expand: bool) -> Kind {
-        let (chosen, nullable) = alternative(value);
+        let (chosen, nullable) = alternative(value, self.scope.declarations);
         let form = match chosen {
             Some(Type::Declared(id)) => {
                 let mut kind = self.declared(*id);
@@ -283,7 +286,7 @@ impl Writer<'_> {
     }
 
     fn write_type(&mut self, value: &Type, expand: bool, indent: &str) -> String {
-        match alternative(value).0 {
+        match alternative(value, self.scope.declarations).0 {
             Some(Type::Declared(id)) => self.scope.name(*id).into(),
             Some(Type::Array(item)) => format!("[]{}", self.write_element(item, expand, indent)),
             Some(value) if let Some(item) = value.map_value() => {
@@ -309,13 +312,13 @@ impl Writer<'_> {
         format!("{pointer}{}", self.write_type(value, expand, indent))
     }
 
-    fn write_struct(&mut self, fields: &[&Field], expand: bool, indent: &str) -> String {
+    fn write_struct(&mut self, fields: &[(&Field, bool)], expand: bool, indent: &str) -> String {
         let mut names = Allocator::default();
         let mut rows = Vec::with_capacity(fields.len());
-        for field in fields {
+        for &(field, required) in fields {
             let kind = self.kind(&field.value, expand);
             let text = self.write_type(&field.value, expand, &format!("{indent}\t"));
-            let (text, omitted) = match (kind.form, field.required, kind.nullable) {
+            let (text, omitted) = match (kind.form, required, kind.nullable) {
                 (Form::Raw, _, _) => (text, "omitempty"),
                 (_, false, true) => {
                     self.optional = true;
@@ -326,7 +329,7 @@ impl Writer<'_> {
                 (_, true, false) if kind.cyclic => (format!("*{text}"), ""),
                 (_, true, false) => (text, ""),
             };
-            let tag = if field.required {
+            let tag = if required {
                 field.name.clone()
             } else {
                 format!("{},{omitted}", field.name)
