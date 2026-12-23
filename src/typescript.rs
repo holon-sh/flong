@@ -5,7 +5,9 @@ use crate::hints::legend;
 use crate::json::quoted;
 use crate::names::Allocator;
 use crate::schema::{Literal, LiteralKind};
-use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Returns, Scope, Shape, Type};
+use crate::share::{
+    Catalog, DeclarationId, EXPORT_NAMES, Field, Rest, Returns, Scope, Shape, Type,
+};
 use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, section, summary};
 
 const INDEX: &str = "// client(caller).<tool>(Inputs[tool]) resolves to Outputs[tool] and throws ToolError if the tool fails. Full docs: client.d.mts.
@@ -80,7 +82,19 @@ export declare function client(caller: Caller): Client;
 export declare function text(result: ContentResult): string;
 ";
 
-fn write_type(out: &mut String, value: &Type, scope: &Scope) {
+#[derive(Clone, Copy)]
+struct Side<'s> {
+    scope: &'s Scope<'s>,
+    input: bool,
+}
+
+impl<'s> Side<'s> {
+    fn name(self, id: DeclarationId) -> &'s str {
+        self.scope.name(id)
+    }
+}
+
+fn write_type(out: &mut String, value: &Type, scope: Side) {
     match value {
         Type::Declared(id) => out.push_str(scope.name(*id)),
         Type::Unknown => out.push_str("unknown"),
@@ -126,12 +140,10 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
             }
             out.push(']');
         }
-        Type::Object {
-            fields,
-            rest: Rest::Closed,
-        } if fields.is_empty() => out.push_str("{ [key: string]: undefined; }"),
         Type::Object { fields, rest } => {
             let item = match rest {
+                // In a result, never would hide that a field of another alternative may be missing.
+                Rest::Closed if fields.is_empty() && scope.input => Some(&Type::Never),
                 Rest::Closed => None,
                 Rest::Implicit | Rest::Open(_) => Some(value.map_value().unwrap_or(&Type::Unknown)),
             };
@@ -149,7 +161,7 @@ fn key(name: &str) -> String {
     quoted(name)
 }
 
-fn write_object(out: &mut String, fields: &[Field], item: Option<&Type>, scope: &Scope) {
+fn write_object(out: &mut String, fields: &[Field], item: Option<&Type>, scope: Side) {
     let mut entries = Vec::new();
     for field in fields {
         let mut entry = String::new();
@@ -211,7 +223,7 @@ fn indented(text: &str) -> String {
     text.replace('\n', "\n  ")
 }
 
-fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) {
+fn write_list(out: &mut String, items: &[Type], separator: &str, scope: Side) {
     out.push('(');
     for (i, item) in items.iter().enumerate() {
         if i > 0 {
@@ -276,7 +288,8 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
         let lines = [Vec::from_iter(summary(listing)), hints].concat();
         write_comment(&mut inputs, "  ", &lines);
         write_doc(&mut docs, name, listing, result.0);
-        let mut write_shape = |shape: &Shape, named: &mut String| {
+        let mut write_shape = |shape: &Shape, named: &mut String, input: bool| {
+            let scope = Side { scope, input };
             for &id in &shape.declared {
                 imported.push(scope.name(id));
                 let _ = write!(types, "export type {} = ", scope.name(id));
@@ -292,12 +305,12 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
             write_type(&mut value, &shape.value, scope);
             value
         };
-        let input = write_shape(&tool.input, &mut input_types);
+        let input = write_shape(&tool.input, &mut input_types, true);
         let _ = writeln!(inputs, "  {key}: {};", indented(&input));
         let output = match &tool.returns {
-            Returns::Structured(output) => write_shape(output, &mut output_types),
+            Returns::Structured(output) => write_shape(output, &mut output_types, false),
             Returns::Result(output) => {
-                let output = write_shape(output, &mut output_types);
+                let output = write_shape(output, &mut output_types, false);
                 format!("ContentResult & {{ structuredContent: {output} }}")
             }
             Returns::Content => "ContentResult".into(),
