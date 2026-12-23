@@ -23,6 +23,7 @@ pub struct Parsed {
 struct Node {
     kind: Kind,
     detail: Detail,
+    types: u8,
     digest: OnceCell<[u8; 32]>,
 }
 
@@ -125,6 +126,7 @@ impl Parsed {
             definition: String::new(),
             node: Rc::new(Node {
                 detail: kind.detail(),
+                types: kind.types(),
                 kind,
                 digest: OnceCell::new(),
             }),
@@ -133,6 +135,24 @@ impl Parsed {
 
     pub fn kind(&self) -> &Kind {
         &self.node.kind
+    }
+
+    /// A type that has some of the given JSON types, without its alternatives that have none.
+    fn narrowed(&self, types: u8) -> Parsed {
+        match self.kind() {
+            Kind::Number if types & json_type::NUMBER == json_type::INTEGER => {
+                Parsed::new(Kind::Integer)
+            }
+            Kind::Union(items) if self.node.types & !types != 0 && self.definition.is_empty() => {
+                let shared = items.iter().filter(|item| item.node.types & types != 0);
+                let mut items: Vec<Parsed> = shared.map(|item| item.narrowed(types)).collect();
+                match items.as_slice() {
+                    [_] => items.remove(0),
+                    _ => Parsed::new(Kind::Union(items)),
+                }
+            }
+            _ => self.clone(),
+        }
     }
 
     pub fn key(&self) -> StructuralKey {
@@ -332,7 +352,44 @@ fn settle_cyclic(cyclic: &[Cyclic], base: usize, mentions: &[Parsed]) {
     }
 }
 
+/// The [types of JSON values](https://json-schema.org/draft/2020-12/json-schema-core#section-4.2.1), a bit for each. Every integer is a number.
+mod json_type {
+    pub const INTEGER: u8 = 1;
+    pub const NUMBER: u8 = 2 | INTEGER;
+    pub const STRING: u8 = 4;
+    pub const BOOLEAN: u8 = 8;
+    pub const NULL: u8 = 16;
+    pub const ARRAY: u8 = 32;
+    pub const OBJECT: u8 = 64;
+    pub const ANY: u8 = 127;
+}
+
 impl Kind {
+    fn types(&self) -> u8 {
+        match self {
+            Kind::Unknown | Kind::Declared(_) => json_type::ANY,
+            Kind::Never => 0,
+            Kind::String => json_type::STRING,
+            Kind::Integer => json_type::INTEGER,
+            Kind::Number => json_type::NUMBER,
+            Kind::Boolean => json_type::BOOLEAN,
+            Kind::Null => json_type::NULL,
+            Kind::Literal(literal) => match literal.kind {
+                LiteralKind::Null => json_type::NULL,
+                LiteralKind::Bool(_) => json_type::BOOLEAN,
+                LiteralKind::Number => json_type::NUMBER,
+                LiteralKind::String => json_type::STRING,
+                LiteralKind::Composite => json_type::ARRAY | json_type::OBJECT,
+            },
+            Kind::Array(_) | Kind::Tuple { .. } => json_type::ARRAY,
+            Kind::Object { .. } => json_type::OBJECT,
+            Kind::Union(items) => items.iter().fold(0, |types, item| types | item.node.types),
+            Kind::Intersection(items) => items
+                .iter()
+                .fold(json_type::ANY, |types, item| types & item.node.types),
+        }
+    }
+
     fn detail(&self) -> Detail {
         let untyped = |value: &Parsed| value.node.detail == Detail::Nothing;
         match self {
@@ -881,6 +938,14 @@ impl<'a> Parser<'a, '_> {
                 Detail::Nothing if inherits => Parsed::new(Kind::Intersection(Vec::new())),
                 _ => own,
             });
+        }
+        if object.contains_key("type") {
+            for (_, value) in &mut parts {
+                if own.node.types & value.node.types == 0 {
+                    return Ok(Parsed::new(Kind::Never));
+                }
+                *value = value.narrowed(own.node.types);
+            }
         }
         let most = |parts: &[(_, Parsed)]| parts.iter().map(|(_, value)| value.node.detail).max();
         let detail = Some(own.node.detail);

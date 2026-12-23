@@ -552,6 +552,41 @@ fn a_schema_is_all_that_its_keywords_say() {
 }
 
 #[test]
+fn a_type_beside_alternatives_leaves_those_that_have_it() {
+    let schema = |p: &str| {
+        let page = r#"{"type": "object", "properties": {"cursor": {"type": "string"}}}"#;
+        format!(r#"{{"type": "object", "properties": {{"p": {p}}}, "$defs": {{"Page": {page}}}}}"#)
+    };
+    for (beside, left) in [
+        (
+            r#"{"type": "string", "anyOf": [{"type": "string"}, {"type": "null"}]}"#,
+            r#"{"type": "string"}"#,
+        ),
+        (
+            r#"{"type": ["integer", "null"], "oneOf": [{"type": ["number", "string"]}, {"const": null}]}"#,
+            r#"{"anyOf": [{"type": "integer"}, {"const": null}]}"#,
+        ),
+        (
+            r##"{"type": "object", "anyOf": [{"properties": {"a": {}}}, {"$ref": "#/$defs/Page"}, {"type": "null"}]}"##,
+            r##"{"anyOf": [{"properties": {"a": {}}}, {"$ref": "#/$defs/Page"}]}"##,
+        ),
+        (
+            r#"{"type": "string", "anyOf": [{"type": "null"}]}"#,
+            "false",
+        ),
+    ] {
+        for (target, file) in [
+            ("typescript", "index.d.mts"),
+            ("python", "__init__.pyi"),
+            ("go", "types.go"),
+        ] {
+            let types = |p: &str| files(&input(target, &schema(p))).remove(file);
+            assert_eq!(types(beside), types(left), "{target} {beside}");
+        }
+    }
+}
+
+#[test]
 fn a_value_a_reference_names_is_declared_under_the_name_of_its_place() {
     let value = r#"{"anyOf": [{"type": "string"}, {"type": "number"}]}"#;
     for (schema, names) in [
