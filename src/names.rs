@@ -14,10 +14,6 @@ impl Allocator {
         Allocator(reserved.iter().map(|name| (name.to_string(), 2)).collect())
     }
 
-    pub fn taken(&self, name: &str) -> bool {
-        self.0.contains_key(name)
-    }
-
     pub fn unique(&mut self, preferred: &str) -> String {
         let mut name = preferred.to_string();
         if let Some(&next) = self.0.get(preferred) {
