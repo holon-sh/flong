@@ -624,6 +624,14 @@ fn shared_type_names_do_not_depend_on_other_tools() {
     let before = exports(&[b.clone(), c.clone()]);
     assert_eq!(before.len(), 4, "{before:?}");
     assert_eq!(exports(&[tool("a", "y"), b, c]), before);
+    // Two tools with one input share it, and its only field is an Item.
+    for field in ["x", "y", "z"] {
+        let tool = tool("p", field);
+        let twin = tool.replacen(r#""name": "p""#, r#""name": "a""#, 1);
+        let before = exports(std::slice::from_ref(&tool));
+        let after = exports(&[twin, tool]);
+        assert!(after.is_superset(&before), "{after:?}");
+    }
 }
 
 #[test]
