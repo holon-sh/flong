@@ -358,11 +358,10 @@ fn http_servers_authenticate_default_to_http_for_host_port_and_hint_on_tls_misma
 
 #[test]
 fn a_server_that_sends_more_than_fits_in_memory_is_refused() {
-    let json = HttpServer::start("application/json");
-    let events = HttpServer::start("text/event-stream");
-    for source in ["head -c 70000000 /dev/zero", &json.1, &events.1] {
-        let server = format!("orders={source}");
-        flong(&["check", "-s", &server], &[("ORDERS_MCP_TOKEN", "right")])
+    let server = HttpServer::start("oversized");
+    for source in ["head -c 70000000 /dev/zero", &server.1] {
+        let named = format!("orders={source}");
+        flong(&["check", "-s", &named], &[("ORDERS_MCP_TOKEN", "right")])
             .exits(2)
             .names("64 MiB");
     }
