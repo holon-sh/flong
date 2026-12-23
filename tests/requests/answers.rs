@@ -596,6 +596,10 @@ fn a_type_beside_alternatives_leaves_those_that_have_it() {
             r##"{"anyOf": [{"properties": {"a": {}}}, {"$ref": "#/$defs/Page"}]}"##,
         ),
         (
+            r#"{"type": "string", "anyOf": [{"properties": {"a": {}}}]}"#,
+            r#"{"type": "string"}"#,
+        ),
+        (
             r#"{"type": "string", "anyOf": [{"type": "null"}]}"#,
             "false",
         ),

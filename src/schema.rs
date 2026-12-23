@@ -959,7 +959,7 @@ impl<'a> Parser<'a, '_> {
         }
         if object.contains_key("type") {
             for (_, value) in &mut parts {
-                if own.node.types & value.node.types == 0 {
+                if own.node.types & value.allowed() == 0 {
                     return Ok(Parsed::new(Kind::Never));
                 }
                 *value = value.narrowed(own.node.types);
