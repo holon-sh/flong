@@ -397,12 +397,14 @@ fn definitions_that_merge_the_one_before_do_not_double_what_is_generated() {
 fn a_type_has_the_fields_of_every_base_its_bases_inherit() {
     const LEVELS: usize = 40;
     let field = |i: usize| format!(r#""k{i}": {{"type": "string"}}"#);
+    let limited = |i: usize| format!(r#""limited": {{"type": "string", "maxLength": {i}}}"#);
     let own = |fields: &str| format!(r#"{{"type": "object", "properties": {{{fields}}}}}"#);
     let (mut inheriting, mut definitions) = (own(&field(0)), Vec::new());
     for i in 1..=LEVELS {
         definitions.push(format!(r#""D{i}": {inheriting}"#));
         let base = format!(r##"{{"$ref": "#/$defs/D{i}"}}"##);
-        inheriting = format!(r#"{{"allOf": [{base}, {base}, {}]}}"#, own(&field(i)));
+        let extension = own(&format!("{}, {}", field(i), limited(i)));
+        inheriting = format!(r#"{{"allOf": [{base}, {base}, {extension}]}}"#);
     }
     let definitions = definitions.join(", ");
     let declaration = |p: &str| {
@@ -413,7 +415,8 @@ fn a_type_has_the_fields_of_every_base_its_bases_inherit() {
         let (_, declared) = types.split_once("class TInputP(").unwrap();
         declared.split_once("\n\nclass ").unwrap().0.to_string()
     };
-    let listing = own(&(0..=LEVELS).map(field).collect::<Vec<_>>().join(", "));
+    let fields = (0..=LEVELS).map(field).chain([limited(LEVELS)]);
+    let listing = own(&fields.collect::<Vec<_>>().join(", "));
     assert_eq!(declaration(&inheriting), declaration(&listing));
 }
 
