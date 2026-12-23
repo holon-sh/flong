@@ -7,5 +7,6 @@
     {"name": "collide", "inputSchema": {"type": "object", "properties": {
         "p": {"title": "AB", "type": "object", "properties": {
             "e": {"title": "A", "type": "object", "properties": {
-                "b": {"type": "object", "properties": {"p": {"type": "string"}}}}}}}}}}
+                "b": {"type": "object", "properties": {"p": {"type": "string"}}}}}}}}}},
+    {"name": "seek", "inputSchema": {"type": "object", "properties": {"offset": {"enum": [0, 9223372036854775808, -9223372036854775808]}}}}
 ]
