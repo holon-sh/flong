@@ -243,8 +243,9 @@ pub fn parse_catalog(
     let mut cyclic = Vec::new();
     let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
     for tool in tools.values() {
-        inputs.push(parse_shape(&tool.input, &mut cyclic, tagged_inputs)?);
-        if let Some(output) = &tool.output {
+        let (input, output) = tool.schemas();
+        inputs.push(parse_shape(input, &mut cyclic, tagged_inputs)?);
+        if let Some(output) = output {
             outputs.push(parse_shape(output, &mut cyclic, false)?);
         }
     }

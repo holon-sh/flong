@@ -19,6 +19,17 @@ pub struct Tool {
     pub input: Value,
     pub output: Option<Value>,
     pub hints: Hints,
+    rebased: Option<(Value, Option<Value>)>,
+}
+
+impl Tool {
+    /// The input and output schemas, with references that resolve from the root. The fields hold them as the server lists them.
+    pub fn schemas(&self) -> (&Value, &Option<Value>) {
+        match &self.rebased {
+            Some((input, output)) => (input, output),
+            None => (&self.input, &self.output),
+        }
+    }
 }
 
 pub type Tools = BTreeMap<String, Tool>;
@@ -49,6 +60,7 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
             input,
             output: listed.output,
             hints: listed.hints,
+            rebased: None,
         },
     ))
 }
@@ -56,7 +68,11 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
 pub fn decode_tools(listed: Vec<wire::Tool>) -> Result<Tools, Refusal> {
     let mut tools = Tools::new();
     for tool in listed {
-        let (name, tool) = decode_tool(tool)?;
+        let embeds = tool.embeds;
+        let (name, mut tool) = decode_tool(tool)?;
+        if embeds {
+            tool.rebased = Some((rebased(&tool.input), tool.output.as_ref().map(rebased)));
+        }
         if tools.contains_key(&name) {
             refuse!("tool {name} is listed twice");
         }
@@ -149,11 +165,12 @@ pub fn summary(tool: &Tool) -> Option<String> {
 }
 
 pub fn doc(tool: &Tool) -> Doc {
+    let (input, output) = tool.schemas();
     Doc {
         description: description_lines(tool),
         hints: tool.hints.held(),
-        arguments: notes(&tool.input),
-        returns: tool.output.as_ref().map(notes).unwrap_or_default(),
+        arguments: notes(input),
+        returns: output.as_ref().map(notes).unwrap_or_default(),
     }
 }
 
@@ -182,8 +199,6 @@ pub fn plain(line: &str) -> String {
 }
 
 fn notes(schema: &Value) -> Notes {
-    let rebased = rebased(schema);
-    let schema = rebased.as_ref().unwrap_or(schema);
     let mut notes = Notes::new();
     walk(schema, schema, "", 0, &mut Vec::new(), &mut notes);
     notes

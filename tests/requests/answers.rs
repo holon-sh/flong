@@ -587,6 +587,18 @@ fn a_reference_in_a_subschema_with_an_id_resolves_there_and_then_from_the_root()
 }
 
 #[test]
+fn a_client_lists_a_subschema_with_an_id_as_the_server_does() {
+    let schema = r##"{"type": "object", "$defs": {"Money": {"$id": "https://example.com/money", "$ref": "#/$defs/Value", "$defs": {"Value": {}}}}}"##;
+    for target in TARGETS {
+        let client: String = files(&input(target, schema)).into_values().collect();
+        assert!(
+            client.contains(r##"\"$ref\":\"#/$defs/Value\""##),
+            "{client}"
+        );
+    }
+}
+
+#[test]
 fn a_single_member_around_a_referenced_value_is_that_value() {
     for (schema, names) in [
         (
