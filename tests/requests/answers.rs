@@ -890,7 +890,12 @@ fn a_field_keeps_its_type_where_the_limits_of_its_definitions_differ() {
         object("$defs")
     );
     let types = &files(&input("python", &schema))["__init__.pyi"];
-    let typed = "    n: NotRequired[Union[list[InputCount";
+    let typed = r#"InputCount2: TypeAlias = int
+"""minimum 1"""
+
+class TInput(TypedDict):
+    n: NotRequired[Union[list[InputCount2], None]]
+"#;
     assert!(types.contains(typed), "{types}");
 }
 
