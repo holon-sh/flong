@@ -79,7 +79,7 @@ fn pyproject_toml(text: &str) -> Result<bool, String> {
         &project["optional-dependencies"],
         &manifest["dependency-groups"],
     ];
-    let mut requirements = groups
+    let requirements = groups
         .into_iter()
         .filter_map(Value::as_object)
         .flat_map(|groups| groups.values())
@@ -91,13 +91,24 @@ fn pyproject_toml(text: &str) -> Result<bool, String> {
             let named = |rune: char| rune.is_ascii_alphanumeric() || "-_.".contains(rune);
             requirement.split(|rune| !named(rune)).next()
         });
-    let poetry = &manifest["tool"]["poetry"]["dependencies"];
-    Ok(requirements.any(|package| package == "mcp") || !poetry["mcp"].is_null())
+    let poetry = &manifest["tool"]["poetry"];
+    let groups = poetry["group"].as_object().into_iter().flatten();
+    let mut packages = groups
+        .map(|(_, group)| &group["dependencies"])
+        .chain([&poetry["dependencies"]])
+        .filter_map(Value::as_object)
+        .flat_map(|dependencies| dependencies.keys())
+        .map(String::as_str)
+        .chain(requirements);
+    // See [name normalization](https://packaging.python.org/en/latest/specifications/name-normalization/).
+    Ok(packages.any(|package| package.eq_ignore_ascii_case("mcp")))
 }
 
 fn go_mod(text: &str) -> Result<bool, String> {
     Ok(text
-        .split_whitespace()
+        .lines()
+        .filter_map(|line| line.split("//").next())
+        .flat_map(str::split_whitespace)
         .any(|word| word == "github.com/modelcontextprotocol/go-sdk"))
 }
 

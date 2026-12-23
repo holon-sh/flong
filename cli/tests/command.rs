@@ -158,7 +158,7 @@ fn each_language_whose_manifest_depends_on_the_official_sdk_gets_a_client() {
     let keywords = "[project]\nkeywords = [\"mcp\"]\ndependencies = [\"mcp-run\"]\n";
     for (i, (files, expected)) in [
         (
-            vec![("pyproject.toml", "[dependency-groups]\ndev = [\"mcp\"]\n")],
+            vec![("pyproject.toml", "[dependency-groups]\ndev = [\"MCP\"]\n")],
             vec![PYTHON, PACKAGE],
         ),
         (
@@ -172,6 +172,13 @@ fn each_language_whose_manifest_depends_on_the_official_sdk_gets_a_client() {
             vec![(
                 "pyproject.toml",
                 "[tool.poetry.dependencies]\nmcp = \"^2\"\n",
+            )],
+            vec![PYTHON, PACKAGE],
+        ),
+        (
+            vec![(
+                "pyproject.toml",
+                "[tool.poetry.group.dev.dependencies]\nMCP = \"^2\"\n",
             )],
             vec![PYTHON, PACKAGE],
         ),
@@ -202,7 +209,7 @@ fn each_language_whose_manifest_depends_on_the_official_sdk_gets_a_client() {
             assert_eq!(written, expected.contains(&file), "{files:?} {file}");
         }
     }
-    let go_mod = "module app\n\nrequire example.com/other v1.0.0\n";
+    let go_mod = "module app\n\n// github.com/modelcontextprotocol/go-sdk is not used\n";
     let files = [("package.json", "{}"), ("go.mod", go_mod)];
     Project::new("no-language", &files).refuses(2, &[&command("orders", "")]);
 }
