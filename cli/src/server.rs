@@ -400,7 +400,8 @@ impl Events {
         let last = self.last.as_ref()?;
         thread::sleep(self.retry);
         let request = http.request(Method::GET).header("last-event-id", last);
-        let response = request.header(ACCEPT, "text/event-stream").send().ok()?;
+        let response = request.header(ACCEPT, "text/event-stream").send();
+        let response = response.and_then(Response::error_for_status).ok()?;
         let kind = response.headers().get(CONTENT_TYPE)?.as_bytes();
         let events = kind.to_ascii_lowercase().starts_with(b"text/event-stream");
         events.then_some(response)
