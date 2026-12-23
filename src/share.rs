@@ -101,12 +101,12 @@ impl Declarations {
         let mut fields = BTreeMap::new();
         let mut open = false;
         let mut seen = BTreeSet::new();
-        let mut pending: Vec<&Type> = items.iter().collect();
+        let mut pending: Vec<&Type> = items.iter().rev().collect();
         while let Some(item) = pending.pop() {
             let (own, rest) = match item.unwrapped() {
                 Type::Object { fields, rest } => (fields, rest),
                 Type::Intersection(items) => {
-                    pending.extend(items);
+                    pending.extend(items.iter().rev());
                     continue;
                 }
                 Type::Declared(id) if expands(&self[*id]) => {
