@@ -23,6 +23,7 @@ pub struct Parsed {
 struct Node {
     kind: Kind,
     detail: Detail,
+    types: u8,
     digest: OnceCell<[u8; 32]>,
 }
 
@@ -125,6 +126,7 @@ impl Parsed {
             definition: String::new(),
             node: Rc::new(Node {
                 detail: kind.detail(),
+                types: kind.types(),
                 kind,
                 digest: OnceCell::new(),
             }),
@@ -133,6 +135,32 @@ impl Parsed {
 
     pub fn kind(&self) -> &Kind {
         &self.node.kind
+    }
+
+    /// The JSON types of the values that a schema allows.
+    fn allowed(&self) -> u8 {
+        match self.node.types {
+            types if types & json_type::OTHERS != 0 => json_type::ANY,
+            types => types,
+        }
+    }
+
+    /// A type that has some of the given JSON types, without its alternatives that have none.
+    fn narrowed(&self, types: u8) -> Parsed {
+        match self.kind() {
+            _ if self.node.types & json_type::OTHERS != 0 && types & json_type::OBJECT == 0 => {
+                Parsed::new(Kind::Unknown)
+            }
+            Kind::Union(items) if self.node.types & json_type::ANY & !types != 0 => {
+                let shared = items.iter().filter(|item| item.node.types & types != 0);
+                let mut items: Vec<Parsed> = shared.cloned().collect();
+                match items.as_slice() {
+                    [_] => items.remove(0),
+                    _ => Parsed::new(Kind::Union(items)),
+                }
+            }
+            _ => self.clone(),
+        }
     }
 
     pub fn key(&self) -> StructuralKey {
@@ -332,7 +360,47 @@ fn settle_cyclic(cyclic: &[Cyclic], base: usize, mentions: &[Parsed]) {
     }
 }
 
+/// The [types of JSON values](https://json-schema.org/draft/2020-12/json-schema-core#section-4.2.1), a bit for each. Every integer is a number.
+mod json_type {
+    pub const INTEGER: u8 = 1;
+    pub const NUMBER: u8 = 2 | INTEGER;
+    pub const STRING: u8 = 4;
+    pub const BOOLEAN: u8 = 8;
+    pub const NULL: u8 = 16;
+    pub const ARRAY: u8 = 32;
+    pub const OBJECT: u8 = 64;
+    pub const ANY: u8 = 127;
+    /// And every type without a bit: `properties` [constrains objects alone](https://json-schema.org/draft/2020-12/json-schema-core#section-7.6.1), though a schema that has it is written as an object type.
+    pub const OTHERS: u8 = 128;
+}
+
 impl Kind {
+    fn types(&self) -> u8 {
+        match self {
+            Kind::Unknown => json_type::ANY | json_type::OTHERS,
+            Kind::Declared(_) => json_type::ANY,
+            Kind::Never => 0,
+            Kind::String => json_type::STRING,
+            Kind::Integer => json_type::INTEGER,
+            Kind::Number => json_type::NUMBER,
+            Kind::Boolean => json_type::BOOLEAN,
+            Kind::Null => json_type::NULL,
+            Kind::Literal(literal) => match literal.kind {
+                LiteralKind::Null => json_type::NULL,
+                LiteralKind::Bool(_) => json_type::BOOLEAN,
+                LiteralKind::Number => json_type::NUMBER,
+                LiteralKind::String => json_type::STRING,
+                LiteralKind::Composite => json_type::ARRAY | json_type::OBJECT,
+            },
+            Kind::Array(_) | Kind::Tuple { .. } => json_type::ARRAY,
+            Kind::Object { .. } => json_type::OBJECT,
+            Kind::Union(items) => items.iter().fold(0, |types, item| types | item.node.types),
+            Kind::Intersection(items) => items
+                .iter()
+                .fold(u8::MAX, |types, item| types & item.node.types),
+        }
+    }
+
     fn detail(&self) -> Detail {
         let untyped = |value: &Parsed| value.node.detail == Detail::Nothing;
         match self {
@@ -883,9 +951,18 @@ impl<'a> Parser<'a, '_> {
             });
         }
         let most = |parts: &[(_, Parsed)]| parts.iter().map(|(_, value)| value.node.detail).max();
+        let others = besides_objects(parts.iter().map(|(_, value)| value).chain([&own]));
+        if let Some((others, false)) = others {
+            return Ok(others);
+        }
         let detail = Some(own.node.detail);
         if detail == Some(Detail::Contents) || detail > most(&parts) {
             parts.insert(0, (&[][..], own));
+        }
+        if others.is_some() {
+            for (_, value) in &mut parts {
+                *value = value.narrowed(json_type::OBJECT);
+            }
         }
         let most = most(&parts);
         let further = self.further(object, &parts, conditions);
@@ -901,9 +978,13 @@ impl<'a> Parser<'a, '_> {
         let merges = |only: &Parsed| {
             !only.definition.is_empty() && !matches!(only.kind(), Kind::Declared(_))
         };
-        Ok(match all.as_slice() {
+        let value = match all.as_slice() {
             [only] if !inherits || !merges(only) => all.remove(0),
             _ => Parsed::new(Kind::Intersection(all)),
+        };
+        Ok(match others {
+            Some((others, _)) => Parsed::new(Kind::Union(vec![value, others])),
+            None => value,
         })
     }
 
@@ -965,7 +1046,15 @@ impl<'a> Parser<'a, '_> {
         }
         let names = match object.get("type") {
             Some(Value::Array(names)) => names,
-            name => return self.named(object, type_name(object, name), depth),
+            name => {
+                let mut value = self.named(object, type_name(object, name), depth)?;
+                if name.is_none()
+                    && let Some(node) = Rc::get_mut(&mut value.node)
+                {
+                    node.types |= json_type::OTHERS;
+                }
+                return Ok(value);
+            }
         };
         let mut seen = BTreeSet::new();
         let mut types = Vec::new();
@@ -1065,6 +1154,22 @@ impl<'a> Parser<'a, '_> {
             Some(value) => Ok(Rest::Open(self.parse(value, depth + 1)?)),
         }
     }
+}
+
+/// What a schema of all these `parts` allows besides objects, where only `properties` makes one of them an object type, and whether it allows objects too.
+fn besides_objects<'p>(parts: impl Iterator<Item = &'p Parsed> + Clone) -> Option<(Parsed, bool)> {
+    let allowed = parts.clone().map(Parsed::allowed);
+    let types = allowed.fold(json_type::ANY, |all, types| all & types);
+    let others = types & !json_type::OBJECT;
+    let implied = |part: &Parsed| {
+        part.node.types & json_type::OTHERS != 0 && part.node.detail > Detail::Nothing
+    };
+    if types == json_type::ANY || others == 0 || !parts.clone().any(implied) {
+        return None;
+    }
+    let others = parts.map(|part| part.narrowed(others));
+    let others = others.max_by_key(|part| part.node.detail)?;
+    Some((others, types & json_type::OBJECT != 0))
 }
 
 fn type_name<'a>(object: &Object, name: Option<&'a Value>) -> Option<&'a str> {

@@ -520,12 +520,17 @@ fn a_reference_is_the_place_it_points_at_however_it_is_spelled() {
 fn a_schema_is_all_that_its_keywords_say() {
     let schema = |p: &str| {
         let page = r#"{"type": "object", "properties": {"cursor": {"type": "string"}}}"#;
-        format!(r#"{{"type": "object", "properties": {{"p": {p}}}, "$defs": {{"Page": {page}}}}}"#)
+        let defs = format!(r#"{{"Maybe": {{"type": ["object", "null"]}}, "Page": {page}}}"#);
+        format!(r#"{{"type": "object", "properties": {{"p": {p}}}, "$defs": {defs}}}"#)
     };
     for (together, all_of) in [
         (
             r##"{"$ref": "#/$defs/Page", "properties": {"q": {}}, "required": ["q"]}"##,
             r##"{"allOf": [{"properties": {"q": {}}, "required": ["q"]}, {"$ref": "#/$defs/Page"}]}"##,
+        ),
+        (
+            r##"{"$ref": "#/$defs/Maybe", "properties": {"q": {}}}"##,
+            r#"{"anyOf": [{"allOf": [{"properties": {"q": {}}}, {"type": "object"}]}, {"type": "null"}]}"#,
         ),
         (
             r##"{"$ref": "#/$defs/Page", "oneOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}"##,
