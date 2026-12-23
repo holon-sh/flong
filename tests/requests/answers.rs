@@ -552,6 +552,18 @@ fn a_schema_is_all_that_its_keywords_say() {
 }
 
 #[test]
+fn properties_beside_a_reference_join_the_fields_of_all_its_bases() {
+    let types = |p: &str| {
+        let base = r#"{"allOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}"#;
+        let schema = format!(r#"{{"properties": {{"p": {p}}}, "$defs": {{"Base": {base}}}}}"#);
+        types("go", &schema)
+    };
+    let extending = r##"{"$ref": "#/$defs/Base", "properties": {"q": {}}}"##;
+    let listing = r#"{"properties": {"a": {}, "b": {}, "q": {}}}"#;
+    assert_eq!(types(extending), types(listing));
+}
+
+#[test]
 fn a_value_a_reference_names_is_declared_under_the_name_of_its_place() {
     let value = r#"{"anyOf": [{"type": "string"}, {"type": "number"}]}"#;
     for (schema, names) in [
