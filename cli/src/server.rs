@@ -248,7 +248,8 @@ impl Transport<'_, '_> {
                     .and_then(|value| value.to_str().ok())
                     .unwrap_or("no content type")
                     .to_owned();
-                match kind.split(';').next().map(str::trim) {
+                // See [media type](https://www.rfc-editor.org/rfc/rfc9110#section-8.3.1).
+                match kind.to_ascii_lowercase().split(';').next().map(str::trim) {
                     Some("application/json") => {
                         let mut body = Some(response.bytes()?.to_vec());
                         answer(id, method, || Ok(body.take()), |_| Ok(()))
