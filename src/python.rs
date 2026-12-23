@@ -390,7 +390,10 @@ impl Emitter<'_> {
                 let Some(Merged { fields, .. }) =
                     declarations.merged(items, |base| !merging || !base.cyclic)
                 else {
-                    return self.builtin("object");
+                    return match declarations.part(items) {
+                        Some(part) => self.render(part, name),
+                        None => self.builtin("object"),
+                    };
                 };
                 if fields.is_empty() {
                     return self.map(&self.builtin("object"));

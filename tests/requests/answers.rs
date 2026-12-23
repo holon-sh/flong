@@ -564,6 +564,20 @@ fn properties_beside_a_reference_join_the_fields_of_all_its_bases() {
 }
 
 #[test]
+fn a_referenced_string_is_still_one_beside_another_schema_of_strings() {
+    let reference = r##""$ref": "#/$defs/Text""##;
+    for (target, file) in [("python", "__init__.pyi"), ("go", "types.go")] {
+        let types = |beside: &str| {
+            let schema = format!(
+                r#"{{"properties": {{"p": {{{reference}{beside}}}}}, "$defs": {{"Text": {{"type": "string"}}}}}}"#
+            );
+            files(&input(target, &schema)).remove(file)
+        };
+        assert_eq!(types(r#", "anyOf": [{"type": "string"}]"#), types(""));
+    }
+}
+
+#[test]
 fn a_value_a_reference_names_is_declared_under_the_name_of_its_place() {
     let value = r#"{"anyOf": [{"type": "string"}, {"type": "number"}]}"#;
     for (schema, names) in [

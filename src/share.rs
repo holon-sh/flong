@@ -48,6 +48,16 @@ impl Type {
         value
     }
 
+    /// Whether a type can stand for an intersection it is part of. An object type with fields cannot: it is closed to the fields of the other parts.
+    fn whole(&self) -> bool {
+        match self {
+            Type::Unknown | Type::Intersection(_) | Type::Declared(_) => false,
+            Type::Object { fields, rest } => fields.is_empty() && *rest == Rest::Implicit,
+            Type::Union(items) => items.iter().all(Type::whole),
+            _ => true,
+        }
+    }
+
     pub fn map_value(&self) -> Option<&Type> {
         match self {
             Type::Object {
@@ -86,6 +96,13 @@ impl Declarations {
             Type::Declared(id) => self[*id].value.unwrapped(),
             value => value,
         }
+    }
+
+    /// The part that stands for an intersection that is not an object type.
+    pub fn part<'t>(&self, items: &'t [Type]) -> Option<&'t Type> {
+        let mut parts = items.iter();
+        let part = parts.find(|item| self.expanded(item).whole())?;
+        self.merged(items, |_| true).is_none().then_some(part)
     }
 
     /// The fields of an object type, or of an intersection of object types.
