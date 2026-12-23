@@ -23,6 +23,7 @@ pub struct Parsed {
 struct Node {
     kind: Kind,
     digest: OnceCell<[u8; 32]>,
+    tags: Vec<String>,
 }
 
 pub enum Kind {
@@ -117,6 +118,7 @@ impl Parsed {
             node: Rc::new(Node {
                 kind,
                 digest: OnceCell::new(),
+                tags: Vec::new(),
             }),
         }
     }
@@ -133,6 +135,20 @@ impl Parsed {
             .copied()
             .unwrap_or_else(|| hash_partial(self, &mut Map::default()).0.unwrap());
         (self.definition.clone(), digest)
+    }
+
+    /// The facts to write where the type is declared.
+    pub fn tags(&self) -> &[String] {
+        &self.node.tags
+    }
+
+    /// Whether a type is another one, or names it as an alternative, a part or an item.
+    fn names(&self, other: &Parsed) -> bool {
+        let object = matches!(self.kind(), Kind::Object { .. });
+        Rc::ptr_eq(&self.node, &other.node) && self.definition == other.definition
+            || !object
+                && self.definition.is_empty()
+                && self.kind().children().any(|item| item.names(other))
     }
 }
 
@@ -216,6 +232,9 @@ fn hash_partial(value: &Parsed, cache: &mut Map<*const Node, PartialKey>) -> Par
     });
     if let Some(Rest::Open(value)) = rest {
         member(&mut encoding, value);
+    }
+    for tag in value.tags() {
+        append_bytes(&mut encoding, tag.as_bytes());
     }
     let digest = sha256::sum(&encoding);
     if unkeyed.is_empty() {
@@ -739,11 +758,45 @@ impl<'a> Parser<'a, '_> {
     fn parse(&mut self, schema: &Value, depth: usize) -> Result<Parsed, Refusal> {
         match self.located.get(&ptr::from_ref(schema)) {
             Some(&place) => self.expand(place, depth),
-            None => self.read(schema, depth),
+            None => self.typed(schema, depth),
         }
     }
 
-    fn read(&mut self, schema: &Value, depth: usize) -> Result<Parsed, Refusal> {
+    fn read(&mut self, target: &Value, depth: usize) -> Result<Parsed, Refusal> {
+        let mut value = self.typed(target, depth)?;
+        let place = &self.references[self.located[&ptr::from_ref(target)]];
+        let recursive = matches!(place.cached, Cached::Declared(..));
+        if (recursive || !place.definition.is_empty()) && !self.alias(target) {
+            let tags = self.tags(target, &value);
+            // A type that is only another one cannot have facts of its own.
+            if !tags.is_empty() && Rc::get_mut(&mut value.node).is_none() {
+                value = Parsed::new(Kind::Intersection(vec![value]));
+            }
+            if let Some(node) = Rc::get_mut(&mut value.node) {
+                node.tags = tags;
+            }
+        }
+        Ok(value)
+    }
+
+    /// The facts to write beside a schema's type: all but those of the declared types it names.
+    fn tags(&self, schema: &Value, value: &Parsed) -> Vec<String> {
+        if !self.tagged {
+            return Vec::new();
+        }
+        tags(self.root, schema, &|target| {
+            let place = &self.references[self.located[&ptr::from_ref(target)]];
+            let named = match &place.cached {
+                Cached::Declared(.., found) | Cached::Inline { value: found, .. } => {
+                    value.names(found)
+                }
+                _ => false,
+            };
+            named && !self.alias(target)
+        })
+    }
+
+    fn typed(&mut self, schema: &Value, depth: usize) -> Result<Parsed, Refusal> {
         self.enter(depth)?;
         match schema {
             Value::Object(object) => self.object(object, depth),
@@ -874,15 +927,12 @@ impl<'a> Parser<'a, '_> {
         };
         let mut fields = Vec::with_capacity(properties.len());
         for (name, schema) in properties {
+            let value = self.parse(schema, depth + 1)?;
             fields.push(Field {
                 name: name.clone(),
-                value: self.parse(schema, depth + 1)?,
+                tags: self.tags(schema, &value),
+                value,
                 required: false,
-                tags: if self.tagged {
-                    tags(self.root, schema)
-                } else {
-                    Vec::new()
-                },
             });
         }
         if !fields.is_empty()

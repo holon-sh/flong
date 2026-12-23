@@ -64,6 +64,7 @@ pub struct DeclarationId(usize);
 
 pub struct Declaration {
     pub value: Type,
+    pub tags: Vec<String>,
     pub cyclic: bool,
     label: String,
     key: StructuralKey,
@@ -386,6 +387,7 @@ impl<'s> Sharing<'s> {
                 };
                 self.declarations.0.push(Declaration {
                     value: Type::Unknown,
+                    tags: source.tags().to_vec(),
                     cyclic,
                     label,
                     key: entry.key().clone(),
