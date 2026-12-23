@@ -10,7 +10,6 @@ pub struct Tool {
     pub description: Option<String>,
     pub input: Option<Value>,
     pub output: Option<Value>,
-    /// Whether a subschema may have an `$id`.
     pub embeds: bool,
     pub hints: Hints,
 }

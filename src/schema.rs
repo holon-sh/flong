@@ -375,9 +375,12 @@ impl Kind {
 
 pub fn parse_shape(
     root: &Value,
+    embeds: bool,
     cyclic: &mut Vec<Cyclic>,
     tagged: bool,
 ) -> Result<ParsedShape, Refusal> {
+    let rebased = embeds.then(|| rebased(root));
+    let root = rebased.as_ref().unwrap_or(root);
     let base = cyclic.len();
     let mut parser = Parser {
         root,

@@ -18,18 +18,9 @@ pub struct Tool {
     pub description: Option<String>,
     pub input: Value,
     pub output: Option<Value>,
+    /// Whether a subschema may have an `$id`.
+    pub embeds: bool,
     pub hints: Hints,
-    rebased: Option<(Value, Option<Value>)>,
-}
-
-impl Tool {
-    /// The input and output schemas, with references that resolve from the root. The fields hold them as the server lists them.
-    pub fn schemas(&self) -> (&Value, &Option<Value>) {
-        match &self.rebased {
-            Some((input, output)) => (input, output),
-            None => (&self.input, &self.output),
-        }
-    }
 }
 
 pub type Tools = BTreeMap<String, Tool>;
@@ -59,8 +50,8 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
             description: listed.description,
             input,
             output: listed.output,
+            embeds: listed.embeds,
             hints: listed.hints,
-            rebased: None,
         },
     ))
 }
@@ -68,11 +59,7 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
 pub fn decode_tools(listed: Vec<wire::Tool>) -> Result<Tools, Refusal> {
     let mut tools = Tools::new();
     for tool in listed {
-        let embeds = tool.embeds;
-        let (name, mut tool) = decode_tool(tool)?;
-        if embeds {
-            tool.rebased = Some((rebased(&tool.input), tool.output.as_ref().map(rebased)));
-        }
+        let (name, tool) = decode_tool(tool)?;
         if tools.contains_key(&name) {
             refuse!("tool {name} is listed twice");
         }
@@ -165,12 +152,12 @@ pub fn summary(tool: &Tool) -> Option<String> {
 }
 
 pub fn doc(tool: &Tool) -> Doc {
-    let (input, output) = tool.schemas();
+    let notes = |schema| notes(schema, tool.embeds);
     Doc {
         description: description_lines(tool),
         hints: tool.hints.held(),
-        arguments: notes(input),
-        returns: output.as_ref().map(notes).unwrap_or_default(),
+        arguments: notes(&tool.input),
+        returns: tool.output.as_ref().map(notes).unwrap_or_default(),
     }
 }
 
@@ -198,7 +185,9 @@ pub fn plain(line: &str) -> String {
     line.replace(unsafe_in_source, " ").trim_end().into()
 }
 
-fn notes(schema: &Value) -> Notes {
+fn notes(schema: &Value, embeds: bool) -> Notes {
+    let rebased = embeds.then(|| rebased(schema));
+    let schema = rebased.as_ref().unwrap_or(schema);
     let mut notes = Notes::new();
     walk(schema, schema, "", 0, &mut Vec::new(), &mut notes);
     notes
