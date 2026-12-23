@@ -190,6 +190,16 @@ fn each_language_whose_manifest_depends_on_the_official_sdk_gets_a_client() {
 }
 
 #[test]
+fn only_the_sdks_own_packages_get_a_typescript_client() {
+    for (package, code) in [("server", 0), ("sdk", 0), ("inspector", 2)] {
+        let manifest =
+            format!(r#"{{"devDependencies": {{"@modelcontextprotocol/{package}": "1"}}}}"#);
+        let project = Project::new(&format!("npm-{package}"), &[("package.json", &manifest)]);
+        project.generate(&[&command("orders", "")]).exits(code);
+    }
+}
+
+#[test]
 fn a_command_is_run_by_the_shell_and_every_page_of_its_tools_is_listed() {
     let project = Project::new("command", &[("go.mod", GO_MOD)]);
     let server = command("my-orders", "'two words' \"$NAMED\"");
