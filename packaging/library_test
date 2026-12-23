@@ -8,3 +8,9 @@ python/bin/python "$root/packaging/library_test.py"
 npm install "$root"/packages/holon-sh-flong-[0-9]*.tgz "$root"/packages/holon-sh-flong-"$(node -p 'process.platform + "-" + process.arch')"-*.tgz
 cp "$root/packaging/library_test.mts" .
 node library_test.mts
+mkfifo binary
+node_modules/.bin/flong check -s 'echo $PPID > binary; cat > /dev/null' &
+read -r binary < binary
+kill $!
+wait $! || test $? -eq 143
+if kill -0 "$binary"; then exit 1; fi

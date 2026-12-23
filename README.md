@@ -2,7 +2,7 @@
 
 <h1 align="center">flong</h1>
 
-<p align="center"><code>flong</code> generates type-safe, <a href="#check-a-server-against-the-mcp-specification">spec-checked</a> clients for <a href="https://modelcontextprotocol.io/docs/learn/server-concepts">MCP servers</a>, in Python, TypeScript and Go.</p>
+<p align="center"><code>flong</code> provides type-safe, <a href="#check-a-server-against-the-mcp-specification">spec-checked</a> MCPs, <em>really fast</em>, and makes <a href="https://blog.cloudflare.com/code-mode/">code-mode</a> MCP agents <a href="https://holonlabs.ai/blog/code-mode-mcp-agents">cheaper and more reliable</a>.</p>
 
 <p align="center">
 <a href="https://github.com/holon-sh/flong/actions/workflows/ci.yml"><img src="https://github.com/holon-sh/flong/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
@@ -12,11 +12,6 @@
 </p>
 
 <p align="center"><a href="https://flong.holon.tools">Try it in your browser</a> · <a href="https://flong.holon.tools/docs/">Docs</a> · <a href="https://flong.holon.tools/docs/library/">Library</a> · <a href="https://flong.holon.tools/docs/reference/">Reference</a></p>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/typecheck-dark.gif">
-  <img src=".github/typecheck-light.gif" alt="An editor connecting to Hugging Face's MCP server with the official SDK, in Python, then TypeScript. In each, completion lists the server's tools, then passing one repository ID to hub_repo_details as a string, and calling a misspelled hub_search, are underlined with what mypy and tsc say of them: in TypeScript, Type 'string' is not assignable to type 'string[]', and Property 'hub_search' does not exist.">
-</picture>
 
 <p align="center">
   <picture>
@@ -28,6 +23,16 @@
 <p align="center">
   <i>Median time to write a client for one MCP server with 100 tools.</i>
 </p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/typecheck-dark.gif">
+  <img src=".github/typecheck-light.gif" alt="An editor connecting to Hugging Face's MCP server with the official SDK, in Python, then TypeScript. In each, completion lists the server's tools, then passing one repository ID to hub_repo_details as a string, and calling a misspelled hub_search, are underlined with what mypy and tsc say of them: in TypeScript, Type 'string' is not assignable to type 'string[]', and Property 'hub_search' does not exist.">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/flong-check-dark.gif">
+  <img src=".github/flong-check-light.gif" alt="A terminal runs flong check -s huggingface=https://huggingface.co/mcp. While flong lists the server's tools, a spinner turns; then it warns that hub_repo_details has no outputSchema and that hf_fs's parameter operations has no description, each with a link to its section of the MCP specification, and counts 3 tools and 2 findings. Command-clicking the first link opens a browser at outputSchema, an optional JSON Schema object defining the structure of the tool's output returned in the structuredContent field of a CallToolResult, and beside it hub_repo_details as the server lists it: a name, a description and an inputSchema, with outputSchema missing.">
+</picture>
 
 ## Install
 
@@ -89,9 +94,9 @@ await huggingface.hub_search({ query: "llama" });
 ## Usage
 
 ```
-flong generate [DIR] [--strict] -s NAME=SERVER [-s NAME=SERVER]...
+flong generate [DIR] [--strict] -s [NAME=]SERVER [-s [NAME=]SERVER]...
 flong check [DIR]
-flong check -s NAME=SERVER [-s NAME=SERVER]...
+flong check -s [NAME=]SERVER [-s [NAME=]SERVER]...
 flong run
 ```
 
@@ -123,8 +128,8 @@ warning: onesignal: create_custom_events: inputSchema refers to #/$defs/CustomEv
 Give the command that starts it instead of a URL:
 
 ```sh
-flong generate -s bar="python bar/server.py"
-flong check -s bar="python bar/server.py"
+flong generate -s "python bar/server.py"
+flong check -s "python bar/server.py"
 ```
 
 ## Library

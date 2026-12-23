@@ -4,10 +4,13 @@ use std::iter;
 use std::ops::Index;
 
 use crate::names::{Allocator, Map, type_identifier};
-use crate::schema::{self, Cyclic, Kind, Literal, Parsed, ParsedShape, parse_shape};
+use crate::schema::{self, Cyclic, Kind, Literal, Parsed, ParsedShape, StructuralKey, parse_shape};
 use crate::tools::{Refusal, Tools};
 
 pub const EXPORT_NAMES: [&str; 4] = ["Inputs", "Outputs", "InputTypes", "OutputTypes"];
+
+pub type Rest = schema::Rest<Box<Type>>;
+pub type Field = schema::Field<Type>;
 
 #[derive(PartialEq)]
 pub enum Type {
@@ -34,21 +37,6 @@ pub enum Type {
     Declared(DeclarationId),
 }
 
-#[derive(PartialEq)]
-pub enum Rest {
-    Implicit,
-    Closed,
-    Open { value: Box<Type>, recursive: bool },
-}
-
-#[derive(PartialEq)]
-pub struct Field {
-    pub name: String,
-    pub value: Type,
-    pub required: bool,
-    pub tags: Vec<String>,
-}
-
 impl Type {
     pub fn unwrapped(&self) -> &Type {
         let mut value = self;
@@ -64,7 +52,7 @@ impl Type {
         match self {
             Type::Object {
                 fields,
-                rest: Rest::Open { value, .. },
+                rest: Rest::Open(value),
             } if fields.is_empty() => Some(value),
             _ => None,
         }
@@ -77,8 +65,9 @@ pub struct DeclarationId(usize);
 pub struct Declaration {
     pub value: Type,
     pub cyclic: bool,
+    anonymous: bool,
     label: String,
-    key: Vec<u8>,
+    key: StructuralKey,
 }
 
 #[derive(Default)]
@@ -100,6 +89,15 @@ impl Declarations {
         }
     }
 
+    /// The fields of an object type, or of an intersection of object types.
+    pub fn object<'t>(&'t self, value: &'t Type) -> Option<Merged<'t>> {
+        let items = match self.expanded(value) {
+            Type::Intersection(items) => items.as_slice(),
+            value => std::slice::from_ref(value),
+        };
+        self.merged(items, |_| true)
+    }
+
     pub fn merged<'t>(
         &'t self,
         items: &'t [Type],
@@ -115,7 +113,7 @@ impl Declarations {
             let Type::Object { fields: own, rest } = item else {
                 return None;
             };
-            open |= matches!(rest, Rest::Open { .. });
+            open |= matches!(rest, Rest::Open(_));
             for field in own {
                 let previous: Option<&Field> = fields.insert(field.name.as_str(), field);
                 let differs = |previous: &Field| {
@@ -144,18 +142,49 @@ pub struct Shape {
 
 pub struct Tool {
     pub input: Shape,
-    pub output: Option<Shape>,
+    pub returns: Returns<Shape>,
 }
 
 impl Tool {
     pub fn shapes(&self) -> impl Iterator<Item = &Shape> {
-        iter::once(&self.input).chain(&self.output)
+        iter::once(&self.input).chain(self.returns.output())
     }
 }
 
 pub struct Catalog {
     pub tools: BTreeMap<String, Tool>,
     pub declarations: Declarations,
+}
+
+/// What a tool's method resolves to, `T` standing for the tool's output schema.
+pub enum Returns<T> {
+    /// The result's structured content, of the output schema.
+    Structured(T),
+    /// The whole [result](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-result), as the
+    /// SDK answers it: its content blocks, and its structured content of the output schema. A tool whose output is a
+    /// single string field resolves to this: programs read a result through its content blocks
+    /// (`result.content[0].text`) before its declared type, and a structured `{content: string}` broke them.
+    Result(T),
+    /// The whole result, its content blocks: the tool declares no output schema.
+    Content,
+}
+
+impl<T> Returns<T> {
+    /// The output schema, unless the tool declares none.
+    pub fn output(&self) -> Option<&T> {
+        match self {
+            Returns::Structured(output) | Returns::Result(output) => Some(output),
+            Returns::Content => None,
+        }
+    }
+
+    pub fn map<'t, U>(&'t self, f: impl FnOnce(&'t T) -> U) -> Returns<U> {
+        match self {
+            Returns::Structured(output) => Returns::Structured(f(output)),
+            Returns::Result(output) => Returns::Result(f(output)),
+            Returns::Content => Returns::Content,
+        }
+    }
 }
 
 impl Catalog {
@@ -184,11 +213,7 @@ impl Catalog {
                 value => std::slice::from_ref(value),
             };
             let alternatives = alternatives.iter().map(|alternative| {
-                let items = match declarations.expanded(alternative) {
-                    Type::Intersection(items) => items.as_slice(),
-                    value => std::slice::from_ref(value),
-                };
-                let Some(merged) = declarations.merged(items, |_| true) else {
+                let Some(merged) = declarations.object(alternative) else {
                     return "...".to_string();
                 };
                 let fields = merged.fields.iter().map(|field| {
@@ -227,12 +252,21 @@ pub fn parse_catalog(
     let mut declarations = Declarations::default();
     let inputs = share(inputs, declares, &cyclic, &mut declarations);
     let mut outputs = share(outputs, declares, &cyclic, &mut declarations).into_iter();
+    let text = |field: &&Field| *declarations.expanded(&field.value) == Type::String;
+    let one_string = |output: &Shape| {
+        matches!(declarations.object(&output.value), Some(Merged { fields, open: false })
+            if matches!(fields.as_slice(), [field] if text(field)))
+    };
     let tools = tools
         .iter()
         .zip(inputs)
         .map(|((name, tool), input)| {
-            let output = tool.output.as_ref().and_then(|_| outputs.next());
-            (name.clone(), Tool { input, output })
+            let returns = match tool.output.as_ref().and_then(|_| outputs.next()) {
+                Some(output) if one_string(&output) => Returns::Result(output),
+                Some(output) => Returns::Structured(output),
+                None => Returns::Content,
+            };
+            (name.clone(), Tool { input, returns })
         })
         .collect();
     Ok(Catalog {
@@ -247,7 +281,6 @@ struct SharedType<'s> {
     shape: usize,
     values: usize,
     several: bool,
-    attached: bool,
     built: bool,
 }
 
@@ -261,7 +294,7 @@ struct Sharing<'s> {
     cyclic: &'s [Cyclic],
     declares: Declares,
     current: usize,
-    types: Map<Vec<u8>, usize>,
+    types: Map<StructuralKey, usize>,
     shared: Vec<SharedType<'s>>,
     references: Vec<usize>,
     declarations: &'s mut Declarations,
@@ -293,12 +326,6 @@ fn share(
     }
     let mut rewritten = Vec::with_capacity(shapes.len());
     for shape in &shapes {
-        for value in &shape.declared {
-            if let Some(&shared) = sharing.types.get(&value.key()) {
-                sharing.attach(shared);
-                sharing.reference(shared);
-            }
-        }
         let value = sharing.rewrite(&shape.value);
         let named = shape
             .named
@@ -338,18 +365,13 @@ impl<'s> Sharing<'s> {
             {
                 continue;
             }
-            let (items, fields, rest) = source.kind().members();
-            let fields = fields.iter().map(|field| &field.value);
-            pending.extend(items.iter().chain(fields).map(|item| (item, false)));
-            if let Some(schema::Rest::Open(value)) = rest {
-                pending.push((value, false));
-            }
+            pending.extend(source.kind().children().map(|item| (item, false)));
         }
     }
 
     fn mention(
         &mut self,
-        key: Vec<u8>,
+        key: StructuralKey,
         source: &'s Parsed,
         definition: &str,
         cyclic: bool,
@@ -358,7 +380,8 @@ impl<'s> Sharing<'s> {
         let (index, first) = match self.types.entry(key) {
             hash_map::Entry::Occupied(entry) => (*entry.get(), false),
             hash_map::Entry::Vacant(entry) => {
-                let label = if definition.is_empty() {
+                let anonymous = definition.is_empty();
+                let label = if anonymous {
                     structural_label(source, self.cyclic)
                 } else {
                     definition.to_string()
@@ -366,6 +389,7 @@ impl<'s> Sharing<'s> {
                 self.declarations.0.push(Declaration {
                     value: Type::Unknown,
                     cyclic,
+                    anonymous,
                     label,
                     key: entry.key().clone(),
                 });
@@ -375,7 +399,6 @@ impl<'s> Sharing<'s> {
                     shape: self.current,
                     values: 0,
                     several: false,
-                    attached: false,
                     built: false,
                 });
                 (*entry.insert(self.shared.len() - 1), true)
@@ -401,14 +424,11 @@ impl<'s> Sharing<'s> {
         self.rewrite_within(value)
     }
 
-    fn rewrite_rest(&mut self, rest: &schema::Rest) -> Rest {
+    fn rewrite_rest(&mut self, rest: &schema::Rest<Parsed>) -> Rest {
         match rest {
             schema::Rest::Implicit => Rest::Implicit,
             schema::Rest::Closed => Rest::Closed,
-            schema::Rest::Open(value) => Rest::Open {
-                value: Box::new(self.rewrite(value)),
-                recursive: value.recursive(),
-            },
+            schema::Rest::Open(value) => Rest::Open(Box::new(self.rewrite(value))),
         }
     }
 
@@ -450,14 +470,6 @@ impl<'s> Sharing<'s> {
         }
     }
 
-    fn attach(&mut self, shared: usize) {
-        let shared = &mut self.shared[shared];
-        if !shared.attached {
-            shared.attached = true;
-            self.declared[shared.shape].push(shared.declaration);
-        }
-    }
-
     fn reference(&mut self, shared: usize) -> Type {
         self.references.push(shared);
         Type::Declared(self.shared[shared].declaration)
@@ -466,9 +478,9 @@ impl<'s> Sharing<'s> {
     fn build(&mut self) {
         self.references.reverse();
         while let Some(shared) = self.references.pop() {
-            self.attach(shared);
             let shared = &mut self.shared[shared];
             if !std::mem::replace(&mut shared.built, true) {
+                self.declared[shared.shape].push(shared.declaration);
                 let (declaration, source) = (shared.declaration, shared.source);
                 let waiting = self.references.len();
                 self.declarations.0[declaration.0].value = self.rewrite_within(source);
@@ -515,9 +527,10 @@ impl<'d> Scope<'d> {
             let mut ids: Vec<DeclarationId> = shapes
                 .flat_map(|shape| shape.declared.iter().copied())
                 .collect();
+            // A label made from fields never takes a name that a schema gives.
             ids.sort_by(|a, b| {
                 let (a, b) = (&declarations[*a], &declarations[*b]);
-                (&a.label, &a.key).cmp(&(&b.label, &b.key))
+                (a.anonymous, &a.label, &a.key).cmp(&(b.anonymous, &b.label, &b.key))
             });
             for id in ids {
                 let label = type_identifier(&declarations[id].label);

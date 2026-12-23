@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::server::Server;
-use crate::{Failure, findings, shell};
+use crate::server::{Listed, Server, directory};
+use crate::{Failure, shell};
 
 struct Language {
     target: &'static str,
@@ -61,11 +62,14 @@ fn package_json(text: &str) -> Result<bool, String> {
         "peerDependencies",
         "optionalDependencies",
     ];
-    let mut packages = kinds
-        .iter()
-        .filter_map(|kind| manifest[kind].as_object())
-        .flat_map(|packages| packages.keys());
-    Ok(packages.any(|name| name.starts_with("@modelcontextprotocol/")))
+    // See [Packages](https://github.com/modelcontextprotocol/typescript-sdk#packages); `sdk` is version 1.
+    let sdk = [
+        "@modelcontextprotocol/client",
+        "@modelcontextprotocol/server",
+        "@modelcontextprotocol/sdk",
+    ];
+    let listed = |kind| sdk.iter().any(|name| !manifest[kind][name].is_null());
+    Ok(kinds.into_iter().any(listed))
 }
 
 fn pyproject_toml(text: &str) -> Result<bool, String> {
@@ -127,6 +131,11 @@ fn languages(dir: &Path) -> Result<Vec<&'static Language>, String> {
     Ok(used)
 }
 
+fn run_flong<T: DeserializeOwned>(request: String) -> Result<T, Failure> {
+    let answer = flong::run(request.into_bytes()).map_err(Failure::refused)?;
+    Ok(serde_json::from_str(&answer).expect("flong answers with JSON"))
+}
+
 fn client(
     language: &Language,
     name: &str,
@@ -134,56 +143,86 @@ fn client(
     strict: bool,
 ) -> Result<BTreeMap<String, String>, Failure> {
     let (target, quoted) = (json!(language.target), json!(name));
-    let request = format!(
+    run_flong(format!(
         r#"{{"generate":{{"target":{target},"name":{quoted},"tools":{tools},"strict":{strict}}}}}"#
-    );
-    let refused = |message| Failure::refused(format!("{name}: {message}"));
-    let answer = flong::run(request.into_bytes()).map_err(refused)?;
-    Ok(serde_json::from_str(&answer).expect("generate answers with files"))
+    ))
+}
+
+fn findings(Listed { name, tools }: &Listed) -> Result<Vec<BTreeMap<String, String>>, Failure> {
+    run_flong(format!(r#"{{"check":{tools}}}"#)).map_err(|failure| failure.within(name))
+}
+
+pub fn check_servers(servers: &[Server]) -> Result<String, Failure> {
+    let mut count = 0;
+    for server in servers {
+        let listed = server.list()?;
+        let found = findings(&listed)?;
+        let Listed { name, tools } = listed;
+        let mut stdout = std::io::stdout().lock();
+        for finding in &found {
+            let line = shell::finding(&name, &finding["message"], &finding["spec"]);
+            stdout
+                .write_all(line.as_bytes())
+                .and_then(|()| stdout.flush())
+                .map_err(|error| format!("writing the findings: {error}"))?;
+        }
+        let findings = shell::count(found.len(), "finding");
+        shell::status(
+            "Checked",
+            format_args!("{name}: {}, {findings}", tools.count()),
+        );
+        count += found.len();
+    }
+    Ok(format!("Found {}", shell::count(count, "finding")))
+}
+
+pub fn usable(name: &str) -> Result<(), Failure> {
+    let directory = directory(name);
+    for language in &LANGUAGES {
+        client(language, name, "[]", false)?;
+        if language.unusable.contains(&directory.as_str()) {
+            return Err(Failure::refused(format!(
+                "name {name:?} gives clients/{directory}, which {} cannot import; choose another name",
+                language.target
+            )));
+        }
+    }
+    Ok(())
 }
 
 pub fn generate(dir: &Path, servers: &[Server], strict: bool) -> Result<String, Failure> {
     let languages = languages(dir)?;
-    let mut directories = BTreeSet::new();
-    for server in servers {
-        let directory = server.directory();
-        for language in &languages {
-            client(language, server.name, "[]", strict)?;
-            if language.unusable.contains(&directory.as_str()) {
-                return Err(Failure::refused(format!(
-                    "{}: {} cannot import clients/{directory}; choose another name",
-                    server.name, language.target
-                )));
-            }
-        }
-        if !directories.insert(directory) {
-            return Err(format!("{}: named twice", server.name).into());
-        }
-    }
+    let listed = servers
+        .iter()
+        .map(Server::list)
+        .collect::<Result<Vec<Listed>, Failure>>()?;
     let clients = dir.join("clients");
-    let (mut files, mut generated, mut warnings) = (Vec::new(), Vec::new(), Vec::new());
-    for server in servers {
-        let tools = server.tools()?;
-        let directory = clients.join(server.directory());
+    let (mut files, mut generated, mut directories) = (Vec::new(), Vec::new(), BTreeSet::new());
+    for Listed { name, tools } in &listed {
+        if !directories.insert(directory(name)) {
+            return Err(format!("{name}: named twice").into());
+        }
+        let directory = clients.join(directory(name));
         let shown = directory.strip_prefix(".").unwrap_or(&directory);
         generated.push(format!("{} from {}", shown.display(), tools.count()));
         for language in &languages {
-            for (file, text) in client(language, server.name, &tools, strict)? {
+            for (file, text) in
+                client(language, name, tools, strict).map_err(|failure| failure.within(name))?
+            {
                 files.push((directory.join(file), text));
             }
         }
-        let mut found = findings::found(server.name, &tools)?;
-        found.retain(|finding| flong::DEGRADING.contains(&finding["rule"].as_str()));
-        warnings.push((server.name, found));
     }
     let package = clients.join("__init__.py");
     if languages.iter().any(|language| language.target == "python") && !package.exists() {
         files.push((package, String::new()));
     }
     write(&files)?;
-    for (server, found) in warnings {
-        for finding in found {
-            shell::warning(server, &finding["message"], &finding["spec"]);
+    for server in &listed {
+        for finding in findings(server)? {
+            if flong::DEGRADING.contains(&finding["rule"].as_str()) {
+                shell::warning(&server.name, &finding["message"], &finding["spec"]);
+            }
         }
     }
     let targets: Vec<&str> = languages.iter().map(|language| language.target).collect();
@@ -193,7 +232,7 @@ pub fn generate(dir: &Path, servers: &[Server], strict: bool) -> Result<String, 
             format_args!("{clients} for {}", targets.join(", ")),
         );
     }
-    let names: Vec<&str> = servers.iter().map(|server| server.name).collect();
+    let names: Vec<&str> = listed.iter().map(|listed| listed.name.as_str()).collect();
     Ok(format!("Generated clients for {}", names.join(", ")))
 }
 

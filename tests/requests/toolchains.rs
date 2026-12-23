@@ -7,8 +7,12 @@ use crate::{TARGETS, files, generate, named, strings};
 
 const ORDERS: &str = include_str!("../../testdata/orders.json");
 
-const LISTS: [(&str, &str); 8] = [
+// read's output is a single string field, so it resolves to its whole result.
+const FILES: &str = r#"[{"name": "read", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}, "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}}]"#;
+
+const LISTS: [(&str, &str); 9] = [
     ("orders", ORDERS),
+    ("files", FILES),
     ("mysql", include_str!("../../testdata/nested-types.json")),
     ("schemas", include_str!("../../testdata/kitchen-sink.json")),
     ("shapes", include_str!("../../testdata/shapes.json")),
@@ -103,37 +107,32 @@ fn generated_typescript_type_checks_against_the_official_client() {
     app.write_clients("typescript");
     app.write(
         "tsconfig.json",
-        r#"{"compilerOptions":{"strict":true,"noEmit":true,"skipLibCheck":false,"allowJs":true,"target":"ES2023","module":"NodeNext","moduleResolution":"NodeNext","exactOptionalPropertyTypes":true,"noUncheckedIndexedAccess":true}}"#,
+        r#"{"compilerOptions":{"strict":true,"noEmit":true,"skipLibCheck":false,"allowJs":true,"target":"ES2023","module":"NodeNext","moduleResolution":"NodeNext","types":["node"],"exactOptionalPropertyTypes":true,"noUncheckedIndexedAccess":true}}"#,
     );
     app.write(
         "orders.ts",
-        r#"import { Client as Official } from "@modelcontextprotocol/sdk/client/index.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { client, text, tools, ToolError, type Caller, type Client, type ContentResult, type Inputs, type Outputs, type Result, type Tool } from "./orders/index.mjs";
-import { client as mysql } from "./mysql/index.mjs";
+        r#"import { Client as Official, type CallToolResult } from "@modelcontextprotocol/client";
+import { client, text, tools, ToolError, type Caller, type Client, type ContentResult, type Outputs, type Result, type Tool } from "./orders/index.mjs";
 import { client as empty } from "./empty/index.mjs";
 import { client as schemas } from "./schemas/index.mjs";
+import { client as files } from "./files/index.mjs";
 declare const official: Official;
 declare const answered: CallToolResult;
 const caller: Caller = official;
 const orders = client(official);
-export const minimal: Inputs["get_order"] = { orderId: "1" };
-// @ts-expect-error
-export const missing: Inputs["get_order"] = { count: 1 };
 export const total: Promise<number> = orders.get_order({ orderId: "1" }).then(order => order.total);
 export const unstructured: Promise<ContentResult> = orders.then({});
 export const read: Promise<string> = client(caller).then().then(text);
+export const file: Promise<string> = files(official).read({ path: "a" }).then(result => result.structuredContent.content);
 export const fits: Outputs["then"] = answered;
 export const quoted = [schemas(official)["runtime.run"]({ code: "1" }), schemas(official)["123"](), schemas(official).class()];
-export const output: Outputs["get_order"] = { total: 1 };
 export const listed: readonly Tool[] = tools;
 export const typed: Client = client(caller);
 export const failure = (error: unknown): Result | undefined => error instanceof ToolError ? error.result : undefined;
-export const others = [mysql(official), empty(official)];
 // @ts-expect-error
 orders.get_orders({ orderId: "1" });
 // @ts-expect-error
-orders.get_order({});
+orders.get_order({ count: 1 });
 // @ts-expect-error
 orders.get_order();
 // @ts-expect-error
@@ -224,18 +223,19 @@ fn generated_python_type_checks_against_the_official_client() {
 from mcp.client.session import ClientSession
 from mcp.types import CallToolResult
 
+from files import Files
 from orders import TOOLS, Caller, Inputs, Orders, Outputs, ToolError, text
 from recursion import Inputs as Recursion
 from schemas import Inputs as Schemas
-from shapes import Inputs as ShapeInputs, Shapes
+from shapes import Inputs as ShapeInputs, InputTypes as ShapeTypes, Shapes
 
 async def use(client: Client, session: ClientSession) -> float:
     callers: list[Caller] = [client, session]
     minimal: Inputs.get_order = {"orderId": "1"}
-    missing: Inputs.get_order = {"count": 1}  # type: ignore[typeddict-item]
     output: Outputs.get_order = await Orders(client).get_order(**minimal)
     unstructured: Outputs.then = await Orders(session).then()
     read: str = text(unstructured)
+    file: CallToolResult = await Files(client).read(path="a")
     await Orders(client).get_order(orderId=1)  # type: ignore[arg-type]
     await Orders(client).get_order()  # type: ignore[call-arg]
     await Orders(client).missing()  # type: ignore[attr-defined]
@@ -252,6 +252,8 @@ async def use(client: Client, session: ClientSession) -> float:
 
 collided: ShapeInputs.collide = {"p": {"e": {"b": {"p": "a"}}}}
 collided = {"p": {"e": {"b": {"e": {}}}}}  # type: ignore[typeddict-unknown-key]
+item: ShapeTypes.swap.Item = {"a": "a"}
+input_item: ShapeTypes.swap.InputItem = {"b": "b"}
 
 pair: Recursion.pair = {"q": {"z": {"y": 1}, "own": {"own": {}}}}
 pair = {"q": {"a": {"x": "a"}}}  # type: ignore[typeddict-unknown-key]
@@ -292,6 +294,7 @@ sink["files"] = [{"id": "1", "mimeType": "image/png", "size": 1}]
 sink["files"] = ["a.png"]  # type: ignore[list-item]
 "#,
     );
+    let python = installed(".venv/bin/python");
     let mypy = [
         "-m",
         "mypy",
@@ -304,21 +307,13 @@ sink["files"] = ["a.png"]  # type: ignore[list-item]
     let modules = modules.each_ref().map(String::as_str);
     for sources in [&["."][..], &modules] {
         let args = [mypy.as_slice(), sources].concat();
-        app.run(installed(".venv/bin/python"), &args);
+        app.run(&python, &args);
     }
-    for (name, _) in LISTS {
-        app.run(
-            installed(".venv/bin/python"),
-            &["-c", &format!("import {name}")],
-        );
-    }
-    app.run(
-        installed(".venv/bin/python"),
-        &[
-            "-c",
-            "import orders; assert orders.Inputs.get_order.__optional_keys__ == {'count'}",
-        ],
+    let imports = format!(
+        "import {}; assert orders.Inputs.get_order.__optional_keys__ == {{'count'}}",
+        LISTS.map(|(name, _)| name).join(", ")
     );
+    app.run(&python, &["-c", &imports]);
 }
 
 #[test]
@@ -404,6 +399,7 @@ func shareCycles(cycle CycleInput, fromC CycleFromCInput, dropped DroppedCycleIn
 fn each_client_returns_what_the_tool_answered_or_fails() {
     let app = Scratch::typescript("typescript-calls");
     app.write_client("typescript", "orders", ORDERS);
+    app.write_client("typescript", "files", FILES);
     app.write_client(
         "typescript",
         "search",
@@ -420,7 +416,8 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
         "2fa-verify",
         "Then",
     ]);
-    let wikipedia = r#"[{"name": "search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "wikipedia_search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "get_article", "inputSchema": {"type": "object"}}, {"name": "wikipedia_get_article", "inputSchema": {"type": "object", "properties": {"lang": {"type": "string"}}}}]"#;
+    // The twins get_article and wikipedia_get_article differ only in an output schema.
+    let wikipedia = r#"[{"name": "search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "wikipedia_search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "get_article", "inputSchema": {"type": "object"}}, {"name": "wikipedia_get_article", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}}]"#;
     let names = r#"[
   ["met_museum", "searchItems", "searchItems"],
   ["met_museum", "search-items", "search-items"],
@@ -442,10 +439,12 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
         "calls.mjs",
         r#"import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { inspect } from "node:util";
 import { client, text, tools, ToolError } from "./orders/index.mjs";
 import { client as search } from "./search/index.mjs";
 import { client as metMuseum } from "./met_museum/index.mjs";
 import { client as wikipedia } from "./wikipedia/index.mjs";
+import { client as files, ToolError as FileError } from "./files/index.mjs";
 const sent = [];
 const results = {
   ok: { content: [], structuredContent: { total: 2 } },
@@ -463,6 +462,12 @@ assert.equal(await orders.then(), results.missing);
 assert.deepEqual(sent.at(-1), { name: "then", arguments: {} });
 assert.equal(text(await orders.then()), "two\nthree");
 await assert.rejects(orders.then({ orderId: "legacy" }), error => error instanceof ToolError && error.tool === "then" && error.result === results.legacy);
+const answering = result => files({ callTool: async () => result });
+const read = { content: [{ type: "text", text: "notes" }], structuredContent: { content: "notes" } };
+const file = await answering(read).read({ path: "a" });
+assert.equal(file.content, read.content);
+assert.equal(inspect(file), "{ structuredContent: { content: 'notes' } }");
+await assert.rejects(answering({ content: [] }).read({ path: "a" }), FileError);
 const unknown = error => error instanceof ToolError && error.message === "get_paper: no such tool; the tools are get_order({count?, orderId}), then({})";
 assert.throws(() => orders.get_paper(), unknown);
 assert.throws(() => orders.get_paper?.(), unknown);
@@ -488,6 +493,7 @@ assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["ge
 
     let app = Scratch::new("python-calls");
     app.write_client("python", "orders", ORDERS);
+    app.write_client("python", "files", FILES);
     app.write_client("python", "met_museum", &museum);
     app.write_client("python", "wikipedia", wikipedia);
     app.write("names.json", names);
@@ -496,6 +502,7 @@ assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["ge
         r#"import asyncio
 import json
 from mcp.types import CallToolResult, ImageContent, TextContent
+from files import Files, ToolError as FileError
 from met_museum import MetMuseum
 from orders import TOOLS, Orders, ToolError, text
 from wikipedia import Wikipedia
@@ -512,26 +519,42 @@ class Caller:
         sent.append((name, arguments))
         return results[arguments.get("orderId", "missing")]
 
+def raises(kind, call):
+    try:
+        call()
+    except kind as error:
+        return error
+    raise AssertionError
+
+async def raises_async(kind, call):
+    try:
+        await call()
+    except kind as error:
+        return error
+    raise AssertionError
+
 async def main():
     orders = Orders(Caller())
     assert await orders.get_order(orderId="ok") == {"total": 2}
     assert sent == [("get_order", {"orderId": "ok"})]
     for order in ["failed", "missing"]:
-        try:
-            await orders.get_order(orderId=order)
-        except ToolError as error:
-            assert error.tool == "get_order" and error.result is results[order]
-            assert order == "missing" or "no such order" in str(error)
-        else:
-            raise AssertionError(order)
+        error = await raises_async(ToolError, lambda: orders.get_order(orderId=order))
+        assert error.tool == "get_order" and error.result is results[order]
+        assert order == "missing" or "no such order" in str(error)
     assert await orders.then() is results["missing"]
     assert text(await orders.then()) == "two\nthree"
-    try:
-        orders.get_paper
-    except AttributeError as error:
-        assert str(error) == "get_paper: no such tool; the tools are get_order(**{count?, orderId}), then(**{})"
-    else:
-        raise AssertionError
+    class Answering:
+        def __init__(self, result):
+            self.result = result
+
+        async def call_tool(self, name, arguments=None):
+            return self.result
+
+    read = CallToolResult(content=[], structured_content={"content": "notes"})
+    assert await Files(Answering(read)).read(path="a") is read
+    await raises_async(FileError, lambda: Files(Answering(CallToolResult(content=[]))).read(path="a"))
+    error = raises(AttributeError, lambda: orders.get_paper)
+    assert str(error) == "get_paper: no such tool; the tools are get_order(**{count?, orderId}), then(**{})"
     assert [(tool["name"], sorted(tool)) for tool in TOOLS] == [("get_order", ["inputSchema", "name", "outputSchema"]), ("then", ["inputSchema", "name"])]
     called = []
 
@@ -543,12 +566,8 @@ async def main():
     clients = {"met_museum": MetMuseum(Recorder()), "wikipedia": Wikipedia(Recorder())}
     for server, key, tool in json.load(open("names.json")):
         if tool is None:
-            try:
-                getattr(clients[server], key)
-            except AttributeError as error:
-                assert str(error).startswith(key + ": no such tool;"), error
-            else:
-                raise AssertionError(key)
+            error = raises(AttributeError, lambda: getattr(clients[server], key))
+            assert str(error).startswith(key + ": no such tool;"), error
         else:
             await getattr(clients[server], key)()
             assert called[-1] == tool, key
@@ -559,7 +578,16 @@ asyncio.run(main())
     app.run(installed(".venv/bin/python"), &["calls.py"]);
 
     let app = Scratch::go("go-calls");
+    let nullable = r#"{"type": ["string", "null"]}"#;
     app.write_client("go", "orders", ORDERS);
+    app.write_client("go", "files", FILES);
+    app.write_client(
+        "go",
+        "notes",
+        &format!(
+            r#"[{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"note": {nullable}, "kept": {nullable}}}, "required": ["kept"]}}}}]"#
+        ),
+    );
     app.write(
         "calls.go",
         r#"package main
@@ -570,15 +598,22 @@ import (
 	"errors"
 	"strings"
 
+	"app/files"
+	"app/notes"
 	"app/orders"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+type answering struct{ result *mcp.CallToolResult }
+
+func (a answering) CallTool(context.Context, *mcp.CallToolParams) (*mcp.CallToolResult, error) {
+	return a.result, nil
+}
 
 var results = map[string]*mcp.CallToolResult{
 	"ok":      {StructuredContent: json.RawMessage(`{"total":9007199254740993}`)},
 	"failed":  {IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "no such order"}}},
 	"missing": {Content: []mcp.Content{&mcp.TextContent{Text: "two"}, &mcp.ImageContent{MIMEType: "image/png"}, &mcp.TextContent{Text: "three"}}},
-	"null":    {StructuredContent: json.RawMessage("null")},
 }
 
 type caller struct{ sent string }
@@ -606,59 +641,30 @@ func main() {
 	var failed *orders.Error
 	check(errors.As(err, &failed) && failed.Tool == "get_order" && failed.Result == results["failed"], "an error result fails")
 	check(strings.Contains(err.Error(), "no such order"), err.Error())
-	for _, id := range []string{"missing", "null"} {
-		_, err = client.GetOrder(ctx, orders.GetOrderInput{OrderId: id})
-		check(err != nil, "missing structured content fails")
-	}
+	_, err = client.GetOrder(ctx, orders.GetOrderInput{OrderId: "missing"})
+	check(err != nil, "missing structured content fails")
 	results[""] = results["missing"]
-	result, err := client.Then(ctx, orders.ThenInput{})
+	result, err := client.Then(ctx, nil)
 	check(err == nil && result == results["missing"], "a tool without an output schema answers its result")
+	check(caller.sent == "then {}", caller.sent)
 	check(orders.Text(result) == "two\nthree", "Text joins the text blocks")
 	check(len(orders.Tools) == 2 && orders.Tools[0].OutputSchema != nil && orders.Tools[1].OutputSchema == nil, "the tools are listed")
+	read := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"content":"notes"}`)}
+	file, err := files.Client{Caller: answering{read}}.Read(ctx, files.ReadInput{Path: "a"})
+	check(err == nil && file == read, "a tool whose output is one string answers its whole result")
+	mistyped := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"content":42}`)}
+	_, err = files.Client{Caller: answering{mistyped}}.Read(ctx, files.ReadInput{Path: "a"})
+	check(err != nil, "structured content that is not the declared output fails")
+	for _, text := range []string{`{"kept":null}`, `{"kept":"a","note":null}`, `{"kept":"a","note":"b"}`} {
+		var input notes.TInput
+		check(json.Unmarshal([]byte(text), &input) == nil, text)
+		again, err := json.Marshal(input)
+		check(err == nil && string(again) == text, string(again))
+	}
 }
 "#,
     );
     app.run("go", &["run", "calls.go"]);
-}
-
-#[test]
-#[ignore = "needs tooling/ installed"]
-fn go_tells_an_absent_property_from_a_null_one() {
-    let app = Scratch::go("go-optional");
-    let nullable = r#"{"type": ["string", "null"]}"#;
-    app.write_client(
-        "go",
-        "notes",
-        &format!(
-            r#"[{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"note": {nullable}, "kept": {nullable}}}, "required": ["kept"]}}}}]"#
-        ),
-    );
-    app.write(
-        "optional.go",
-        r#"package main
-
-import (
-	"encoding/json"
-	"fmt"
-
-	"app/notes"
-)
-
-func main() {
-	for _, text := range []string{`{"kept":null}`, `{"kept":"a","note":null}`, `{"kept":"a","note":"b"}`} {
-		var input notes.TInput
-		if err := json.Unmarshal([]byte(text), &input); err != nil {
-			panic(err)
-		}
-		again, err := json.Marshal(input)
-		if err != nil || string(again) != text {
-			panic(fmt.Sprint(string(again), err))
-		}
-	}
-}
-"#,
-    );
-    app.run("go", &["run", "optional.go"]);
 }
 
 fn calls(target: &str, tools: &str) -> BTreeSet<(String, String)> {

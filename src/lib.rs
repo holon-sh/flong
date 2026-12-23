@@ -12,9 +12,6 @@ mod tools;
 mod typescript;
 mod wire;
 
-use std::io::{Read, Write};
-use std::process::ExitCode;
-
 pub use findings::DEGRADING;
 pub use python::KEYWORDS as PYTHON_KEYWORDS;
 use tools::Refusal;
@@ -28,25 +25,4 @@ pub fn run(request: Vec<u8>) -> Result<String, String> {
         Request::Generate(request) => generate::generate(request),
     });
     answered.map_err(|Refusal(message)| message)
-}
-
-pub fn serve() -> ExitCode {
-    let mut input = Vec::new();
-    if let Err(error) = std::io::stdin().read_to_end(&mut input) {
-        eprintln!("flong: reading the request: {error}");
-        return ExitCode::from(2);
-    }
-    let (output, code) = match run(input) {
-        Ok(answer) => (answer, ExitCode::SUCCESS),
-        Err(message) => (message, ExitCode::from(1)),
-    };
-    let mut stdout = std::io::stdout().lock();
-    if let Err(error) = stdout
-        .write_all(output.as_bytes())
-        .and_then(|()| stdout.flush())
-    {
-        eprintln!("flong: writing the answer: {error}");
-        return ExitCode::from(2);
-    }
-    code
 }

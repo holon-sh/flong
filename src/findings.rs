@@ -1,17 +1,13 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::hints;
 use crate::json::{Object, Value, encode};
 use crate::schema::unresolved;
 use crate::tools::{Refusal, Tool, decode_listed, plain};
 use crate::wire;
 
-/// Each finding links to a section of the [MCP schema](https://modelcontextprotocol.io/specification/2025-11-25/schema).
-const SCHEMA: &str = "https://modelcontextprotocol.io/specification/2025-11-25/schema";
-/// The rule that [tool names](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-names) are unique within a server.
-const TOOL_NAMES: &str =
-    "https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-names";
+/// Each finding links to a section of the specification, in most cases of the [MCP schema](https://modelcontextprotocol.io/specification/2025-11-25/schema).
+const SPEC: &str = "https://modelcontextprotocol.io/specification/2025-11-25";
 
 /// The rules of the findings `generate` reads past: it keeps the first tool
 /// of a name, and types a reference to nothing as loosely as the keywords
@@ -27,42 +23,57 @@ pub struct Finding {
 
 impl Finding {
     fn value(self) -> Value {
-        let text = |text: String| Value::String(text);
         Value::Object(Object::from([
-            ("rule".into(), text(self.rule.into())),
-            ("tool".into(), text(self.tool)),
-            ("message".into(), text(self.message)),
-            ("spec".into(), text(self.spec)),
+            ("rule".into(), Value::String(self.rule.into())),
+            ("tool".into(), Value::String(self.tool)),
+            ("message".into(), Value::String(self.message)),
+            ("spec".into(), Value::String(self.spec)),
         ]))
     }
+}
+
+pub fn check(listed: Vec<wire::Tool>) -> Result<String, Refusal> {
+    let found = findings(&decode_listed(listed)?);
+    let found = found.into_iter().map(Finding::value).collect();
+    Ok(encode(&Value::Array(found)))
 }
 
 /// The findings of the tools as listed, tool by tool.
 pub fn findings(tools: &[(String, Tool)]) -> Vec<Finding> {
     let [distinct_name, resolved_reference] = DEGRADING;
-    let schema = |section: &str| format!("{SCHEMA}#{section}");
     let mut found = Vec::new();
     let (mut named, mut described) = (BTreeSet::new(), BTreeMap::new());
     for (name, tool) in tools {
-        let mut finding = |rule: &'static str, spec: String, missing: &str| {
+        let mut finding = |rule: &'static str, section: &str, missing: String| {
             found.push(Finding {
                 rule,
                 tool: name.clone(),
                 message: plain(&format!("{name}: {missing}")),
-                spec,
+                spec: format!("{SPEC}/{section}"),
             });
         };
+        // [Tool names](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-names) are unique within a server.
         if !named.insert(name) {
-            finding(distinct_name, TOOL_NAMES.into(), "is listed more than once");
+            finding(
+                distinct_name,
+                "server/tools#tool-names",
+                "is listed more than once".into(),
+            );
         }
-        let schemas = [
-            ("inputSchema", "tool-inputschema", Some(&tool.input)),
-            ("outputSchema", "tool-outputschema", tool.output.as_ref()),
-        ];
-        for (key, section, value) in schemas {
-            for reference in value.map(unresolved).unwrap_or_default() {
-                let missing = format!("{key} refers to {reference}, which it does not define");
-                finding(resolved_reference, schema(section), &missing);
+        for (key, section, schema) in [
+            ("inputSchema", "schema#tool-inputschema", Some(&tool.input)),
+            (
+                "outputSchema",
+                "schema#tool-outputschema",
+                tool.output.as_ref(),
+            ),
+        ] {
+            for reference in schema.map(unresolved).unwrap_or_default() {
+                finding(
+                    resolved_reference,
+                    section,
+                    format!("{key} refers to {reference}, which it does not define"),
+                );
             }
         }
         let description = tool.description.as_deref().map(str::trim);
@@ -70,8 +81,8 @@ pub fn findings(tools: &[(String, Tool)]) -> Vec<Finding> {
             match described.entry(description) {
                 Entry::Occupied(earlier) => finding(
                     "distinct-description",
-                    schema("tool-description"),
-                    &format!("has the same description as {}", earlier.get()),
+                    "schema#tool-description",
+                    format!("has the same description as {}", earlier.get()),
                 ),
                 Entry::Vacant(first) => drop(first.insert(name)),
             }
@@ -79,32 +90,22 @@ pub fn findings(tools: &[(String, Tool)]) -> Vec<Finding> {
         for parameter in undescribed(&tool.input) {
             finding(
                 "parameter-description",
-                schema("tool-inputschema"),
-                &format!("parameter {parameter} has no description"),
+                "schema#tool-inputschema",
+                format!("parameter {parameter} has no description"),
             );
         }
         if tool.output.is_none() {
             finding(
                 "output-schema",
-                schema("tool-outputschema"),
-                "has no outputSchema",
+                "schema#tool-outputschema",
+                "has no outputSchema".into(),
             );
         }
-        if !tool.hints.any() {
-            let [read_only, destructive, idempotent, open_world] = hints::names();
-            let missing =
-                format!("declares no {read_only}, {destructive}, {idempotent} or {open_world}");
-            finding("behavior-hints", schema("toolannotations"), &missing);
+        for issue in tool.hints.findings() {
+            finding("behavior-hints", "schema#toolannotations", issue);
         }
     }
     found
-}
-
-pub fn check(listed: Vec<wire::Tool>) -> Result<String, Refusal> {
-    let found = findings(&decode_listed(listed)?)
-        .into_iter()
-        .map(Finding::value);
-    Ok(encode(&Value::Array(found.collect())))
 }
 
 /// A parameter is a member of the [input schema](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema)'s [properties](https://json-schema.org/draft/2020-12/json-schema-core#section-10.3.2.1), and its [description](https://json-schema.org/draft/2020-12/json-schema-validation#section-9.1) is the schema's own.

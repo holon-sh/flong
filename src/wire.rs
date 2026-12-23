@@ -65,44 +65,31 @@ fn tool(reader: &mut Reader) -> Read<Tool> {
     reader.object(|reader, key| {
         match key.as_str() {
             "name" => tool.name = reader.string()?,
-            "description" if reader.at(b'"') => tool.description = Some(reader.string()?),
+            "description" => {
+                if let Value::String(text) = &mut reader.value()? {
+                    tool.description = Some(std::mem::take(text));
+                }
+            }
             "inputSchema" => tool.input = Some(reader.value()?),
             "outputSchema" => tool.output = Some(reader.value()?),
-            "annotations" => tool.hints = hints(reader)?,
-            _ => reader.skip()?,
+            // Reads the hints of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations), each a boolean. A hint of another type is not given.
+            "annotations" => {
+                tool.hints = Hints::default();
+                if let Value::Object(object) = &reader.value()? {
+                    for (key, value) in object {
+                        if let Value::Bool(value) = value {
+                            tool.hints.give(key, *value);
+                        }
+                    }
+                }
+            }
+            _ => {
+                reader.value()?;
+            }
         }
         Ok(())
     })?;
     Ok(tool)
-}
-
-/// Reads the hints of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations), each a boolean. A hint of another type is not given.
-fn hints(reader: &mut Reader) -> Read<Hints> {
-    let mut hints = Hints::default();
-    if !reader.at(b'{') {
-        reader.skip()?;
-        return Ok(hints);
-    }
-    reader.object(|reader, key| {
-        let given = if reader.at(b't') {
-            Some(true)
-        } else if reader.at(b'f') {
-            Some(false)
-        } else {
-            None
-        };
-        reader.skip()?;
-        hints.give(&key, given);
-        Ok(())
-    })?;
-    Ok(hints)
-}
-
-fn boolean(reader: &mut Reader) -> Read<bool> {
-    match reader.value()? {
-        Value::Bool(value) => Ok(value),
-        _ => Err(reader.malformed()),
-    }
 }
 
 fn generate(reader: &mut Reader) -> Read<Generate> {
@@ -112,7 +99,10 @@ fn generate(reader: &mut Reader) -> Read<Generate> {
             "target" => target = Some(reader.string()?),
             "name" => name = Some(reader.string()?),
             "tools" => listed = Some(tools(reader)?),
-            "strict" => strict = boolean(reader)?,
+            "strict" => match reader.value()? {
+                Value::Bool(value) => strict = value,
+                _ => return Err(reader.malformed()),
+            },
             _ => return Err(reader.malformed()),
         }
         Ok(())
