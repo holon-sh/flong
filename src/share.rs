@@ -114,13 +114,14 @@ impl Declarations {
             };
             open |= matches!(rest, Rest::Open(_));
             for field in own {
-                let merged: &mut &Field = fields.entry(field.name.as_str()).or_insert(field);
-                let typed = |field: &Field| field.value != Type::Unknown;
-                let same = (merged.required, &merged.value) == (field.required, &field.value);
-                if typed(merged) && typed(field) && !same {
-                    return None;
-                }
-                if (typed(field), field.required) > (typed(merged), merged.required) {
+                let (merged, required) = fields
+                    .entry(field.name.as_str())
+                    .or_insert((field, field.required));
+                *required |= field.required;
+                if field.value != Type::Unknown {
+                    if merged.value != Type::Unknown && merged.value != field.value {
+                        return None;
+                    }
                     *merged = field;
                 }
             }
@@ -131,7 +132,8 @@ impl Declarations {
 }
 
 pub struct Merged<'t> {
-    pub fields: Vec<&'t Field>,
+    /// Each field, and whether any of the types requires it.
+    pub fields: Vec<(&'t Field, bool)>,
     pub open: bool,
 }
 
@@ -217,8 +219,8 @@ impl Catalog {
                 let Some(merged) = declarations.object(alternative) else {
                     return "...".to_string();
                 };
-                let fields = merged.fields.iter().map(|field| {
-                    let optional = if field.required { "" } else { "?" };
+                let fields = merged.fields.iter().map(|(field, required)| {
+                    let optional = if *required { "" } else { "?" };
                     format!("{}{optional}", field.name)
                 });
                 format!("{unpack}{{{}}}", fields.collect::<Vec<_>>().join(", "))
@@ -256,7 +258,7 @@ pub fn parse_catalog(
     let text = |field: &&Field| *declarations.expanded(&field.value) == Type::String;
     let one_string = |output: &Shape| {
         matches!(declarations.object(&output.value), Some(Merged { fields, open: false })
-            if matches!(fields.as_slice(), [field] if text(field)))
+            if matches!(fields.as_slice(), [(field, _)] if text(field)))
     };
     let tools = tools
         .iter()

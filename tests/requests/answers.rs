@@ -421,13 +421,15 @@ fn properties_share_a_declaration_only_when_their_types_are_the_same() {
 }
 
 #[test]
-fn a_field_that_a_subclass_only_requires_keeps_the_type_its_base_gives_it() {
+fn a_field_that_a_subclass_only_requires_has_the_type_its_base_gives_it() {
     let base = r#"{"type": "object", "properties": {"id": {"type": "string"}}}"#;
     let subclass = r#"{"type": "object", "properties": {"a": {}}, "required": ["id"]}"#;
     for inherited in [[base, subclass], [subclass, base]] {
         let schema = property(&format!(r#"{{"allOf": [{}]}}"#, inherited.join(", ")));
-        let types = types("go", &schema);
-        assert!(types.contains("Id *string"), "{types}");
+        for (target, field) in [("python", "id: str"), ("go", "Id string")] {
+            let types = types(target, &schema);
+            assert!(types.contains(field), "{types}");
+        }
     }
 }
 
