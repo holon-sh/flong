@@ -294,6 +294,10 @@ fn within_limit(
     });
     listed.recv_timeout(LIMIT).unwrap_or_else(|_| {
         drop(stop(&["TERM", "KILL"]));
+        // A server that listed its tools in time may still have been ending.
+        if let Ok(Ok(tools)) = listed.recv_timeout(GRACE) {
+            return Ok(tools);
+        }
         let minutes = LIMIT.as_secs() / 60;
         Err(format!("did not list its tools within {minutes} minutes"))
     })
@@ -501,7 +505,7 @@ fn list_url(url: &str, token: Option<String>) -> Result<(Tools, String), Box<dyn
     };
     let listed = list(&mut Transport::Http(&mut http));
     if http.session.is_some() {
-        let _ = http.request(Method::DELETE).send();
+        let _ = http.request(Method::DELETE).timeout(GRACE).send();
     }
     listed
 }

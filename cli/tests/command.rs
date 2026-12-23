@@ -418,7 +418,12 @@ fn a_server_that_never_answers_is_named_and_stopped() {
     let pid = project.0.join("pid");
     let command = format!("sleep 1000 & echo $! > '{}'; exit 1", pid.display());
     let server = HttpServer::start("silent");
+    // Lists its tools before the limit, and ends after it.
+    let ends_late = format!("trap '' TERM; sleep 296; python3 '{SERVER}' stdio; sleep 60");
     std::thread::scope(|scope| {
+        scope.spawn(|| {
+            flong(&["check", "-s", &format!("orders={ends_late}")], &[]).exits(0);
+        });
         for source in [&command, &server.1] {
             scope.spawn(move || {
                 let named = format!("orders={source}");
