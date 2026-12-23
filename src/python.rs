@@ -385,12 +385,12 @@ impl Emitter<'_> {
                 {
                     return self.render(only, name);
                 }
-                let Some(Merged { fields, .. }) =
+                let Some(Merged { fields, open }) =
                     declarations.merged(items, |base| !merging || !base.cyclic)
                 else {
                     return self.builtin("object");
                 };
-                if fields.is_empty() {
+                if open || fields.is_empty() {
                     return self.map(&self.builtin("object"));
                 }
                 for item in items {
