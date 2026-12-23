@@ -1,5 +1,5 @@
-use std::collections::BTreeMap;
 use std::collections::hash_map;
+use std::collections::{BTreeMap, BTreeSet};
 use std::iter;
 use std::ops::Index;
 
@@ -48,6 +48,16 @@ impl Type {
         value
     }
 
+    /// Whether a type can stand for an intersection it is part of. An object type with fields cannot: it is closed to the fields of the other parts.
+    fn whole(&self) -> bool {
+        match self {
+            Type::Unknown | Type::Intersection(_) | Type::Declared(_) => false,
+            Type::Object { fields, rest } => fields.is_empty() && *rest == Rest::Implicit,
+            Type::Union(items) => items.iter().all(Type::whole),
+            _ => true,
+        }
+    }
+
     pub fn map_value(&self) -> Option<&Type> {
         match self {
             Type::Object {
@@ -66,6 +76,7 @@ pub struct Declaration {
     pub value: Type,
     pub tags: Vec<String>,
     pub cyclic: bool,
+    anonymous: bool,
     label: String,
     key: StructuralKey,
 }
@@ -103,13 +114,16 @@ impl Declarations {
         }
     }
 
+    /// The part that stands for an intersection that is not an object type.
+    pub fn part<'t>(&self, items: &'t [Type]) -> Option<&'t Type> {
+        let mut parts = items.iter();
+        let part = parts.find(|item| self.expanded(item).whole())?;
+        self.merged(items, |_| true).is_none().then_some(part)
+    }
+
     /// The fields of an object type, or of an intersection of object types.
     pub fn object<'t>(&'t self, value: &'t Type) -> Option<Merged<'t>> {
-        let items = match self.expanded(value) {
-            Type::Intersection(items) => items.as_slice(),
-            value => std::slice::from_ref(value),
-        };
-        self.merged(items, |_| true)
+        self.merged(std::slice::from_ref(value), |_| true)
     }
 
     pub fn merged<'t>(
@@ -119,23 +133,34 @@ impl Declarations {
     ) -> Option<Merged<'t>> {
         let mut fields = BTreeMap::new();
         let mut open = false;
-        for item in items {
-            let item = match item.unwrapped() {
-                Type::Declared(id) if expands(&self[*id]) => self[*id].value.unwrapped(),
-                item => item,
-            };
-            let Type::Object { fields: own, rest } = item else {
-                return None;
+        let mut seen = BTreeSet::new();
+        let mut pending: Vec<&Type> = items.iter().rev().collect();
+        while let Some(item) = pending.pop() {
+            let (own, rest) = match item.unwrapped() {
+                Type::Object { fields, rest } => (fields, rest),
+                Type::Intersection(items) => {
+                    pending.extend(items.iter().rev());
+                    continue;
+                }
+                Type::Declared(id) if expands(&self[*id]) => {
+                    if seen.insert(*id) {
+                        pending.push(&self[*id].value);
+                    }
+                    continue;
+                }
+                _ => return None,
             };
             open |= matches!(rest, Rest::Open(_));
             for field in own {
-                let previous: Option<&Field> = fields.insert(field.name.as_str(), field);
-                let differs = |previous: &Field| {
-                    previous.required != field.required
-                        || !self.alike(&previous.value, &field.value)
-                };
-                if previous.is_some_and(differs) {
-                    return None;
+                let (merged, required) = fields
+                    .entry(field.name.as_str())
+                    .or_insert((field, field.required));
+                *required |= field.required;
+                if field.value != Type::Unknown {
+                    if merged.value != Type::Unknown && !self.alike(&merged.value, &field.value) {
+                        return None;
+                    }
+                    *merged = field;
                 }
             }
         }
@@ -145,7 +170,8 @@ impl Declarations {
 }
 
 pub struct Merged<'t> {
-    pub fields: Vec<&'t Field>,
+    /// Each field, and whether any of the types requires it.
+    pub fields: Vec<(&'t Field, bool)>,
     pub open: bool,
 }
 
@@ -231,8 +257,8 @@ impl Catalog {
                 let Some(merged) = declarations.object(alternative) else {
                     return "...".to_string();
                 };
-                let fields = merged.fields.iter().map(|field| {
-                    let optional = if field.required { "" } else { "?" };
+                let fields = merged.fields.iter().map(|(field, required)| {
+                    let optional = if *required { "" } else { "?" };
                     format!("{}{optional}", field.name)
                 });
                 format!("{unpack}{{{}}}", fields.collect::<Vec<_>>().join(", "))
@@ -270,7 +296,7 @@ pub fn parse_catalog(
     let text = |field: &&Field| *declarations.expanded(&field.value) == Type::String;
     let one_string = |output: &Shape| {
         matches!(declarations.object(&output.value), Some(Merged { fields, open: false })
-            if matches!(fields.as_slice(), [field] if text(field)))
+            if matches!(fields.as_slice(), [(field, _)] if text(field)))
     };
     let tools = tools
         .iter()
@@ -395,7 +421,8 @@ impl<'s> Sharing<'s> {
         let (index, first) = match self.types.entry(key) {
             hash_map::Entry::Occupied(entry) => (*entry.get(), false),
             hash_map::Entry::Vacant(entry) => {
-                let label = if definition.is_empty() {
+                let anonymous = definition.is_empty();
+                let label = if anonymous {
                     structural_label(source, self.cyclic)
                 } else {
                     definition.to_string()
@@ -404,6 +431,7 @@ impl<'s> Sharing<'s> {
                     value: Type::Unknown,
                     tags: source.tags().to_vec(),
                     cyclic,
+                    anonymous,
                     label,
                     key: entry.key().clone(),
                 });
@@ -541,9 +569,10 @@ impl<'d> Scope<'d> {
             let mut ids: Vec<DeclarationId> = shapes
                 .flat_map(|shape| shape.declared.iter().copied())
                 .collect();
+            // A label made from fields never takes a name that a schema gives.
             ids.sort_by(|a, b| {
                 let (a, b) = (&declarations[*a], &declarations[*b]);
-                (&a.label, &a.key).cmp(&(&b.label, &b.key))
+                (a.anonymous, &a.label, &a.key).cmp(&(b.anonymous, &b.label, &b.key))
             });
             for id in ids {
                 let label = type_identifier(&declarations[id].label);

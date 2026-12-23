@@ -406,6 +406,33 @@ fn definitions_that_merge_the_one_before_do_not_double_what_is_generated() {
 }
 
 #[test]
+fn a_type_has_the_fields_of_every_base_its_bases_inherit() {
+    const LEVELS: usize = 40;
+    let field = |i: usize| format!(r#""k{i}": {{"type": "string"}}"#);
+    let limited = |i: usize| format!(r#""limited": {{"type": "string", "maxLength": {i}}}"#);
+    let own = |fields: &str| format!(r#"{{"type": "object", "properties": {{{fields}}}}}"#);
+    let (mut inheriting, mut definitions) = (own(&field(0)), Vec::new());
+    for i in 1..=LEVELS {
+        definitions.push(format!(r#""D{i}": {inheriting}"#));
+        let base = format!(r##"{{"$ref": "#/$defs/D{i}"}}"##);
+        let extension = own(&format!("{}, {}", field(i), limited(i)));
+        inheriting = format!(r#"{{"allOf": [{base}, {base}, {extension}]}}"#);
+    }
+    let definitions = definitions.join(", ");
+    let declaration = |p: &str| {
+        let schema = format!(
+            r#"{{"type": "object", "properties": {{"p": {p}}}, "$defs": {{{definitions}}}}}"#
+        );
+        let types = types("python", &schema);
+        let (_, declared) = types.split_once("class TInputP(").unwrap();
+        declared.split_once("\n\nclass ").unwrap().0.to_string()
+    };
+    let fields = (0..=LEVELS).map(field).chain([limited(LEVELS)]);
+    let listing = own(&fields.collect::<Vec<_>>().join(", "));
+    assert_eq!(declaration(&inheriting), declaration(&listing));
+}
+
+#[test]
 fn properties_share_a_declaration_only_when_their_types_are_the_same() {
     let tuple = |min: usize| {
         format!(r#"{{"type": "array", "prefixItems": [{{"type": "number"}}], "minItems": {min}}}"#)
@@ -433,6 +460,19 @@ fn properties_share_a_declaration_only_when_their_types_are_the_same() {
         index.contains("/** @maximum 1 */") && index.contains("/** @maximum 2 */"),
         "{index}"
     );
+}
+
+#[test]
+fn a_field_that_a_subclass_only_requires_has_the_type_its_base_gives_it() {
+    let base = r#"{"type": "object", "properties": {"id": {"type": "string"}}}"#;
+    let subclass = r#"{"type": "object", "properties": {"a": {}}, "required": ["id"]}"#;
+    for inherited in [[base, subclass], [subclass, base]] {
+        let schema = property(&format!(r#"{{"allOf": [{}]}}"#, inherited.join(", ")));
+        for (target, field) in [("python", "id: str"), ("go", "Id string")] {
+            let types = types(target, &schema);
+            assert!(types.contains(field), "{types}");
+        }
+    }
 }
 
 #[test]
@@ -512,6 +552,31 @@ fn a_type_list_is_the_union_of_the_types_it_names() {
 }
 
 #[test]
+fn an_object_takes_the_keys_that_required_and_patterns_name() {
+    for (named, listed) in [
+        (
+            r#"{"type": "object", "properties": {"a": {}}, "required": ["b"]}"#,
+            r#"{"type": "object", "properties": {"a": {}, "b": {}}, "required": ["b"]}"#,
+        ),
+        (
+            r#"{"type": "object", "properties": {"a": {}}, "patternProperties": {"^x-": {"$ref": "https://example.com/x"}}}"#,
+            r#"{"type": "object", "properties": {"a": {}}, "additionalProperties": true}"#,
+        ),
+        (
+            r#"{"type": "object", "properties": {"a": {}}, "patternProperties": {"^x-": false}, "additionalProperties": false}"#,
+            r#"{"type": "object", "properties": {"a": {}}}"#,
+        ),
+        (
+            r#"{"type": "object", "patternProperties": {"^x-": {"type": "string"}}, "additionalProperties": {"type": "null"}}"#,
+            r#"{"type": "object", "additionalProperties": {"type": ["string", "null"]}}"#,
+        ),
+    ] {
+        let types = |schema: &str| types("typescript", &property(schema));
+        assert_eq!(types(named), types(listed), "{named}");
+    }
+}
+
+#[test]
 fn a_reference_is_the_place_it_points_at_however_it_is_spelled() {
     for (key, spelled, plain) in [
         ("a~b", "#/$defs/a~b", "#/$defs/a~0b"),
@@ -528,6 +593,90 @@ fn a_reference_is_the_place_it_points_at_however_it_is_spelled() {
             )
         };
         assert_eq!(types(spelled), types(plain), "{spelled}");
+    }
+}
+
+#[test]
+fn a_schema_is_all_that_its_keywords_say() {
+    let schema = |p: &str| {
+        let page = r#"{"type": "object", "properties": {"cursor": {"type": "string"}}}"#;
+        let defs = format!(r#"{{"Maybe": {{"type": ["object", "null"]}}, "Page": {page}}}"#);
+        format!(r#"{{"type": "object", "properties": {{"p": {p}}}, "$defs": {defs}}}"#)
+    };
+    for (together, all_of) in [
+        (
+            r##"{"$ref": "#/$defs/Maybe", "properties": {"q": {}}}"##,
+            r#"{"anyOf": [{"allOf": [{"properties": {"q": {}}}, {"type": "object"}]}, {"type": "null"}]}"#,
+        ),
+        (
+            r##"{"$ref": "#/$defs/Page", "oneOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}"##,
+            r##"{"allOf": [{"$ref": "#/$defs/Page"}, {"oneOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}]}"##,
+        ),
+        (
+            r#"{"type": "array", "items": {"type": "string"}, "anyOf": [{"contains": {"const": "a"}}, {"contains": {"const": "b"}}]}"#,
+            r#"{"type": "array", "items": {"type": "string"}}"#,
+        ),
+        (
+            r##"{"allOf": [{"$ref": "#/$defs/Page"}, {"required": ["cursor"]}]}"##,
+            r##"{"allOf": [{"$ref": "#/$defs/Page"}]}"##,
+        ),
+        (
+            r#"{"properties": {"a": {}}, "if": {"properties": {"a": {"const": 1}}}, "then": {"required": ["b"]}}"#,
+            r#"{"allOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}"#,
+        ),
+    ] {
+        let types = |p: &str| types("typescript", &schema(p));
+        assert_eq!(types(together), types(all_of), "{together}");
+    }
+}
+
+#[test]
+fn properties_beside_a_reference_join_the_fields_of_all_its_bases() {
+    let types = |p: &str| {
+        let base = r#"{"allOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}"#;
+        let schema = format!(r#"{{"properties": {{"p": {p}}}, "$defs": {{"Base": {base}}}}}"#);
+        types("go", &schema)
+    };
+    let extending = r##"{"$ref": "#/$defs/Base", "properties": {"q": {}}}"##;
+    let listing = r#"{"properties": {"a": {}, "b": {}, "q": {}}}"#;
+    assert_eq!(types(extending), types(listing));
+}
+
+#[test]
+fn a_referenced_string_is_still_one_beside_another_schema_of_strings() {
+    let reference = r##""$ref": "#/$defs/Text""##;
+    for (target, file) in [("python", "__init__.pyi"), ("go", "types.go")] {
+        let types = |beside: &str| {
+            let schema = format!(
+                r#"{{"properties": {{"p": {{{reference}{beside}}}}}, "$defs": {{"Text": {{"type": "string"}}}}}}"#
+            );
+            files(&input(target, &schema)).remove(file)
+        };
+        assert_eq!(types(r#", "anyOf": [{"type": "string"}]"#), types(""));
+    }
+}
+
+#[test]
+fn a_type_beside_alternatives_leaves_those_that_have_it() {
+    for (beside, left) in [
+        (
+            r#"{"type": ["integer", "null"], "oneOf": [{"type": ["number", "string"]}, {"const": null}]}"#,
+            r#"{"anyOf": [{"type": "integer"}, {"const": null}]}"#,
+        ),
+        (
+            r#"{"type": "string", "anyOf": [{"properties": {"a": {}}}]}"#,
+            r#"{"type": "string"}"#,
+        ),
+        (
+            r#"{"type": "string", "anyOf": [{"type": "null"}]}"#,
+            "false",
+        ),
+    ] {
+        let types = |p: &str| {
+            let schema = format!(r#"{{"properties": {{"p": {p}}}}}"#);
+            files(&input("python", &schema)).remove("__init__.pyi")
+        };
+        assert_eq!(types(beside), types(left), "{beside}");
     }
 }
 
@@ -624,6 +773,14 @@ fn shared_type_names_do_not_depend_on_other_tools() {
     let before = exports(&[b.clone(), c.clone()]);
     assert_eq!(before.len(), 4, "{before:?}");
     assert_eq!(exports(&[tool("a", "y"), b, c]), before);
+    // Two tools with one input share it, and its only field is an Item.
+    for field in ["x", "y", "z"] {
+        let tool = tool("p", field);
+        let twin = tool.replacen(r#""name": "p""#, r#""name": "a""#, 1);
+        let before = exports(std::slice::from_ref(&tool));
+        let after = exports(&[twin, tool]);
+        assert!(after.is_superset(&before), "{after:?}");
+    }
 }
 
 #[test]
@@ -918,6 +1075,11 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
         (
             text,
             r#", "allOf": [{"properties": {"content": {"type": "string", "minLength": 1}}}]"#,
+            true,
+        ),
+        (
+            text,
+            r##", "$ref": "#/$defs/Text", "$defs": {"Text": {"properties": {"content": {"type": "string"}}, "required": ["content"]}}"##,
             true,
         ),
         (

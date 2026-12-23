@@ -310,7 +310,7 @@ fn json(text: &str) -> bool {
     reader.value().and_then(|_| reader.end()).is_ok()
 }
 
-fn referenced<'v>(
+pub fn referenced<'v>(
     root: &'v Value,
     schema: &'v Object,
     followed: &mut Vec<&'v str>,
@@ -326,7 +326,7 @@ fn referenced<'v>(
     Some(target)
 }
 
-fn branches(schema: &Object) -> impl Iterator<Item = &Value> {
+pub fn branches(schema: &Object) -> impl Iterator<Item = &Value> {
     let branches = ["allOf", "anyOf", "oneOf"].map(|key| match schema.get(key) {
         Some(Value::Array(branches)) => branches.as_slice(),
         _ => &[],
