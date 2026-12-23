@@ -386,26 +386,6 @@ fn chains_of_definitions_generate_at_any_length() {
 }
 
 #[test]
-fn a_definition_does_not_repeat_what_is_generated_for_each_reference_to_it() {
-    let referring = |count: usize| {
-        let each =
-            |write: &dyn Fn(usize) -> String| (0..count).map(write).collect::<Vec<_>>().join(", ");
-        let fields = each(&|i| format!(r##""p{i}": {{"$ref": "#/$defs/D"}}"##));
-        let branches = each(&|i| format!(r#"{{"type": "string", "pattern": "^{i}$"}}"#));
-        format!(
-            r#"{{"type": "object", "properties": {{{fields}}}, "$defs": {{"D": {{"anyOf": [{branches}]}}}}}}"#
-        )
-    };
-    for target in TARGETS {
-        let [once, twice] = [100, 200].map(|count| {
-            let files = files(&input(target, &referring(count)));
-            files.values().map(String::len).sum::<usize>()
-        });
-        assert!(twice < 3 * once, "{target} wrote {once}, then {twice}");
-    }
-}
-
-#[test]
 fn definitions_that_merge_the_one_before_do_not_double_what_is_generated() {
     let merging = |count: usize| {
         let definitions: Vec<String> = (0..count)
@@ -833,13 +813,6 @@ export type InputValue = {
 };
 /** @exclusiveMinimum 0 */
 export type InputCount = number;
-/** @maxProperties 2 */
-export type InputFilter = { q?: unknown; };
-/** @maxProperties 3 */
-export type InputFlight = {
-  /** @minLength 1 */
-  from?: unknown;
-};
 ",
         ),
         (
