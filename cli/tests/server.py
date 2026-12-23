@@ -2,6 +2,7 @@ import json
 import os
 import signal
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 mode, *arguments = sys.argv[1:]
@@ -41,6 +42,13 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, "text/plain", "")
         elif "id" not in request:
             self.reply(202, "text/plain", "")
+        elif mode == "silent":
+            self.send_response(200)
+            self.send_header("content-type", "text/event-stream")
+            self.end_headers()
+            while True:
+                self.wfile.write(b": still here\n\n")
+                time.sleep(1)
         elif mode == "events":
             log = '{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"listing"}}'
             events = ["id: 1\ndata:", "data: " + log, "event: message\ndata: " + answer(request).replace(",", ",\ndata: ", 1)]

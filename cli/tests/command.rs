@@ -412,6 +412,32 @@ fn what_a_command_started_is_asked_to_stop_and_then_killed_before_flong_exits() 
 }
 
 #[test]
+#[ignore = "waits as long as flong does"]
+fn a_server_that_never_answers_is_named_and_stopped() {
+    let project = Project::new("silent", &[]);
+    let pid = project.0.join("pid");
+    let command = format!("sleep 1000 & echo $! > '{}'; exit 1", pid.display());
+    let server = HttpServer::start("silent");
+    std::thread::scope(|scope| {
+        for source in [&command, &server.1] {
+            scope.spawn(move || {
+                let named = format!("orders={source}");
+                flong(&["check", "-s", &named], &[("ORDERS_MCP_TOKEN", "right")])
+                    .exits(2)
+                    .names(source);
+            });
+        }
+    });
+    let left = Command::new("sh")
+        .args(["-c", "kill -0 $(cat pid)"])
+        .current_dir(&project.0)
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(!left.success(), "{command} was left running");
+}
+
+#[test]
 fn a_command_has_time_to_finish_once_its_tools_are_listed() {
     let project = Project::new("finish", &[("go.mod", GO_MOD)]);
     let finished = project.0.join("finished");
