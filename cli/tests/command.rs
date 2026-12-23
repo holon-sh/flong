@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::io::{BufRead, BufReader};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -128,6 +130,22 @@ fn words_outside_the_usage_get_the_usage() {
     ] {
         let words: Vec<&str> = words.split_whitespace().collect();
         flong(&words, &[]).exits(2).names("usage:");
+    }
+}
+
+#[test]
+fn a_failure_that_cannot_be_printed_keeps_its_exit_code() {
+    let closed = || std::io::pipe().unwrap().1;
+    let failures: [&[&[u8]]; 3] = [&[b"check", b"dir\xff"], &[b"types"], &[b"run"]];
+    for words in failures {
+        let status = Command::new(env!("CARGO_BIN_EXE_flong"))
+            .args(words.iter().map(|word| OsStr::from_bytes(word)))
+            .stdin(Stdio::null())
+            .stdout(closed())
+            .stderr(closed())
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(2), "{words:?}");
     }
 }
 
