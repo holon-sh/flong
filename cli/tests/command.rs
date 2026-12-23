@@ -376,22 +376,25 @@ os.execl("./lingers", "lingers")'"#;
 
 #[test]
 #[ignore = "waits as long as flong does"]
-fn a_server_that_does_not_list_its_tools_in_time_is_named_and_stopped() {
+fn a_server_that_never_answers_is_named_and_stopped() {
     let project = Project::new("silent", &[]);
     let pid = project.0.join("pid");
     let command = format!("sleep 1000 & echo $! > '{}'; exit 1", pid.display());
-    let unread = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", unread.local_addr().unwrap());
+    let server = HttpServer::start("silent");
     // Lists its tools before the limit, and ends after it.
     let ends_late = format!("trap '' TERM; sleep 296; python3 '{SERVER}' stdio; sleep 60");
     std::thread::scope(|scope| {
-        let check = |source: &str| flong(&["check", "-s", &format!("orders={source}")], &[]);
-        for source in [&command, &url] {
-            scope.spawn(move || check(source).exits(2).names(source));
-        }
-        scope.spawn(move || {
-            check(&ends_late).exits(0);
+        scope.spawn(|| {
+            flong(&["check", "-s", &format!("orders={ends_late}")], &[]).exits(0);
         });
+        for source in [&command, &server.1] {
+            scope.spawn(move || {
+                let named = format!("orders={source}");
+                flong(&["check", "-s", &named], &[("ORDERS_MCP_TOKEN", "right")])
+                    .exits(2)
+                    .names(source);
+            });
+        }
     });
     let left = Command::new("sh")
         .args(["-c", "kill -0 $(cat pid)"])
