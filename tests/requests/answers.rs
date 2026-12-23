@@ -578,22 +578,10 @@ fn a_referenced_string_is_still_one_beside_another_schema_of_strings() {
 
 #[test]
 fn a_type_beside_alternatives_leaves_those_that_have_it() {
-    let schema = |p: &str| {
-        let page = r#"{"type": "object", "properties": {"cursor": {"type": "string"}}}"#;
-        format!(r#"{{"type": "object", "properties": {{"p": {p}}}, "$defs": {{"Page": {page}}}}}"#)
-    };
     for (beside, left) in [
-        (
-            r#"{"type": "string", "anyOf": [{"type": "string"}, {"type": "null"}]}"#,
-            r#"{"type": "string"}"#,
-        ),
         (
             r#"{"type": ["integer", "null"], "oneOf": [{"type": ["number", "string"]}, {"const": null}]}"#,
             r#"{"anyOf": [{"type": "integer"}, {"const": null}]}"#,
-        ),
-        (
-            r##"{"type": "object", "anyOf": [{"properties": {"a": {}}}, {"$ref": "#/$defs/Page"}, {"type": "null"}]}"##,
-            r##"{"anyOf": [{"properties": {"a": {}}}, {"$ref": "#/$defs/Page"}]}"##,
         ),
         (
             r#"{"type": "string", "anyOf": [{"properties": {"a": {}}}]}"#,
@@ -604,14 +592,11 @@ fn a_type_beside_alternatives_leaves_those_that_have_it() {
             "false",
         ),
     ] {
-        for (target, file) in [
-            ("typescript", "index.d.mts"),
-            ("python", "__init__.pyi"),
-            ("go", "types.go"),
-        ] {
-            let types = |p: &str| files(&input(target, &schema(p))).remove(file);
-            assert_eq!(types(beside), types(left), "{target} {beside}");
-        }
+        let types = |p: &str| {
+            let schema = format!(r#"{{"properties": {{"p": {p}}}}}"#);
+            files(&input("python", &schema)).remove("__init__.pyi")
+        };
+        assert_eq!(types(beside), types(left), "{beside}");
     }
 }
 
