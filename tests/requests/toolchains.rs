@@ -868,6 +868,7 @@ fn a_tool_that_must_run_as_a_task_runs_as_one_or_has_no_method() {
     app.write_client("typescript", "jobs", JOBS);
     // The caller answers as Client does in @modelcontextprotocol/sdk 1.32.2,
     // whose callToolStream yields the task's statuses, then its result or error.
+    // Client in @modelcontextprotocol/client 2.5.0 has no such method.
     app.write(
         "tasks.mjs",
         r#"import assert from "node:assert/strict";
@@ -894,7 +895,8 @@ await assert.rejects(failing.export_jobs({ format: "csv" }), error => error inst
 sent.length = 0;
 const refused = error => error instanceof ToolError && error.tool === "export_jobs";
 await assert.rejects(connect([], {}).export_jobs({ format: "csv" }), refused);
-await assert.rejects(client({ callTool: async params => sent.push([params]) }).export_jobs({ format: "csv" }), refused);
+const taskless = { callTool: async params => sent.push([params]), getServerCapabilities: () => capable };
+await assert.rejects(client(taskless).export_jobs({ format: "csv" }), refused);
 assert.deepEqual(sent, []);
 "#,
     );
