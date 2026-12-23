@@ -878,6 +878,23 @@ class InputValue(TypedDict):
 }
 
 #[test]
+fn a_field_keeps_its_type_where_the_limits_of_its_definitions_differ() {
+    let object = |defs: &str| {
+        format!(
+            r##"{{"properties": {{"n": {{"type": ["array", "null"], "items": {{"$ref": "#/{defs}/Count"}}}}}}}}"##
+        )
+    };
+    let schema = format!(
+        r#"{{"allOf": [{}, {}], "definitions": {{"Count": {{"type": "integer", "minimum": 0}}}}, "$defs": {{"Count": {{"type": "integer", "minimum": 1}}}}}}"#,
+        object("definitions"),
+        object("$defs")
+    );
+    let types = &files(&input("python", &schema))["__init__.pyi"];
+    let typed = "    n: NotRequired[Union[list[InputCount";
+    assert!(types.contains(typed), "{types}");
+}
+
+#[test]
 fn clients_document_what_each_tools_hints_say_it_does() {
     // Only the hints a tool declares true are named: one it leaves out, or
     // gives as anything but a boolean, is not, whatever the spec's default.

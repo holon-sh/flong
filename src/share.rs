@@ -89,6 +89,20 @@ impl Declarations {
         }
     }
 
+    /// Whether two types are the same but for the facts of the types they name.
+    fn alike(&self, one: &Type, other: &Type) -> bool {
+        match (one.unwrapped(), other.unwrapped()) {
+            (Type::Array(one), Type::Array(other)) => self.alike(one, other),
+            (Type::Union(one), Type::Union(other)) => {
+                one.len() == other.len() && iter::zip(one, other).all(|(a, b)| self.alike(a, b))
+            }
+            (one, other) => match (one.map_value(), other.map_value()) {
+                (Some(one), Some(other)) => self.alike(one, other),
+                _ => self.expanded(one) == self.expanded(other),
+            },
+        }
+    }
+
     /// The fields of an object type, or of an intersection of object types.
     pub fn object<'t>(&'t self, value: &'t Type) -> Option<Merged<'t>> {
         let items = match self.expanded(value) {
@@ -117,7 +131,8 @@ impl Declarations {
             for field in own {
                 let previous: Option<&Field> = fields.insert(field.name.as_str(), field);
                 let differs = |previous: &Field| {
-                    (previous.required, &previous.value) != (field.required, &field.value)
+                    previous.required != field.required
+                        || !self.alike(&previous.value, &field.value)
                 };
                 if previous.is_some_and(differs) {
                     return None;
