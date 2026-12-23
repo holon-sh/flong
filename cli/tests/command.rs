@@ -317,7 +317,8 @@ fn http_servers_authenticate_default_to_http_for_host_port_and_hint_on_tls_misma
 
     let bare = server.1.strip_prefix("http://").unwrap();
     let localhost = bare.replacen("127.0.0.1:", "localhost:", 1);
-    for address in [bare, localhost.as_str()] {
+    let upper_case = format!("HTTP://{bare}");
+    for address in [bare, &localhost, &upper_case] {
         project
             .generate_with(
                 &[&format!("orders={address}")],
