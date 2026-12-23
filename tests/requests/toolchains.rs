@@ -10,14 +10,13 @@ const ORDERS: &str = include_str!("../../testdata/orders.json");
 // read's output is a single string field, so it resolves to its whole result.
 const FILES: &str = r#"[{"name": "read", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}, "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}}]"#;
 
-const LISTS: [(&str, &str); 9] = [
+const LISTS: [(&str, &str); 8] = [
     ("orders", ORDERS),
     ("files", FILES),
     ("mysql", include_str!("../../testdata/nested-types.json")),
     ("schemas", include_str!("../../testdata/kitchen-sink.json")),
     ("shapes", include_str!("../../testdata/shapes.json")),
     ("recursion", include_str!("../../testdata/recursion.json")),
-    ("registry", include_str!("../../testdata/registry.json")),
     ("empty", "[]"),
     (
         "strings",

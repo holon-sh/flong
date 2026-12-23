@@ -10,16 +10,17 @@ const files = generate("go", "orders", tools);
 if (!files["client.go"].includes("package orders")) throw files;
 if (!Object.values(files).join("").includes("é")) throw files;
 
-const refused = (call: () => unknown): boolean => {
-  try {
-    call();
-  } catch (error) {
-    return error instanceof Refused && error.message !== "";
-  }
-  return false;
-};
-const repeated = [...tools, { ...tools[0], description: "Read again" }];
-if (JSON.stringify(generate("go", "orders", repeated)) !== JSON.stringify(files)) throw files;
-if (!refused(() => generate("go", "orders", repeated, { strict: true }))) throw files;
-// @ts-expect-error
-if (!refused(() => generate("rust", "orders", tools))) throw files;
+let refused: unknown;
+try {
+  // @ts-expect-error
+  generate("rust", "orders", tools);
+} catch (error) {
+  refused = error;
+}
+if (!(refused instanceof Refused && refused.message !== "")) throw refused;
+
+try {
+  throw generate("go", "orders", [...tools, ...tools], { strict: true });
+} catch (error) {
+  if (!(error instanceof Refused)) throw error;
+}

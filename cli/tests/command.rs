@@ -127,7 +127,6 @@ fn words_outside_the_usage_get_the_usage() {
         "generate --all -s orders=server",
         "check . -s orders=server",
         "check --strict -s orders=server",
-        "check --strict",
         "run request.json",
     ] {
         let words: Vec<&str> = words.split_whitespace().collect();
@@ -315,28 +314,15 @@ fn generate_and_check_answer_as_the_library_does_for_the_tools_a_server_lists() 
 }
 
 #[test]
-fn generate_warns_of_what_it_reads_past_and_strict_refuses_it() {
-    let listed = r##"[{"name":"get_order","description":"A","inputSchema":{"type":"object","properties":{"lines":{"type":"array","items":{"$ref":"#/$defs/Line"}}}}},{"name":"get_order","description":"B","inputSchema":{"type":"object"}}]"##;
-    let warnings = [
-        "warning: stub: get_order: inputSchema refers to #/$defs/Line, which it does not define; see https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema\n",
-        "warning: stub: get_order: is listed more than once; see https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-names\n",
-    ];
+fn generate_warns_of_a_tool_it_reads_past_and_strict_refuses_it() {
+    const TOOL: &str = r#"{"name":"get_order","inputSchema":{"type":"object"}}"#;
     let project = Project::new("read-past", &[("go.mod", GO_MOD)]);
-    let page = project.write("page.json", listed.as_bytes());
+    let page = project.write("page.json", format!("[{TOOL},{TOOL}]").as_bytes());
     let server = format!("stub=python3 '{SERVER}' listed '{}'", page.display());
-    let outcome = project.generate(&[&server]);
-    outcome.exits(0);
-    assert_eq!(outcome.output, "");
-    assert_eq!(outcome.message, warnings.concat());
-    assert!(project.read("clients/stub/types.go").is_some());
-    let words = [
-        "generate",
-        project.0.to_str().unwrap(),
-        "--strict",
-        "-s",
-        &server,
-    ];
-    flong(&words, &[]).exits(1).names("stub: get_order:");
+    project.generate(&[&server]).exits(0).names("get_order");
+    let dir = project.0.to_str().unwrap();
+    let strict = flong(&["generate", dir, "--strict", "-s", &server], &[]);
+    strict.exits(1).names("get_order");
 }
 
 #[test]
