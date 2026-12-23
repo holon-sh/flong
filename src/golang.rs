@@ -107,6 +107,10 @@ func Text(result *mcp.CallToolResult) string {
 
 const CALL: &str = "
 func call(ctx context.Context, caller Caller, name string, input any) (*mcp.CallToolResult, error) {
+	// A nil map or json.RawMessage would go out as null, which is not an object.
+	if value := reflect.ValueOf(input); value.Kind() != reflect.Struct && value.IsZero() {
+		input = struct{}{}
+	}
 	result, err := caller.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: input})
 	if err != nil {
 		return nil, err
@@ -387,6 +391,9 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> St
     }
     if structured {
         imports.push("\"fmt\"");
+    }
+    if !tools.is_empty() {
+        imports.push("\"reflect\"");
     }
     imports.push("\"strings\"");
     let legend = legend(tools, "Each method's doc lists under Hints", "");
