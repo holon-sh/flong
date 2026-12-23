@@ -284,8 +284,13 @@ impl Transport<'_, '_> {
                         answer(id, method, || Ok(body.take()), |_| Ok(()))
                     }
                     Some("text/event-stream") => {
-                        let mut stream = BufReader::new(response);
-                        answer(id, method, || event(&mut stream), |_| Ok(()))
+                        let mut events = Events {
+                            stream: BufReader::new(response),
+                            last: None,
+                            // As long as the official SDKs wait when the server names no time.
+                            retry: Duration::from_secs(1),
+                        };
+                        answer(id, method, || event(&mut events, http), |_| Ok(()))
                     }
                     _ => Err(format!("answered with {kind}, not with an MCP response").into()),
                 }
@@ -382,21 +387,57 @@ fn line(reader: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
     Ok((reader.read_until(b'\n', &mut line)? > 0).then_some(line))
 }
 
+/// An event stream, which can go on after the server closes the connection.
+/// See [resumability](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#resumability-and-redelivery).
+struct Events {
+    stream: BufReader<Limited<Response>>,
+    last: Option<HeaderValue>,
+    retry: Duration,
+}
+
+impl Events {
+    fn resumed(&self, http: &Http) -> Option<Response> {
+        let last = self.last.as_ref()?;
+        thread::sleep(self.retry);
+        let request = http.request(Method::GET).header("last-event-id", last);
+        let response = request.header(ACCEPT, "text/event-stream").send().ok()?;
+        let kind = response.headers().get(CONTENT_TYPE)?.as_bytes();
+        let events = kind.to_ascii_lowercase().starts_with(b"text/event-stream");
+        events.then_some(response)
+    }
+}
+
 /// See [event stream interpretation](https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation).
-fn event(reader: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
-    let mut data = Vec::new();
-    while let Some(line) = line(reader)? {
-        match line.trim_ascii_end() {
-            b"" if !data.is_empty() => return Ok(Some(data)),
-            field => {
-                if let Some(value) = field.strip_prefix(b"data:") {
-                    data.extend_from_slice(value);
-                    data.push(b'\n');
+fn event(events: &mut Events, http: &Http) -> io::Result<Option<Vec<u8>>> {
+    loop {
+        let (mut data, mut id) = (Vec::new(), None);
+        while let Some(line) = line(&mut events.stream)? {
+            match line.trim_ascii_end() {
+                b"" => {
+                    events.last = id.take().or(events.last.take());
+                    if !data.is_empty() {
+                        return Ok(Some(data));
+                    }
+                }
+                field => {
+                    if let Some(value) = field.strip_prefix(b"data:") {
+                        data.extend_from_slice(value);
+                        data.push(b'\n');
+                    } else if let Some(value) = field.strip_prefix(b"id:") {
+                        id = HeaderValue::from_bytes(value.trim_ascii_start()).ok();
+                    } else if let Some(Ok(wait)) =
+                        field.strip_prefix(b"retry:").map(serde_json::from_slice)
+                    {
+                        events.retry = Duration::from_millis(wait);
+                    }
                 }
             }
         }
+        let Some(response) = events.resumed(http) else {
+            return Ok(None);
+        };
+        events.stream = BufReader::new(limited(response));
     }
-    Ok(None)
 }
 
 fn send(stdin: &mut ChildStdin, method: &str, message: String) -> Result<(), Box<dyn Error>> {

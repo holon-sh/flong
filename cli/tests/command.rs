@@ -313,6 +313,18 @@ fn generate_and_check_answer_as_the_library_does_for_the_tools_a_server_lists() 
 }
 
 #[test]
+fn an_event_stream_that_the_server_closes_is_resumed_from_its_last_event() {
+    let check = |server: HttpServer| {
+        let named = format!("orders={}", server.1);
+        flong(&["check", "-s", &named], &[("ORDERS_MCP_TOKEN", "right")])
+    };
+    check(HttpServer::start("resumable")).exits(0);
+    check(HttpServer::start("closing"))
+        .exits(2)
+        .names("closed the connection during tools/list");
+}
+
+#[test]
 fn a_url_that_answers_in_a_session_with_events_is_listed() {
     let project = Project::new("events", &[("go.mod", GO_MOD)]);
     let server = HttpServer::start("events");

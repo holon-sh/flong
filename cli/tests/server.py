@@ -51,6 +51,9 @@ class Handler(BaseHTTPRequestHandler):
             while True:
                 self.wfile.write(b": still here\n\n")
                 time.sleep(1)
+        elif mode in ("resumable", "closing") and not initializing:
+            Handler.streams = ["", "data: " + answer(request) + "\n\n"]
+            self.close_stream("id: 1\nretry: 1100\ndata:\n\nid: 2\ndata: cut off")
         elif mode == "events":
             log = '{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"listing"}}'
             events = ["id: 1\ndata:", "data: " + log, "event: message\ndata: " + answer(request).replace(",", ",\ndata: ", 1)]
@@ -66,6 +69,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("content-length", str(len(text)))
         self.end_headers()
         self.wfile.write(text.encode())
+
+    def close_stream(self, text):
+        Handler.reopens = time.monotonic() + 1.1
+        self.reply(200, "text/event-stream", text)
+
+    def do_GET(self):
+        resumes = self.headers["authorization"] == "Bearer right" and self.headers["last-event-id"] == "1"
+        if mode == "resumable" and resumes and time.monotonic() >= Handler.reopens:
+            self.close_stream(Handler.streams.pop(0))
+        else:
+            self.reply(200, "text/html", "")
 
     def log_message(self, *_):
         pass
