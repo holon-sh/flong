@@ -518,6 +518,7 @@ pub fn parse_shape(
             Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
         }
     }
+    parser.assign_roles();
     let value = parser.expand(whole, 0)?;
     let mut named = BTreeMap::new();
     for (name, definition) in definitions {
@@ -672,34 +673,24 @@ fn count(text: &str) -> i64 {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum State {
-    Unchecked,
+enum Role {
     Target,
     Alias,
     SelfDefined,
-    Expanding,
 }
 
 enum Cached {
     Empty,
-    Declared(Parsed),
+    Expanding,
+    Declared(CyclicId, Parsed),
     Inline { value: Parsed, span: usize },
 }
 
 struct Reference<'a> {
     target: &'a Value,
     definition: String,
-    state: State,
-    stack_index: usize,
+    role: Role,
     cached: Cached,
-}
-
-struct Frame<'a> {
-    index: usize,
-    names: Vec<&'a str>,
-    next: usize,
-    low: usize,
-    alias: bool,
 }
 
 struct Parser<'a, 'c> {
@@ -718,8 +709,7 @@ impl<'a> Parser<'a, '_> {
             self.references.push(Reference {
                 target,
                 definition: definition.to_string(),
-                state: State::Unchecked,
-                stack_index: 0,
+                role: Role::Target,
                 cached: Cached::Empty,
             });
             self.references.len() - 1
@@ -774,118 +764,82 @@ impl<'a> Parser<'a, '_> {
         }
     }
 
+    /// Finds the references that say nothing but another reference, or nothing but themselves.
+    fn assign_roles(&mut self) {
+        let edges: Vec<Vec<usize>> = (0..self.references.len())
+            .map(|id| {
+                let names = transparent_references(self.references[id].target);
+                let places = names.into_iter().map(|name| self.resolve(name));
+                places.filter_map(Result::ok).collect()
+            })
+            .collect();
+        for scc in sccs(&edges) {
+            let cyclic = scc.len() > 1 || edges[scc[0]].contains(&scc[0]);
+            for id in scc {
+                self.references[id].role = if cyclic {
+                    Role::SelfDefined
+                } else if self.alias(self.references[id].target) {
+                    Role::Alias
+                } else {
+                    Role::Target
+                };
+            }
+        }
+    }
+
     fn expand(&mut self, id: usize, depth: usize) -> Result<Parsed, Refusal> {
-        let target = self.references[id].target;
-        if self.references[id].state == State::Expanding
-            && !matches!(self.references[id].cached, Cached::Declared(_))
-        {
-            let cyclic = CyclicId(self.cyclic.len());
-            self.cyclic.push(Cyclic {
-                definition: String::new(),
-                value: Parsed::new(Kind::Unknown),
-            });
-            let mention = Parsed::new(Kind::Declared(cyclic));
-            self.mentions.push(mention.clone());
-            self.references[id].cached = Cached::Declared(mention);
+        let Reference { target, role, .. } = self.references[id];
+        match &self.references[id].cached {
+            Cached::Empty if role == Role::SelfDefined => return Ok(Parsed::new(Kind::Unknown)),
+            Cached::Empty => {}
+            Cached::Expanding => {
+                let cyclic = CyclicId(self.cyclic.len());
+                self.cyclic.push(Cyclic {
+                    definition: String::new(),
+                    value: Parsed::new(Kind::Unknown),
+                });
+                let mention = Parsed::new(Kind::Declared(cyclic));
+                self.mentions.push(mention.clone());
+                self.references[id].cached = Cached::Declared(cyclic, mention.clone());
+                return Ok(mention);
+            }
+            Cached::Declared(_, mention) => return Ok(mention.clone()),
+            Cached::Inline { value, span } => {
+                let (value, peak) = (value.clone(), depth + span - 1);
+                self.enter(peak)?;
+                return Ok(value);
+            }
         }
-        if let Cached::Declared(mention) = &self.references[id].cached {
-            return Ok(mention.clone());
-        }
-        if self.references[id].state == State::Unchecked {
-            self.connect(id, target);
-        }
-        if self.references[id].state == State::SelfDefined {
-            return Ok(Parsed::new(Kind::Unknown));
-        }
-        if let Cached::Inline { value, span } = &self.references[id].cached {
-            let (value, peak) = (value.clone(), depth + span - 1);
-            self.enter(peak)?;
-            return Ok(value);
-        }
-        let state = self.references[id].state;
-        if state == State::Target {
-            self.references[id].state = State::Expanding;
+        if role == Role::Target {
+            self.references[id].cached = Cached::Expanding;
         }
         let outer = self.deepest;
         self.deepest = depth;
-        let parsed = self.read(target, depth);
+        let mut value = self.read(target, depth)?;
         let peak = self.deepest;
         self.deepest = outer.max(peak);
-        self.references[id].state = state;
-        let mut value = parsed?;
-        let definition = &self.references[id].definition;
-        if state == State::Target && !definition.is_empty() {
+        let Reference {
+            definition, cached, ..
+        } = &mut self.references[id];
+        if role == Role::Target && !definition.is_empty() {
             // A second name for a recursive type is a type of its own.
             if let Kind::Declared(_) = value.kind() {
                 value = Parsed::new(Kind::Intersection(vec![value]));
             }
             value.definition = definition.clone();
         }
-        if let Cached::Declared(mention) = &self.references[id].cached {
-            let Kind::Declared(cyclic) = *mention.kind() else {
-                unreachable!()
-            };
+        if let Cached::Declared(cyclic, mention) = cached {
             let definition = std::mem::take(&mut value.definition);
             self.cyclic[cyclic.0] = Cyclic { definition, value };
             self.deepest = outer;
             return Ok(mention.clone());
         }
-        self.references[id].cached = Cached::Inline {
+        let span = peak - depth + 1;
+        *cached = Cached::Inline {
             value: value.clone(),
-            span: peak - depth + 1,
+            span,
         };
         Ok(value)
-    }
-
-    fn frame(&mut self, open: &mut Vec<usize>, reference: usize, target: &'a Value) -> Frame<'a> {
-        open.push(reference);
-        let index = open.len();
-        self.references[reference].stack_index = index;
-        Frame {
-            index,
-            names: transparent_references(target),
-            next: 0,
-            low: usize::MAX,
-            alias: self.alias(target),
-        }
-    }
-
-    fn connect(&mut self, reference: usize, target: &'a Value) {
-        let mut open = Vec::new();
-        let mut frames = vec![self.frame(&mut open, reference, target)];
-        while let Some(frame) = frames.last_mut() {
-            if let Some(&name) = frame.names.get(frame.next) {
-                frame.next += 1;
-                if let Ok(next) = self.resolve(name) {
-                    let found = &self.references[next];
-                    if found.stack_index != 0 {
-                        frame.low = frame.low.min(found.stack_index);
-                    } else if found.state == State::Unchecked {
-                        let child = self.frame(&mut open, next, found.target);
-                        frames.push(child);
-                    }
-                }
-                continue;
-            }
-            let Frame {
-                index, low, alias, ..
-            } = *frame;
-            frames.pop();
-            if low >= index {
-                let state = match (low == index, alias) {
-                    (true, _) => State::SelfDefined,
-                    (false, true) => State::Alias,
-                    (false, false) => State::Target,
-                };
-                for member in open.drain(index - 1..) {
-                    self.references[member].state = state;
-                    self.references[member].stack_index = 0;
-                }
-            }
-            if let Some(parent) = frames.last_mut() {
-                parent.low = parent.low.min(low);
-            }
-        }
     }
 
     fn parse(&mut self, schema: &Value, depth: usize) -> Result<Parsed, Refusal> {
@@ -1136,19 +1090,42 @@ impl<'a> Parser<'a, '_> {
                 },
             });
         }
-        if !fields.is_empty()
-            && let Some(Value::Array(required)) = object.get("required")
-        {
+        let titled = !fields.is_empty();
+        if titled && let Some(Value::Array(required)) = object.get("required") {
             for entry in required {
-                if let Value::String(name) = entry
-                    && let Ok(i) = fields.binary_search_by(|field| field.name.as_str().cmp(name))
-                {
-                    fields[i].required = true;
+                let Value::String(name) = entry else {
+                    continue;
+                };
+                match fields.binary_search_by(|field| field.name.as_str().cmp(name)) {
+                    Ok(i) => fields[i].required = true,
+                    Err(i) => fields.insert(
+                        i,
+                        Field {
+                            name: name.clone(),
+                            value: Parsed::new(Kind::Unknown),
+                            required: true,
+                            tags: Vec::new(),
+                        },
+                    ),
                 }
             }
         }
-        let rest = self.rest(object.get("additionalProperties"), depth)?;
-        let titled = !fields.is_empty();
+        let additional = object.get("additionalProperties");
+        let patterns = match object.get("patternProperties") {
+            Some(Value::Object(patterns)) => patterns,
+            _ => &NO_PROPERTIES,
+        };
+        let allows = |schema: &&Value| !matches!(schema, Value::Bool(false));
+        let rest = if !patterns.values().any(|schema| allows(&schema)) {
+            self.rest(additional, depth)?
+        } else if additional.is_none() {
+            Rest::Open(Parsed::new(Kind::Unknown))
+        } else {
+            // No target can type the keys that match a pattern apart from the others.
+            let schemas = patterns.values().chain(additional).filter(allows);
+            let types = schemas.map(|schema| self.parse(schema, depth + 1));
+            Rest::Open(Parsed::new(Kind::Union(types.collect::<Result<_, _>>()?)))
+        };
         let rest = match rest {
             Rest::Implicit if titled => Rest::Closed,
             rest => rest,

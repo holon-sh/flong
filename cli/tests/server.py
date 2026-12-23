@@ -46,7 +46,7 @@ class Handler(BaseHTTPRequestHandler):
             events = ["id: 1\ndata:", "data: " + log, "event: message\ndata: " + answer(request).replace(",", ",\ndata: ", 1)]
             self.reply(200, "text/event-stream", "".join(event + "\n\n" for event in events), {"mcp-session-id": "session"})
         else:
-            self.reply(200, "application/json", answer(request))
+            self.reply(200, "Application/JSON", answer(request))
 
     def reply(self, status, kind, text, headers={}):
         self.send_response(status)

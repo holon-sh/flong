@@ -2,6 +2,8 @@ mod project;
 mod server;
 mod shell;
 
+use std::ffi::OsString;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -35,13 +37,13 @@ impl From<String> for Failure {
     }
 }
 
-fn parse(words: &[String]) -> Option<(Option<&Path>, Vec<&str>)> {
+fn parse(words: &[OsString]) -> Option<(Option<&Path>, Vec<&str>)> {
     let (mut dir, mut servers) = (None, Vec::new());
     let mut words = words.iter();
     while let Some(word) = words.next() {
         if word == "-s" {
-            servers.push(words.next()?.as_str());
-        } else if dir.is_none() && !word.starts_with('-') {
+            servers.push(words.next()?.to_str()?);
+        } else if dir.is_none() && !word.as_encoded_bytes().starts_with(b"-") {
             dir = Some(Path::new(word));
         } else {
             return None;
@@ -57,35 +59,47 @@ fn servers<'a>(words: &[&'a str]) -> Result<Vec<Server<'a>>, Failure> {
     words.iter().map(|word| Server::parse(word)).collect()
 }
 
-fn command(words: &[String]) -> Option<Result<(), Failure>> {
+fn serve() -> Result<ExitCode, Failure> {
+    let mut input = Vec::new();
+    std::io::stdin()
+        .read_to_end(&mut input)
+        .map_err(|error| format!("reading the request: {error}"))?;
+    let (output, code) = match flong::run(input) {
+        Ok(answer) => (answer, ExitCode::SUCCESS),
+        Err(message) => (message, ExitCode::from(1)),
+    };
+    let mut stdout = std::io::stdout().lock();
+    stdout
+        .write_all(output.as_bytes())
+        .and_then(|()| stdout.flush())
+        .map_err(|error| format!("writing the answer: {error}"))?;
+    Ok(code)
+}
+
+fn command(words: &[OsString]) -> Option<Result<ExitCode, Failure>> {
     let (verb, rest) = words.split_first()?;
     let (dir, words) = parse(rest)?;
     let here = dir.unwrap_or(Path::new("."));
-    match (verb.as_str(), dir, words.is_empty()) {
-        ("generate", _, false) => Some(shell::session(|| {
-            project::generate(here, &servers(&words)?)
-        })),
-        ("check", _, true) => Some(shell::session(|| project::check(here))),
-        ("check", None, false) => {
-            Some(shell::session(|| project::check_servers(&servers(&words)?)))
-        }
-        _ => None,
-    }
+    let ended = match (verb.to_str()?, dir, words.is_empty()) {
+        ("run", None, true) => return Some(serve()),
+        ("generate", _, false) => shell::session(|| project::generate(here, &servers(&words)?)),
+        ("check", _, true) => shell::session(|| project::check(here)),
+        ("check", None, false) => shell::session(|| project::check_servers(&servers(&words)?)),
+        _ => return None,
+    };
+    Some(ended.map(|()| ExitCode::SUCCESS))
 }
 
 fn main() -> ExitCode {
-    let words: Vec<String> = std::env::args().skip(1).collect();
-    if words == ["run"] {
-        return flong::serve();
-    }
+    let words: Vec<OsString> = std::env::args_os().skip(1).collect();
     match command(&words) {
-        Some(Ok(())) => ExitCode::SUCCESS,
+        Some(Ok(code)) => code,
         Some(Err(Failure { code, message })) => {
             shell::error(&message);
             ExitCode::from(code)
         }
         None => {
-            eprint!("{USAGE}");
+            let _ = std::io::stderr().write_all(USAGE.as_bytes());
             ExitCode::from(2)
         }
     }
