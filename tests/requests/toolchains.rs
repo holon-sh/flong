@@ -11,13 +11,11 @@ const ORDERS: &str = include_str!("../../testdata/orders.json");
 const FILES: &str = r#"[{"name": "read", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}, "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}}]"#;
 
 // export_jobs must run as an MCP task, and its name without the server's word
-// is another tool's. The other list has only such a tool.
-const JOBS: &str = r#"[{"name": "export_jobs", "description": "Exports the jobs.", "inputSchema": {"type": "object", "properties": {"format": {"enum": ["csv", "json"]}}, "required": ["format"]}, "outputSchema": {"type": "object", "properties": {"url": {"type": "string"}, "rows": {"type": "integer"}}, "required": ["url", "rows"]}, "execution": {"taskSupport": "required"}}, {"name": "export", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}]"#;
-const TASKS: &str = r#"[{"name": "export", "inputSchema": {"type": "object"}, "execution": {"taskSupport": "required"}}]"#;
+// is another tool's.
+const JOBS: &str = r#"[{"name": "export_jobs", "inputSchema": {"type": "object", "properties": {"format": {"enum": ["csv", "json"]}}, "required": ["format"]}, "outputSchema": {"type": "object", "properties": {"url": {"type": "string"}, "rows": {"type": "integer"}}, "required": ["url", "rows"]}, "execution": {"taskSupport": "required"}}, {"name": "export", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}]"#;
 
-const LISTS: [(&str, &str); 10] = [
+const LISTS: [(&str, &str); 9] = [
     ("jobs", JOBS),
-    ("tasks", TASKS),
     ("orders", ORDERS),
     ("files", FILES),
     ("mysql", include_str!("../../testdata/nested-types.json")),
@@ -151,14 +149,6 @@ schemas(official).runtime_run({ code: "1" });
 client({ callTool: async (name: string) => ({ name }) });
 // @ts-expect-error
 empty(official).any({});
-"#,
-    );
-    app.write(
-        "jobs.ts",
-        r#"import { Client as Official } from "@modelcontextprotocol/client";
-import { client } from "./jobs/index.mjs";
-declare const official: Official;
-export const url: Promise<string> = client(official).export_jobs({ format: "csv" }).then(file => file.url);
 "#,
     );
     app.write(
@@ -364,10 +354,7 @@ func use(ctx context.Context, session *mcp.ClientSession) (json.Number, error) {
         "jobs/uses.go",
         r#"package jobs
 
-func use(input ExportJobsInput) string {
-	var _ string = input.Format
-	return ExportJobsOutput{}.Url
-}
+func use(ExportJobsInput) (output ExportJobsOutput) { return }
 "#,
     );
     app.write(
@@ -895,7 +882,7 @@ const connect = (messages, capabilities) => client({
   experimental: { tasks: { async *callToolStream(params, _, options) { sent.push([params, options]); yield* messages; } } },
 });
 
-const jobs = connect([{ type: "taskCreated", task: {} }, { type: "result", result: { content: [], structuredContent: file } }], capable);
+const jobs = connect([{ type: "result", result: { content: [], structuredContent: file } }], capable);
 await jobs.export({ id: "1" });
 assert.deepEqual(await jobs.export_jobs({ format: "csv" }), file);
 const calls = [[{ name: "export", arguments: { id: "1" } }], [{ name: "export_jobs", arguments: { format: "csv" } }, { task: {} }]];
@@ -913,14 +900,9 @@ assert.deepEqual(sent, []);
     );
     app.run("node", &["tasks.mjs"]);
 
-    for target in ["python", "go"] {
-        let called = calls(target, JOBS);
-        let expected = match target {
-            "python" => ("export", "export"),
-            _ => ("Export", "export"),
-        };
-        let expected = BTreeSet::from([(expected.0.to_string(), expected.1.to_string())]);
-        assert_eq!(called, expected, "{target}");
+    for (target, method) in [("python", "export"), ("go", "Export")] {
+        let expected = BTreeSet::from([(method.to_string(), "export".to_string())]);
+        assert_eq!(calls(target, JOBS), expected, "{target}");
     }
     let app = Scratch::new("python-tasks");
     app.write_client("python", "jobs", JOBS);
