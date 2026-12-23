@@ -957,6 +957,11 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
         ),
         (
             text,
+            r##", "$ref": "#/$defs/Text", "$defs": {"Text": {"properties": {"content": {"type": "string"}}, "required": ["content"]}}"##,
+            true,
+        ),
+        (
+            text,
             r#", "allOf": [{"properties": {"pages": {"type": "integer"}}}]"#,
             false,
         ),
