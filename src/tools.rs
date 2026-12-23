@@ -252,15 +252,17 @@ const IMPLIED: [&str; 3] = [
     "minimum -9007199254740991",
 ];
 
-pub fn tags(root: &Value, schema: &Value) -> Vec<String> {
+/// The facts of a schema, without those of a reference to a schema that `carried` holds for.
+pub fn tags(root: &Value, schema: &Value, carried: &dyn Fn(&Value) -> bool) -> Vec<String> {
     let mut tags = Vec::new();
-    collect_tags(root, schema, "", 0, &mut Vec::new(), &mut tags);
+    collect_tags(root, schema, carried, "", 0, &mut Vec::new(), &mut tags);
     tags
 }
 
 fn collect_tags<'v>(
     root: &'v Value,
     schema: &'v Value,
+    carried: &dyn Fn(&Value) -> bool,
     items: &str,
     depth: usize,
     followed: &mut Vec<&'v str>,
@@ -278,15 +280,17 @@ fn collect_tags<'v>(
             tags.push(tag);
         }
     }
-    if let Some(target) = referenced(root, schema, followed) {
-        collect_tags(root, target, items, depth + 1, followed, tags);
+    if let Some(target) = referenced(root, schema, followed)
+        && !carried(target)
+    {
+        collect_tags(root, target, carried, items, depth + 1, followed, tags);
     }
     for branch in branches(schema) {
-        collect_tags(root, branch, items, depth + 1, followed, tags);
+        collect_tags(root, branch, carried, items, depth + 1, followed, tags);
     }
     if let Some(value) = schema.get("items") {
         let items = format!("{items}items.");
-        collect_tags(root, value, &items, depth + 1, followed, tags);
+        collect_tags(root, value, carried, &items, depth + 1, followed, tags);
     }
 }
 
@@ -306,7 +310,7 @@ fn json(text: &str) -> bool {
     reader.value().and_then(|_| reader.end()).is_ok()
 }
 
-fn referenced<'v>(
+pub fn referenced<'v>(
     root: &'v Value,
     schema: &'v Object,
     followed: &mut Vec<&'v str>,
@@ -322,7 +326,7 @@ fn referenced<'v>(
     Some(target)
 }
 
-fn branches(schema: &Object) -> impl Iterator<Item = &Value> {
+pub fn branches(schema: &Object) -> impl Iterator<Item = &Value> {
     let branches = ["allOf", "anyOf", "oneOf"].map(|key| match schema.get(key) {
         Some(Value::Array(branches)) => branches.as_slice(),
         _ => &[],
