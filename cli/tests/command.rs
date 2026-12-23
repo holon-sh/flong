@@ -5,6 +5,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::time::Instant;
 
 const SERVER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/server.py");
 
@@ -317,9 +318,12 @@ fn a_url_that_answers_in_a_session_with_events_is_listed() {
     let project = Project::new("events", &[("go.mod", GO_MOD)]);
     let server = HttpServer::start("events");
     let named = format!("orders={}", server.1);
+    let started = Instant::now();
     project
         .generate_with(&[&named], &[("ORDERS_MCP_TOKEN", "right")])
         .exits(0);
+    let ended = started.elapsed();
+    assert!(ended.as_secs() < 30, "waited {ended:?} to end the session");
 }
 
 #[test]
@@ -353,6 +357,17 @@ fn http_servers_authenticate_default_to_http_for_host_port_and_hint_on_tls_misma
                 &[("ORDERS_MCP_TOKEN", "right")],
             )
             .exits(0);
+    }
+}
+
+#[test]
+fn a_server_that_sends_more_than_fits_in_memory_is_refused() {
+    let server = HttpServer::start("oversized");
+    for source in ["head -c 70000000 /dev/zero", &server.1] {
+        let named = format!("orders={source}");
+        flong(&["check", "-s", &named], &[("ORDERS_MCP_TOKEN", "right")])
+            .exits(2)
+            .names("64 MiB");
     }
 }
 

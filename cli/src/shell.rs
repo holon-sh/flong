@@ -156,11 +156,19 @@ pub fn spin<T>(doing: &str, message: impl Display, work: impl FnOnce() -> T) -> 
     done
 }
 
+/// A longer line is copied in parts, so that it cannot fill flong's memory.
+const LONGEST: u64 = 1 << 20;
+
 /// Copies what a child writes, a line at a time, above the spinner.
 pub fn forward(from: impl Read + Send + 'static, to_stdout: bool) -> JoinHandle<()> {
     thread::spawn(move || {
         let (mut from, mut line) = (BufReader::new(from), Vec::new());
-        while from.read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
+        while from
+            .by_ref()
+            .take(LONGEST)
+            .read_until(b'\n', &mut line)
+            .is_ok_and(|read| read > 0)
+        {
             let write = || {
                 let _ = match to_stdout {
                     true => io::stdout().write_all(&line),
