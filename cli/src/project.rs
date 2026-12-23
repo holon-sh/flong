@@ -62,11 +62,14 @@ fn package_json(text: &str) -> Result<bool, String> {
         "peerDependencies",
         "optionalDependencies",
     ];
-    let mut packages = kinds
-        .iter()
-        .filter_map(|kind| manifest[kind].as_object())
-        .flat_map(|packages| packages.keys());
-    Ok(packages.any(|name| name.starts_with("@modelcontextprotocol/")))
+    // See [Packages](https://github.com/modelcontextprotocol/typescript-sdk#packages); `sdk` is version 1.
+    let sdk = [
+        "@modelcontextprotocol/client",
+        "@modelcontextprotocol/server",
+        "@modelcontextprotocol/sdk",
+    ];
+    let listed = |kind| sdk.iter().any(|name| !manifest[kind][name].is_null());
+    Ok(kinds.into_iter().any(listed))
 }
 
 fn pyproject_toml(text: &str) -> Result<bool, String> {

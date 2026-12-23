@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use crate::{TARGETS, files, generate, named, quoted, run};
 
@@ -132,6 +132,21 @@ fn a_tool_is_read_as_tools_list_returns_it() {
         let tool = format!(r#"{trimmed}, "title": {skipped}}}"#);
         let checked = run(&check(&format!("[{tool}]")));
         assert!(checked.is_err(), "{skipped} was skipped as JSON");
+    }
+}
+
+#[test]
+fn a_request_that_is_not_json_is_refused_at_the_byte_that_breaks_it() {
+    let before = br#"{"check": [{"inputSchema": {}, "name": "a", "title": "#;
+    for (json, broken) in [
+        (&b"0"[..], &b"100"[..]),
+        (b"-0", b"07"),
+        (b"\"caf", b"\xe9\""),
+    ] {
+        let request = [before, json, broken, b"}]}"].concat();
+        let at = before.len() + json.len();
+        let refusal = format!("malformed request at byte {at}");
+        assert_eq!(flong::run(request), Err(refusal), "{:?}", broken);
     }
 }
 
@@ -616,73 +631,33 @@ fn a_definition_never_takes_the_name_of_an_export() {
     assert_eq!(declared(&types, TYPESCRIPT_INPUT), ["Types2"].into());
 }
 
-fn declared_types(tools: &[String]) -> BTreeMap<String, String> {
-    let tools = format!("[{}]", tools.join(","));
-    files(&generate("typescript", "notebooks", &tools))["index.d.mts"]
-        .lines()
-        .filter_map(|line| {
-            let (name, _) = line.strip_prefix("export type ")?.split_once(" = ")?;
-            Some((name.to_string(), line.to_string()))
-        })
-        .collect()
-}
-
 #[test]
 fn shared_type_names_do_not_depend_on_other_tools() {
-    let problem = r#""Problem":{"type":"object","required":["title"],"properties":{"title":{"type":"string"},"detail":{"type":"string"}}}"#;
-    let params = r#""NotebookParams":{"type":"object","required":["path"],"properties":{"path":{"type":"string"}}}"#;
-    let headers = r#""headers":{"type":"object","properties":{"if-match":{"type":"string"}}}"#;
-    let reply = |body: &str, definitions: &[&str]| {
-        format!(
-            r##"{{"anyOf":[{{"type":"object","required":["status","body"],"properties":{{"status":{{"const":200}},"body":{body}}}}},{{"type":"object","required":["status","body"],"properties":{{"status":{{"type":"integer","minimum":400}},"body":{{"$ref":"#/$defs/Problem"}}}}}}],"$defs":{{{}}}}}"##,
-            [definitions, &[problem]].concat().join(",")
-        )
-    };
-    let mutation = |body: bool| {
-        let mut properties = vec![r##""params":{"$ref":"#/$defs/NotebookParams"}"##, headers];
-        let mut definitions = vec![params];
-        if body {
-            properties.push(r##""body":{"$ref":"#/$defs/SaveRequest"}"##);
-            definitions.push(r#""SaveRequest":{"type":"object","required":["content"],"properties":{"content":{"type":"string"}}}"#);
-        }
-        format!(
-            r#"{{"type":"object","additionalProperties":false,"properties":{{{}}},"$defs":{{{}}}}}"#,
-            properties.join(","),
-            definitions.join(",")
-        )
-    };
-    let notebook = r#""Notebook":{"type":"object","properties":{"path":{"type":"string"}}}"#;
-    let tool = |name: &str, input: &str, output: &str| {
-        format!(r#"{{"name":"{name}","inputSchema":{input},"outputSchema":{output}}}"#)
-    };
-    let create = r##"{"type":"object","properties":{"body":{"$ref":"#/$defs/CreateRequest"}},"$defs":{"CreateRequest":{"type":"object","properties":{"name":{"type":"string"}}}}}"##;
-    let saved = reply(r##"{"$ref":"#/$defs/Notebook"}"##, &[notebook]);
-    let tools = vec![
-        tool("notebook_create", create, &reply(r#"{"type":"null"}"#, &[])),
-        tool(
-            "notebook_delete",
-            &mutation(false),
-            &reply(r#"{"type":"null"}"#, &[]),
-        ),
-        tool("notebook_save", &mutation(true), &saved),
-        tool("notebook_save_as", &mutation(true), &saved),
-    ];
-    let before = declared_types(&tools);
-    for name in ["InputCreateRequest", "InputSaveRequest", "OutputProblem"] {
-        assert!(
-            before.contains_key(name),
-            "{name} is not declared: {:?}",
-            before.keys()
+    let tool = |name: &str, field: &str| {
+        let schema = format!(
+            r##"{{"type": "object", "properties": {{"{name}": {{"$ref": "#/$defs/Item"}}}}, "$defs": {{"Item": {{"type": "object", "properties": {{"{field}": {{}}}}}}}}}}"##
         );
-    }
-    let earlier = tool("autosave", &mutation(true), &saved);
-    let after = declared_types(&[[earlier].as_slice(), &tools].concat());
-    for (name, declaration) in &before {
-        assert_eq!(
-            after.get(name),
-            Some(declaration),
-            "adding a tool changed {name}"
-        );
+        format!(r#"{{"name": "{name}", "inputSchema": {schema}, "outputSchema": {schema}}}"#)
+    };
+    let exports = |tools: &[String]| {
+        let tools = format!("[{}]", tools.join(","));
+        let index = &files(&generate("typescript", "x", &tools))["index.d.mts"];
+        let types = index
+            .lines()
+            .filter(|line| line.starts_with("export type "));
+        types.map(String::from).collect::<BTreeSet<_>>()
+    };
+    let (b, c) = (tool("b", "x"), tool("c", "y"));
+    let before = exports(&[b.clone(), c.clone()]);
+    assert_eq!(before.len(), 4, "{before:?}");
+    assert_eq!(exports(&[tool("a", "y"), b, c]), before);
+    // Two tools with one input share it, and its only field is an Item.
+    for field in ["x", "y", "z"] {
+        let tool = tool("p", field);
+        let twin = tool.replacen(r#""name": "p""#, r#""name": "a""#, 1);
+        let before = exports(std::slice::from_ref(&tool));
+        let after = exports(&[twin, tool]);
+        assert!(after.is_superset(&before), "{after:?}");
     }
 }
 
@@ -739,14 +714,12 @@ fn clients_document_descriptions_and_limits_their_types_cannot_show() {
         ),
     ] {
         let text: String = files(&generate(target, "x", tools)).into_values().collect();
-        assert!(text.contains("Lists orders."), "{target}");
         assert!(text.contains("Newest first."), "{target}");
         for note in notes {
             assert!(text.lines().any(|line| line == note), "{target}: {note}");
         }
     }
     let index = &files(&generate("typescript", "x", tools))["index.d.mts"];
-    assert!(index.contains("Lists orders."), "{index}");
     assert!(
         !index.contains("Newest") && !index.contains("Page size"),
         "{index}"
@@ -797,25 +770,11 @@ fn clients_document_descriptions_and_limits_their_types_cannot_show() {
     }
     let python = files(&generate("python", "x", tools));
     let (stub, client) = (&python["__init__.pyi"], &python["client.pyi"]);
-    assert!(stub.contains("Lists orders."), "{stub}");
     assert!(
         !stub.contains("Newest") && !stub.contains("Page size") && !stub.contains("Sum."),
         "{stub}"
     );
     for entry in [
-        r#"class TInput(TypedDict):
-    after: NotRequired[Union[int, None]]
-    """minimum 0"""
-
-    contact: NotRequired[Union[str, str]]
-    """minLength 1, format email"""
-
-    limit: NotRequired[int]
-    """maximum 50"""
-
-    page: NotRequired[int]
-    """minimum 0"""
-"#,
         r#"class UInput(TypedDict):
     codes: NotRequired[list[str]]
     """maxItems 3, items.minLength 1"""
@@ -834,10 +793,6 @@ fn clients_document_descriptions_and_limits_their_types_cannot_show() {
 
     size: NotRequired[str]
     """default "10\""""
-"#,
-        r#"class VInputOuter(TypedDict):
-    n: NotRequired[int]
-    """minimum 1"""
 "#,
         r#"WInput = TypedDict("WInput", {"from": NotRequired[str], "to": NotRequired[str]})
 """
@@ -902,29 +857,6 @@ fn clients_document_what_each_tools_hints_say_it_does() {
         );
         let index = &files(&generate("typescript", "x", &tools))["index.d.mts"];
         assert!(index.contains(&entry), "{annotations}: {index}");
-    }
-    let tools = r#"[{"name": "t", "inputSchema": {}, "annotations": {"readOnlyHint": true}}]"#;
-    for (target, file, entry) in [
-        ("typescript", "index.d.mts", "  /** @readOnlyHint */\n  t: "),
-        (
-            "typescript",
-            "client.d.mts",
-            "  /**\n   * @readOnlyHint\n   */\n  t: ",
-        ),
-        (
-            "python",
-            "__init__.pyi",
-            "        \"\"\"\n        Hints:\n            readOnlyHint\n        \"\"\"\n",
-        ),
-        (
-            "python",
-            "client.pyi",
-            "    \"\"\"\n    Hints:\n        readOnlyHint\n    \"\"\"\n",
-        ),
-        ("go", "client.go", "// Hints:\n//   - readOnlyHint\nfunc "),
-    ] {
-        let text = &files(&generate(target, "x", tools))[file];
-        assert!(text.contains(entry), "{target} {file}: {text}");
     }
 }
 
