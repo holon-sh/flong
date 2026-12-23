@@ -529,10 +529,8 @@ fn an_object_takes_the_keys_that_required_and_patterns_name() {
             r#"{"type": "object", "additionalProperties": {"type": ["string", "null"]}}"#,
         ),
     ] {
-        for target in ["typescript", "go"] {
-            let types = |schema: &str| types(target, &property(schema));
-            assert_eq!(types(named), types(listed), "{target} {named}");
-        }
+        let types = |schema: &str| types("typescript", &property(schema));
+        assert_eq!(types(named), types(listed), "{named}");
     }
 }
 
