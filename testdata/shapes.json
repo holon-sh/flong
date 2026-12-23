@@ -1,4 +1,7 @@
 [
+    {"name": "notify", "inputSchema": {"type": "object", "properties": {"message": {"type": "string"}}, "required": ["message"], "oneOf": [
+        {"type": "object", "properties": {"email": {"type": "string"}}, "required": ["email"]},
+        {"type": "object", "properties": {"phone": {"type": "string"}}, "required": ["phone"]}]}},
     {"name": "choose", "inputSchema": {"type": "object", "anyOf": [
         {"anyOf": [
             {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
