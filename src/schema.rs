@@ -473,9 +473,10 @@ pub fn rebased(root: &Value) -> Value {
                 if let Some(Value::String(reference)) = object.get_mut("$ref")
                     && let Some(fragment) = reference.strip_prefix('#')
                 {
-                    let own = format!("{}{fragment}", &place[..base]);
-                    if locate(root, &own).is_some() {
-                        *reference = format!("#{own}");
+                    let own = &place[..base];
+                    let resolves = |(schema, _)| locate(schema, fragment).is_some();
+                    if locate(root, own).is_some_and(resolves) {
+                        *reference = format!("#{own}{fragment}");
                     }
                 }
                 for (name, value) in object {

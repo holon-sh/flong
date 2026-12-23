@@ -86,6 +86,13 @@ fn a_request_that_breaks_a_rule_is_refused() {
         ),
         ("unresolved reference", property(r##"{"$ref": "#/nope"}"##)),
         (
+            "reference to an anchor, which a sibling's name ends in",
+            input(
+                "go",
+                r##"{"type": "object", "$defs": {"A": {"$id": "https://example.com/a", "$ref": "#B", "$defs": {"C": {"$anchor": "B"}}}, "AB": {}}}"##,
+            ),
+        ),
+        (
             "external reference in a cycle",
             input(
                 "go",
