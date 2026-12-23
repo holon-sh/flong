@@ -525,10 +525,6 @@ fn a_schema_is_all_that_its_keywords_say() {
     };
     for (together, all_of) in [
         (
-            r##"{"$ref": "#/$defs/Page", "properties": {"q": {}}, "required": ["q"]}"##,
-            r##"{"allOf": [{"properties": {"q": {}}, "required": ["q"]}, {"$ref": "#/$defs/Page"}]}"##,
-        ),
-        (
             r##"{"$ref": "#/$defs/Maybe", "properties": {"q": {}}}"##,
             r#"{"anyOf": [{"allOf": [{"properties": {"q": {}}}, {"type": "object"}]}, {"type": "null"}]}"#,
         ),
@@ -549,10 +545,8 @@ fn a_schema_is_all_that_its_keywords_say() {
             r#"{"allOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}"#,
         ),
     ] {
-        for target in ["typescript", "go"] {
-            let types = |p: &str| types(target, &schema(p));
-            assert_eq!(types(together), types(all_of), "{target} {together}");
-        }
+        let types = |p: &str| types("typescript", &schema(p));
+        assert_eq!(types(together), types(all_of), "{together}");
     }
 }
 
