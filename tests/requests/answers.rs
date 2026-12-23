@@ -566,6 +566,27 @@ fn a_value_a_reference_names_is_declared_under_the_name_of_its_place() {
 }
 
 #[test]
+fn a_reference_in_a_subschema_with_an_id_resolves_there_and_then_from_the_root() {
+    for (name, token) in [("Money", "Money"), ("a~/%41", "a~0~1%2541")] {
+        let generated = |id: &str, own: &str| {
+            let schema = format!(
+                r##"{{"type": "object", "properties": {{"p": {{"$ref": "#/$defs/{token}"}}, "q": {{"$ref": "#/$defs/{token}/properties/value"}}}}, "$defs": {{
+                    "Value": {{"type": "string", "maxLength": 3}},
+                    "Currency": {{"type": "string"}},
+                    "{name}": {{{id} "type": "object", "properties": {{"value": {{"$ref": "#{own}/$defs/Value"}}, "change": {{"$ref": "#{own}"}}, "currency": {{"$ref": "#/$defs/Currency"}}}}, "$defs": {{"Value": {{"type": "integer", "maximum": 5}}}}}}}}}}"##
+            );
+            let mut files = files(&input("typescript", &schema));
+            files.remove("index.mjs");
+            files
+        };
+        assert_eq!(
+            generated(r#""$id": "https://example.com/money","#, ""),
+            generated("", &format!("/$defs/{token}"))
+        );
+    }
+}
+
+#[test]
 fn a_single_member_around_a_referenced_value_is_that_value() {
     for (schema, names) in [
         (

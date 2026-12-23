@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ptr;
 use std::rc::Rc;
 
-use crate::json::{Object, Value, encode};
+use crate::json::{Object, Reader, Value, encode};
 use crate::names::Map;
 use crate::sha256;
 use crate::tools::{Refusal, refuse, tags};
@@ -378,6 +378,8 @@ pub fn parse_shape(
     cyclic: &mut Vec<Cyclic>,
     tagged: bool,
 ) -> Result<ParsedShape, Refusal> {
+    let rebased = rebased(root);
+    let root = rebased.as_ref().unwrap_or(root);
     let base = cyclic.len();
     let mut parser = Parser {
         root,
@@ -399,17 +401,9 @@ pub fn parse_shape(
             }
         }
     }
-    let mut pending = vec![root];
-    while let Some(value) = pending.pop() {
-        match value {
-            Value::Object(object) => {
-                if let Some(Value::String(name)) = object.get("$ref") {
-                    let _ = parser.resolve(name);
-                }
-                pending.extend(object.values());
-            }
-            Value::Array(items) => pending.extend(items),
-            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+    for object in objects(root) {
+        if let Some(Value::String(name)) = object.get("$ref") {
+            let _ = parser.resolve(name);
         }
     }
     let value = parser.expand(whole, 0)?;
@@ -449,6 +443,66 @@ fn unescape_pointer_token(token: &str) -> Cow<'_, str> {
         return token.into();
     }
     token.replace("~1", "/").replace("~0", "~").into()
+}
+
+/// Every object in a schema, itself first.
+fn objects(root: &Value) -> impl Iterator<Item = &Object> {
+    let mut pending = vec![root];
+    std::iter::from_fn(move || {
+        let nests = |value: &&Value| matches!(value, Value::Array(_) | Value::Object(_));
+        loop {
+            match pending.pop()? {
+                Value::Object(object) => {
+                    pending.extend(object.values().filter(nests));
+                    return Some(object);
+                }
+                Value::Array(items) => pending.extend(items.iter().filter(nests)),
+                Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+            }
+        }
+    })
+}
+
+/// A copy of a schema in which every reference resolves from the root, if a subschema has [an `$id`](https://json-schema.org/draft/2020-12/json-schema-core#section-8.2.1), which the references in it resolve from. Some servers list one there that only resolves from the root, so that one stays as it is.
+pub fn rebased(root: &Value) -> Option<Value> {
+    // In draft 7 an `$id` that is only a fragment names a place, as `$anchor` does now.
+    let identified = |object: &Object| matches!(object.get("$id"), Some(Value::String(id)) if !id.starts_with('#'));
+    objects(root).skip(1).find(|object| identified(object))?;
+    let mut copy = Reader::new(encode(root).as_bytes()).value().ok()?;
+    let mut place = String::new();
+    let mut pending = vec![(&mut copy, 0, String::new(), 0)];
+    while let Some((value, parent, token, mut base)) = pending.pop() {
+        place.truncate(parent);
+        place.push_str(&token);
+        let parent = place.len();
+        match value {
+            Value::Object(object) => {
+                if identified(object) {
+                    base = parent;
+                }
+                if let Some(Value::String(reference)) = object.get_mut("$ref")
+                    && let Some(fragment) = reference.strip_prefix('#')
+                {
+                    let own = format!("{}{fragment}", &place[..base]);
+                    if locate(root, &own).is_some() {
+                        *reference = format!("#{own}");
+                    }
+                }
+                for (name, value) in object {
+                    let name = name.replace('~', "~0").replace('/', "~1");
+                    let token = format!("/{}", name.replace('%', "%25"));
+                    pending.push((value, parent, token, base));
+                }
+            }
+            Value::Array(items) => {
+                for (i, item) in items.iter_mut().enumerate() {
+                    pending.push((item, parent, format!("/{i}"), base));
+                }
+            }
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+        }
+    }
+    Some(copy)
 }
 
 pub fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)> {

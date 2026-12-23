@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::hints::Hints;
 use crate::json::{Object, Reader, Value, encode, quoted};
-use crate::schema::{DEPTH_LIMIT, locate};
+use crate::schema::{DEPTH_LIMIT, locate, rebased};
 use crate::wire;
 
 pub struct Refusal(pub String);
@@ -182,6 +182,8 @@ pub fn plain(line: &str) -> String {
 }
 
 fn notes(schema: &Value) -> Notes {
+    let rebased = rebased(schema);
+    let schema = rebased.as_ref().unwrap_or(schema);
     let mut notes = Notes::new();
     walk(schema, schema, "", 0, &mut Vec::new(), &mut notes);
     notes
