@@ -13,12 +13,15 @@ NODE int napi_create_function(void *env, const char *name, size_t length, value 
 static value run(void *env, void *info) {
     size_t count = 1, length = 0;
     void *request = NULL;
-    value argument, status, text = NULL, result;
+    value argument, status, text, result;
     napi_get_cb_info(env, info, &count, &argument, NULL, NULL);
     napi_get_buffer_info(env, argument, &request, &length);
     flong_outcome outcome = flong_run(request, length);
+    if (napi_create_string_utf8(env, outcome.text, outcome.length, &text) != 0) {
+        outcome.status = FLONG_FAILED;
+        napi_create_string_utf8(env, "the answer is too large for a JavaScript string", SIZE_MAX, &text);
+    }
     napi_create_int32(env, outcome.status, &status);
-    napi_create_string_utf8(env, outcome.text, outcome.length, &text);
     flong_free(outcome);
     napi_create_array(env, &result);
     napi_set_element(env, result, 0, status);
