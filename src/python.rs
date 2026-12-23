@@ -68,9 +68,9 @@ const QUALIFIED: Spelling = Spelling {
 impl Spelling {
     fn imports(self, typing: &[&str]) -> String {
         if self.typing.is_empty() {
-            format!("from typing import {}", typing.join(", "))
+            format!("from typing_extensions import {}", typing.join(", "))
         } else {
-            "import builtins as _builtins\nimport typing as _typing".into()
+            "import builtins as _builtins\nimport typing_extensions as _typing".into()
         }
     }
 }
@@ -79,7 +79,7 @@ const IMPORTS: &str = "# mypy: disable-error-code=overload-cannot-match
 import builtins as _builtins
 import json as _json
 import re as _re
-import typing as _typing";
+import typing_extensions as _typing";
 
 const NAMED: &str = r#"def _words(name: _builtins.str) -> _builtins.list[_builtins.str]:
     return [word.lower() for word in _re.split("[^A-Za-z0-9\u0080-\U0010ffff]+|(?<=[a-z0-9])(?=[A-Z])", name)]

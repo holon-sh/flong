@@ -298,6 +298,8 @@ sink["files"] = ["a.png"]  # type: ignore[list-item]
         "-m",
         "mypy",
         "--strict",
+        "--python-version",
+        "3.10",
         "--no-incremental",
         "--cache-dir",
         "/dev/null",
