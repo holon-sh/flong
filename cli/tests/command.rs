@@ -5,6 +5,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::time::Instant;
 
 const SERVER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/server.py");
 
@@ -317,9 +318,12 @@ fn a_url_that_answers_in_a_session_with_events_is_listed() {
     let project = Project::new("events", &[("go.mod", GO_MOD)]);
     let server = HttpServer::start("events");
     let named = format!("orders={}", server.1);
+    let started = Instant::now();
     project
         .generate_with(&[&named], &[("ORDERS_MCP_TOKEN", "right")])
         .exits(0);
+    let ended = started.elapsed();
+    assert!(ended.as_secs() < 30, "waited {ended:?} to end the session");
 }
 
 #[test]
@@ -357,6 +361,17 @@ fn http_servers_authenticate_default_to_http_for_host_port_and_hint_on_tls_misma
 }
 
 #[test]
+fn a_server_that_sends_more_than_fits_in_memory_is_refused() {
+    let server = HttpServer::start("oversized");
+    for source in ["head -c 70000000 /dev/zero", &server.1] {
+        let named = format!("orders={source}");
+        flong(&["check", "-s", &named], &[("ORDERS_MCP_TOKEN", "right")])
+            .exits(2)
+            .names("64 MiB");
+    }
+}
+
+#[test]
 fn a_server_that_cannot_be_listed_is_named_and_nothing_is_written() {
     let project = Project::new("failures", &[("go.mod", GO_MOD)]);
     let run = project.0.join("run");
@@ -382,19 +397,25 @@ fn what_a_command_started_is_asked_to_stop_and_then_killed_before_flong_exits() 
     const LINGERS: &str = "trap 'sleep 0.5; touch cleaned-up' TERM
         echo $$ > pid
         for tick in $(seq 200); do sleep 0.1; done";
-    const RUN: &str = r#"ready='until test -s pid; do sleep 0.1; done'
-        "$0" check -s "orders=./lingers & $ready; $2" > /dev/null 2>&1 &
-        eval "$ready"
+    const RUN: &str = r#"
+        "$0" check -s "orders=$2" > /dev/null 2>&1 &
+        until test -s pid; do sleep 0.1; done
         kill -"$1" $!
         wait $!
         test -e cleaned-up && ! kill -0 "$(cat pid)""#;
-    let lists = format!("python3 '{SERVER}' stdio");
+    // `setsid`, which forks when it leads a group, is not on every system.
+    const LEAVES: &str = r#"exec python3 -c '
+import os
+if os.getpid() == os.getpgrp() and os.fork(): os._exit(0)
+os.setsid()
+os.execl("./lingers", "lingers")'"#;
+    let lists = format!("./lingers & until test -s pid; do :; done; python3 '{SERVER}' stdio");
     let runs = [
         ("0", lists.as_str()),
-        ("HUP", "wait"),
-        ("INT", "wait"),
-        ("QUIT", "wait"),
-        ("TERM", "wait"),
+        ("HUP", "./lingers"),
+        ("INT", "./lingers"),
+        ("QUIT", "./lingers"),
+        ("TERM", LEAVES),
     ]
     .map(|(signal, server)| {
         let project = Project::new(&format!("stopped-{signal}"), &[]);
@@ -466,6 +487,21 @@ fn a_name_that_any_language_cannot_use_is_refused() {
     }
     project.refuses(1, &[&command("main", "")]);
     project.refuses(2, &[&command("orders", ""), &command("orders", "")]);
+}
+
+#[test]
+fn a_terminal_shows_all_that_a_failing_server_wrote_to_stderr() {
+    let server = "orders=seq 3000 >&2; echo its reason >&2; exit 1";
+    let on_a_terminal = "import os, pty, sys
+pty.spawn(sys.argv[1:], lambda terminal: os.read(terminal, 1024) or sys.exit())";
+    let shown = Command::new("python3")
+        .args(["-c", on_a_terminal, env!("CARGO_BIN_EXE_flong")])
+        .args(["check", "-s", server])
+        .env("TERM", "xterm")
+        .output()
+        .unwrap();
+    let shown = String::from_utf8(shown.stdout).unwrap();
+    assert!(shown.contains("its reason\r\n"), "{shown}");
 }
 
 #[test]
