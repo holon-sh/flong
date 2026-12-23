@@ -8,7 +8,7 @@ use crate::{TARGETS, files, generate, named, strings};
 const ORDERS: &str = include_str!("../../testdata/orders.json");
 
 // read's output is a single string field, so it resolves to its whole result.
-const FILES: &str = r#"[{"name": "read", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}, "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}}]"#;
+const FILES: &str = r##"[{"name": "watch", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "$ref": "#/$defs/Nothing", "$defs": {"Nothing": {"anyOf": [false]}}}}, {"name": "poll", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "anyOf": [false, {"allOf": [false, {}]}]}}, {"name": "read", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}, "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}}]"##;
 
 const LISTS: [(&str, &str); 8] = [
     ("orders", ORDERS),
@@ -552,6 +552,7 @@ async def main():
     read = CallToolResult(content=[], structured_content={"content": "notes"})
     assert await Files(Answering(read)).read(path="a") is read
     await raises_async(FileError, lambda: Files(Answering(CallToolResult(content=[]))).read(path="a"))
+    await raises_async(FileError, lambda: Files(Answering(read)).poll())
     error = raises(AttributeError, lambda: orders.get_paper)
     assert str(error) == "get_paper: no such tool; the tools are get_order(**{count?, orderId}), then(**{})"
     assert [(tool["name"], sorted(tool)) for tool in TOOLS] == [("get_order", ["inputSchema", "name", "outputSchema"]), ("then", ["inputSchema", "name"])]

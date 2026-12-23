@@ -9,7 +9,7 @@ use crate::names::{
 };
 use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
 use crate::share::{
-    Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Returns, Scope, Type,
+    Catalog, DeclarationId, Declarations, EXPORT_NAMES, Field, Merged, Rest, Returns, Scope, Type,
 };
 use crate::tools::{
     Refusal, Tool, Tools, description_lines, encode_tools, paragraphs, plain, section, summary,
@@ -461,6 +461,16 @@ fn closed(value: &Type) -> bool {
     )
 }
 
+fn never(value: &Type, declarations: &Declarations) -> bool {
+    match value {
+        Type::Never => true,
+        Type::Union(items) => items.iter().all(|item| never(item, declarations)),
+        Type::Intersection(items) => items.iter().any(|item| never(item, declarations)),
+        Type::Declared(id) => never(&declarations[*id].value, declarations),
+        _ => false,
+    }
+}
+
 const WIDTH: usize = 80;
 
 fn indent(line: &str) -> usize {
@@ -538,11 +548,17 @@ fn write_method(
     method: &str,
     arguments: &[String],
     returns: &Returns<String>,
+    never: bool,
 ) -> (String, String) {
     let name = quoted(name);
     let call = format!("await self._caller.call_tool({name}, {{**arguments}})");
     let output = format!("Outputs.{method}");
     let (declared, returned, result) = match returns {
+        Returns::Structured(declared) if never => {
+            let reason = quoted("no result satisfies the tool's output schema");
+            let error = format!("ToolError({name}, _complete({name}, {call}), {reason})");
+            (declared.as_str(), output.as_str(), error)
+        }
         Returns::Structured(declared) => {
             let cast = quoted(&output);
             let result = format!("_typing.cast({cast}, _structured({name}, {call}))");
@@ -551,6 +567,7 @@ fn write_method(
         Returns::Result(_) => (RESULT, RESULT, format!("_whole({name}, {call})")),
         Returns::Content => (RESULT, RESULT, format!("_complete({name}, {call})")),
     };
+    let verb = if never { "raise" } else { "return" };
     let signature = |argument: &str, returned: &str| {
         format!("    async def {method}(self, /, **arguments: {argument}) -> {returned}:")
     };
@@ -583,7 +600,7 @@ fn write_method(
     };
     let docstring = docstring(&paragraphs([description_lines(tool), hints]), 8, 0);
     let defined = format!(
-        "{overloads}{}{docstring}\n        return {result}",
+        "{overloads}{}{docstring}\n        {verb} {result}",
         signature(&argument, returned)
     );
     (defined, stub)
@@ -671,7 +688,10 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
             .returns
             .map(|shape| emitter.render(&shape.value, &output));
         let listed = &tools[name];
-        let (defined, stub) = write_method(spelling, name, listed, method, &arguments, &returns);
+        let output = tool.returns.output();
+        let never = output.is_some_and(|shape| never(&shape.value, &catalog.declarations));
+        let (defined, stub) =
+            write_method(spelling, name, listed, method, &arguments, &returns, never);
         body.push(defined);
         declared.push(stub);
         let whole = matches!(returns, Returns::Result(_));
