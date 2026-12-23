@@ -515,8 +515,12 @@ fn an_object_takes_the_keys_that_required_and_patterns_name() {
             r#"{"type": "object", "properties": {"a": {}, "b": {}}, "required": ["b"]}"#,
         ),
         (
-            r#"{"type": "object", "properties": {"a": {}}, "patternProperties": {"^x-": {"type": "string"}}}"#,
+            r#"{"type": "object", "properties": {"a": {}}, "patternProperties": {"^x-": {"$ref": "https://example.com/x"}}}"#,
             r#"{"type": "object", "properties": {"a": {}}, "additionalProperties": true}"#,
+        ),
+        (
+            r#"{"type": "object", "properties": {"a": {}}, "patternProperties": {"^x-": false}, "additionalProperties": false}"#,
+            r#"{"type": "object", "properties": {"a": {}}}"#,
         ),
         (
             r#"{"type": "object", "patternProperties": {"^x-": {"type": "string"}}, "additionalProperties": {"type": "null"}}"#,

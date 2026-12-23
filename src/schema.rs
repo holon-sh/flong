@@ -905,24 +905,22 @@ impl<'a> Parser<'a, '_> {
                 }
             }
         }
-        let mut rest = self.rest(object.get("additionalProperties"), depth)?;
-        if let Some(Value::Object(patterns)) = object.get("patternProperties")
-            && !patterns.is_empty()
-        {
+        let additional = object.get("additionalProperties");
+        let patterns = match object.get("patternProperties") {
+            Some(Value::Object(patterns)) => patterns,
+            _ => &NO_PROPERTIES,
+        };
+        let allows = |schema: &&Value| !matches!(schema, Value::Bool(false));
+        let rest = if !patterns.values().any(|schema| allows(&schema)) {
+            self.rest(additional, depth)?
+        } else if additional.is_none() {
+            Rest::Open(Parsed::new(Kind::Unknown))
+        } else {
             // No target can type the keys that match a pattern apart from the others.
-            let types = patterns
-                .values()
-                .map(|schema| self.parse(schema, depth + 1));
-            let mut types = types.collect::<Result<Vec<_>, _>>()?;
-            rest = Rest::Open(Parsed::new(match rest {
-                Rest::Implicit => Kind::Unknown,
-                Rest::Closed => Kind::Union(types),
-                Rest::Open(value) => {
-                    types.push(value);
-                    Kind::Union(types)
-                }
-            }));
-        }
+            let schemas = patterns.values().chain(additional).filter(allows);
+            let types = schemas.map(|schema| self.parse(schema, depth + 1));
+            Rest::Open(Parsed::new(Kind::Union(types.collect::<Result<_, _>>()?)))
+        };
         let rest = match rest {
             Rest::Implicit if titled => Rest::Closed,
             rest => rest,
