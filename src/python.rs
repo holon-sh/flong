@@ -627,15 +627,13 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     let fields = fields
         .flat_map(|shape| &shape.named)
         .map(|field| field.name.as_str());
-    let mut members = methods
+    let members = methods.iter().map(String::as_str).chain(fields);
+    let members: Vec<&str> = members.chain([class.as_str()]).collect();
+    let shadowed = members
         .iter()
-        .map(String::as_str)
-        .chain(fields)
-        .chain([class.as_str()]);
-    let shadowed = members.any(|name| BUILTINS.contains(&name) || TYPING.contains(&name));
+        .any(|name| BUILTINS.contains(name) || TYPING.contains(name));
     let spelling = if shadowed { QUALIFIED } else { BARE };
-    reserved.push(&class);
-    reserved.extend(methods.iter().map(String::as_str));
+    reserved.extend(members);
     reserved.extend(BUILTINS.iter().chain(&TYPING).copied());
     let mut emitter = Emitter {
         scope: Scope::new(catalog, Allocator::reserving(&reserved)),
