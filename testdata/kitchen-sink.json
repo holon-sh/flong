@@ -33,6 +33,7 @@
         "inherited": {"allOf": [{"$ref": "#/$defs/Base"}]},
         "inheritedOpen": {"allOf": [{"$ref": "#/$defs/Open"}]},
         "requiredEither": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"], "oneOf": [{"required": ["id"]}, {"not": {}}]},
+        "objectMembers": {"type": "object", "properties": {"constructor": {"type": "string"}, "hasOwnProperty": {"type": "string"}, "isPrototypeOf": {"type": "string"}, "propertyIsEnumerable": {"type": "string"}, "toLocaleString": {"type": "string"}, "toString": {"type": "string"}, "valueOf": {"type": "string"}}},
         "conditional": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"], "allOf": [{"if": {}, "then": {"required": ["id"]}}]},
         "endless": {"$ref": "#/$defs/Endless"},
         "pointerEscape": {"$ref": "#/$defs/a~1b~0c"},

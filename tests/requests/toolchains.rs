@@ -176,6 +176,9 @@ export const inheritedWithoutBase: Sink["inherited"] = {};
 export const required: Sink["requiredEither"] = { id: "a" };
 // @ts-expect-error
 export const requiredWithoutId: Sink["requiredEither"] = {};
+export const noObjectMembers: Sink["objectMembers"] = {};
+// @ts-expect-error
+export const numberConstructor: Sink["objectMembers"] = { constructor: 1 };
 export const conditional: Sink["conditional"] = { id: "a" };
 // @ts-expect-error
 export const conditionalWithoutId: Sink["conditional"] = {};
