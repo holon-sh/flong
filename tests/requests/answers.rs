@@ -178,6 +178,10 @@ fn a_reference_to_nothing_types_as_its_schema_without_it() {
             r##"{"$ref": "#/$defs/Settings", "type": "object", "description": "Settings", "properties": {"a": {"type": "string"}}, "required": ["a"]}"##,
             r#"{"type": "object", "description": "Settings", "properties": {"a": {"type": "string"}}, "required": ["a"]}"#,
         ),
+        (
+            r##"{"$ref": "#/nope", "type": "object", "properties": {"next": {"$ref": "#/properties/p"}}}"##,
+            r##"{"type": "object", "properties": {"next": {"$ref": "#/properties/p"}}}"##,
+        ),
     ] {
         for target in TARGETS {
             assert_eq!(

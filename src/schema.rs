@@ -400,7 +400,13 @@ pub fn parse_shape(
         }
     }
     for name in references(root) {
-        parser.resolve(name);
+        if let Some((target, pointer)) = follow(root, name) {
+            let place = parser.place(target, "");
+            let found = &mut parser.references[place];
+            if found.definition.is_empty() {
+                found.definition = pointer;
+            }
+        }
     }
     let value = parser.expand(whole, 0)?;
     let mut named = BTreeMap::new();
@@ -475,6 +481,12 @@ pub fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)
     Some((target, pointer))
 }
 
+/// What a [reference](https://json-schema.org/draft/2020-12/json-schema-core#section-8.2.3.1)
+/// points at in a schema, and the pointer to it.
+fn follow<'a>(root: &'a Value, name: &str) -> Option<(&'a Value, String)> {
+    locate(root, name.strip_prefix('#')?)
+}
+
 /// Each `$ref` in a value, in document order.
 fn references(root: &Value) -> Vec<&str> {
     let (mut found, mut pending) = (Vec::new(), vec![root]);
@@ -493,14 +505,13 @@ fn references(root: &Value) -> Vec<&str> {
     found
 }
 
-/// Each [reference](https://json-schema.org/draft/2020-12/json-schema-core#section-8.2.3.1)
-/// in a schema that points at nothing within it, once, in document order:
-/// the references that parsing the schema leaves out.
+/// Each reference in a schema that points at nothing within it, once, in
+/// document order. Parsing the schema leaves them out, so a value is as loose
+/// as the keywords beside its reference say.
 pub fn unresolved(root: &Value) -> Vec<&str> {
     let mut found = Vec::new();
     for name in references(root) {
-        let resolved = name.strip_prefix('#').and_then(|at| locate(root, at));
-        if resolved.is_none() && !found.contains(&name) {
+        if follow(root, name).is_none() && !found.contains(&name) {
             found.push(name);
         }
     }
@@ -516,20 +527,20 @@ fn combinator(object: &Object) -> Option<(bool, &[Value])> {
         })
 }
 
-fn transparent_references(schema: &Value) -> Vec<&str> {
-    let mut names = Vec::new();
+fn transparent_references(parser: &Parser, schema: &Value) -> Vec<usize> {
+    let mut places = Vec::new();
     let mut pending = vec![schema];
     while let Some(schema) = pending.pop() {
         let Value::Object(object) = schema else {
             continue;
         };
-        if let Some(Value::String(next)) = object.get("$ref") {
-            names.push(next.as_str());
+        if let Some(place) = parser.referenced(object) {
+            places.push(place);
         } else if let Some((_, items)) = combinator(object) {
             pending.extend(items.iter().rev());
         }
     }
-    names
+    places
 }
 
 fn count(text: &str) -> i64 {
@@ -581,9 +592,9 @@ struct Reference<'a> {
     cached: Cached,
 }
 
-struct Frame<'a> {
+struct Frame {
     index: usize,
-    names: Vec<&'a str>,
+    places: Vec<usize>,
     next: usize,
     low: usize,
     alias: bool,
@@ -613,14 +624,13 @@ impl<'a> Parser<'a, '_> {
         })
     }
 
-    fn resolve(&mut self, name: &str) -> Option<usize> {
-        let (target, pointer) = locate(self.root, name.strip_prefix('#')?)?;
-        let id = self.place(target, "");
-        let found = &mut self.references[id];
-        if found.definition.is_empty() {
-            found.definition = pointer;
-        }
-        Some(id)
+    /// The place a schema refers to, unless its reference points at nothing.
+    fn referenced(&self, schema: &Object) -> Option<usize> {
+        let Some(Value::String(name)) = schema.get("$ref") else {
+            return None;
+        };
+        let (target, _) = follow(self.root, name)?;
+        self.located.get(&ptr::from_ref(target)).copied()
     }
 
     fn alias(&self, mut schema: &Value) -> bool {
@@ -628,7 +638,7 @@ impl<'a> Parser<'a, '_> {
             let Value::Object(object) = schema else {
                 return false;
             };
-            if let Some(Value::String(_)) = object.get("$ref") {
+            if self.referenced(object).is_some() {
                 return true;
             }
             match combinator(object) {
@@ -702,13 +712,13 @@ impl<'a> Parser<'a, '_> {
         Ok(value)
     }
 
-    fn frame(&mut self, open: &mut Vec<usize>, reference: usize, target: &'a Value) -> Frame<'a> {
+    fn frame(&mut self, open: &mut Vec<usize>, reference: usize, target: &'a Value) -> Frame {
         open.push(reference);
         let index = open.len();
         self.references[reference].stack_index = index;
         Frame {
             index,
-            names: transparent_references(target),
+            places: transparent_references(self, target),
             next: 0,
             low: usize::MAX,
             alias: self.alias(target),
@@ -719,16 +729,14 @@ impl<'a> Parser<'a, '_> {
         let mut open = Vec::new();
         let mut frames = vec![self.frame(&mut open, reference, target)];
         while let Some(frame) = frames.last_mut() {
-            if let Some(&name) = frame.names.get(frame.next) {
+            if let Some(&next) = frame.places.get(frame.next) {
                 frame.next += 1;
-                if let Some(next) = self.resolve(name) {
-                    let found = &self.references[next];
-                    if found.stack_index != 0 {
-                        frame.low = frame.low.min(found.stack_index);
-                    } else if found.state == State::Unchecked {
-                        let child = self.frame(&mut open, next, found.target);
-                        frames.push(child);
-                    }
+                let found = &self.references[next];
+                if found.stack_index != 0 {
+                    frame.low = frame.low.min(found.stack_index);
+                } else if found.state == State::Unchecked {
+                    let child = self.frame(&mut open, next, found.target);
+                    frames.push(child);
                 }
                 continue;
             }
@@ -785,12 +793,8 @@ impl<'a> Parser<'a, '_> {
             .collect()
     }
 
-    // A reference to nothing in the schema is left out, so the value is as
-    // loose as the keywords beside it say; `unresolved` names each one.
     fn object(&mut self, object: &Object, depth: usize) -> Result<Parsed, Refusal> {
-        if let Some(Value::String(reference)) = object.get("$ref")
-            && let Some(place) = self.resolve(reference)
-        {
+        if let Some(place) = self.referenced(object) {
             return self.expand(place, depth + 1);
         }
         let Some((union, items)) = combinator(object) else {
