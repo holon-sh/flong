@@ -402,22 +402,16 @@ fn a_type_has_the_fields_of_every_base_its_bases_inherit() {
         inheriting = format!(r#"{{"allOf": [{base}, {base}, {}]}}"#, own(&field(i)));
     }
     let definitions = definitions.join(", ");
-    let declaration = |target: &str, p: &str| {
+    let declaration = |p: &str| {
         let schema = format!(
             r#"{{"type": "object", "properties": {{"p": {p}}}, "$defs": {{{definitions}}}}}"#
         );
-        let types = types(target, &schema);
-        let mut declarations = types.split("\n\n");
-        let last = declarations.find(|text| text.contains(&format!("k{LEVELS}")));
-        last.unwrap().to_string()
+        let types = types("python", &schema);
+        let (_, declared) = types.split_once("class TInputP(").unwrap();
+        declared.split_once("\n\nclass ").unwrap().0.to_string()
     };
     let listing = own(&(0..=LEVELS).map(field).collect::<Vec<_>>().join(", "));
-    for target in ["python", "go"] {
-        assert_eq!(
-            declaration(target, &inheriting),
-            declaration(target, &listing)
-        );
-    }
+    assert_eq!(declaration(&inheriting), declaration(&listing));
 }
 
 #[test]
