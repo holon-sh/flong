@@ -10,9 +10,9 @@ const ORDERS: &str = include_str!("../../testdata/orders.json");
 // read's output is a single string field, so it resolves to its whole result.
 const FILES: &str = r#"[{"name": "read", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}, "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}}]"#;
 
-// A server with a tool that must run as an MCP task, and one with only such a
-// tool.
-const JOBS: &str = r#"[{"name": "export", "description": "Exports the jobs.", "inputSchema": {"type": "object", "properties": {"format": {"enum": ["csv", "json"]}}, "required": ["format"]}, "outputSchema": {"type": "object", "properties": {"url": {"type": "string"}, "rows": {"type": "integer"}}, "required": ["url", "rows"]}, "execution": {"taskSupport": "required"}}, {"name": "get_job", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}]"#;
+// export_jobs must run as an MCP task, and its name without the server's word
+// is another tool's. The other list has only such a tool.
+const JOBS: &str = r#"[{"name": "export_jobs", "description": "Exports the jobs.", "inputSchema": {"type": "object", "properties": {"format": {"enum": ["csv", "json"]}}, "required": ["format"]}, "outputSchema": {"type": "object", "properties": {"url": {"type": "string"}, "rows": {"type": "integer"}}, "required": ["url", "rows"]}, "execution": {"taskSupport": "required"}}, {"name": "export", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}]"#;
 const TASKS: &str = r#"[{"name": "export", "inputSchema": {"type": "object"}, "execution": {"taskSupport": "required"}}]"#;
 
 const LISTS: [(&str, &str); 10] = [
@@ -158,7 +158,7 @@ empty(official).any({});
         r#"import { Client as Official } from "@modelcontextprotocol/client";
 import { client } from "./jobs/index.mjs";
 declare const official: Official;
-export const url: Promise<string> = client(official).export({ format: "csv" }).then(file => file.url);
+export const url: Promise<string> = client(official).export_jobs({ format: "csv" }).then(file => file.url);
 "#,
     );
     app.write(
@@ -263,8 +263,8 @@ async def use(client: Client, session: ClientSession) -> float:
     await Shapes(client).choose(id=1)
     await Shapes(client).choose(all=True)
     await Shapes(client).choose()  # type: ignore[call-overload]
-    exported: JobInputs.export = {"format": "csv"}
-    await Jobs(client).export(**exported)  # type: ignore[attr-defined]
+    exported: JobInputs.export_jobs = {"format": "csv"}
+    await Jobs(client).export_jobs(**exported)  # type: ignore[attr-defined]
     return output["total"]
 
 collided: ShapeInputs.collide = {"p": {"e": {"b": {"p": "a"}}}}
@@ -364,9 +364,9 @@ func use(ctx context.Context, session *mcp.ClientSession) (json.Number, error) {
         "jobs/uses.go",
         r#"package jobs
 
-func use(input ExportInput) string {
+func use(input ExportJobsInput) string {
 	var _ string = input.Format
-	return ExportOutput{}.Url
+	return ExportJobsOutput{}.Url
 }
 "#,
     );
@@ -896,18 +896,18 @@ const connect = (messages, capabilities) => client({
 });
 
 const jobs = connect([{ type: "taskCreated", task: {} }, { type: "result", result: { content: [], structuredContent: file } }], capable);
-await jobs.get_job({ id: "1" });
-assert.deepEqual(await jobs.export({ format: "csv" }), file);
-const calls = [[{ name: "get_job", arguments: { id: "1" } }], [{ name: "export", arguments: { format: "csv" } }, { task: {} }]];
+await jobs.export({ id: "1" });
+assert.deepEqual(await jobs.export_jobs({ format: "csv" }), file);
+const calls = [[{ name: "export", arguments: { id: "1" } }], [{ name: "export_jobs", arguments: { format: "csv" } }, { task: {} }]];
 assert.deepEqual(sent, calls);
 
 const failing = connect([{ type: "taskStatus", task: { statusMessage: "the disk is full" } }, { type: "error", error: new Error("Task 1 failed") }], capable);
-await assert.rejects(failing.export({ format: "csv" }), error => error instanceof ToolError && /the disk is full/.test(error.message));
+await assert.rejects(failing.export_jobs({ format: "csv" }), error => error instanceof ToolError && /the disk is full/.test(error.message));
 
 sent.length = 0;
-const refused = error => error instanceof ToolError && error.tool === "export";
-await assert.rejects(connect([], {}).export({ format: "csv" }), refused);
-await assert.rejects(client({ callTool: async params => sent.push([params]) }).export({ format: "csv" }), refused);
+const refused = error => error instanceof ToolError && error.tool === "export_jobs";
+await assert.rejects(connect([], {}).export_jobs({ format: "csv" }), refused);
+await assert.rejects(client({ callTool: async params => sent.push([params]) }).export_jobs({ format: "csv" }), refused);
 assert.deepEqual(sent, []);
 "#,
     );
@@ -916,8 +916,8 @@ assert.deepEqual(sent, []);
     for target in ["python", "go"] {
         let called = calls(target, JOBS);
         let expected = match target {
-            "python" => ("get_job", "get_job"),
-            _ => ("GetJob", "get_job"),
+            "python" => ("export", "export"),
+            _ => ("Export", "export"),
         };
         let expected = BTreeSet::from([(expected.0.to_string(), expected.1.to_string())]);
         assert_eq!(called, expected, "{target}");
@@ -928,7 +928,8 @@ assert.deepEqual(sent, []);
         "tasks.py",
         r#"from jobs import Jobs
 
-assert not hasattr(Jobs(None), "export")
+for name in ["export_jobs", "jobs_export"]:
+    assert not hasattr(Jobs(None), name), name
 "#,
     );
     app.run(installed(".venv/bin/python"), &["tasks.py"]);

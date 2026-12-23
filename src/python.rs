@@ -661,7 +661,10 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         .zip(&methods)
         .partition(|(tool, _)| tools.contains_key(*tool));
     let mut no_such_tool = catalog.no_such_tool(called.iter().copied(), "**");
+    let (mut names, mut unknown) = ("_METHODS", "tool is None");
     if !uncalled.is_empty() {
+        // A name for a tool the client cannot call must not find another tool.
+        (names, unknown) = ("_SHAPES", "tool not in _METHODS");
         let uncalled: Vec<&str> = uncalled.iter().map(|(_, method)| method.as_str()).collect();
         no_such_tool += &format!(
             "; this client cannot call a tool that must run as an MCP task (execution.taskSupport \"required\"): {}",
@@ -670,7 +673,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     }
     let no_such_tool = quoted(&format!(": {no_such_tool}"));
     let mut body = vec![format!(
-        "class {class}:\n    def __init__(self, caller: Caller) -> None:\n        self._caller = caller\n\n    def __getattr__(self, name: _builtins.str) -> _typing.Any:\n        tool = name if name in _METHODS else _named(name, _METHODS)\n        if tool is None:\n            raise _builtins.AttributeError(name + {no_such_tool})\n        return _builtins.getattr(self, _METHODS[tool])"
+        "class {class}:\n    def __init__(self, caller: Caller) -> None:\n        self._caller = caller\n\n    def __getattr__(self, name: _builtins.str) -> _typing.Any:\n        tool = name if name in _METHODS else _named(name, {names})\n        if {unknown}:\n            raise _builtins.AttributeError(name + {no_such_tool})\n        return _builtins.getattr(self, _METHODS[tool])"
     )];
     let mut declared = vec![format!(
         "class {class}:\n    def __init__(self, caller: Caller) -> None: ..."
@@ -737,10 +740,14 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         .iter()
         .map(|(tool, method)| format!("{}: {}", quoted(tool), quoted(method)))
         .collect();
+    let uncalled = uncalled
+        .iter()
+        .map(|(tool, _)| format!("\n\n_SHAPES[{}] = {{}}", quoted(tool)));
     let methods = format!(
-        "_SERVER = {}\n_METHODS: _builtins.dict[_builtins.str, _builtins.str] = {{{}}}\n\n{NAMED}",
+        "_SERVER = {}\n_METHODS: _builtins.dict[_builtins.str, _builtins.str] = {{{}}}\n\n{NAMED}{}",
         quoted(name),
-        entries.join(", ")
+        entries.join(", "),
+        uncalled.collect::<String>()
     );
     let mut module = vec![imports.as_str()];
     module.extend(types.iter().chain(&exports).map(String::as_str));
