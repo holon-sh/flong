@@ -1,11 +1,18 @@
 [
+    {"name": "notify", "inputSchema": {"type": "object", "properties": {"message": {"type": "string"}}, "required": ["message"], "oneOf": [
+        {"type": "object", "properties": {"email": {"type": "string"}}, "required": ["email"]},
+        {"type": "object", "properties": {"phone": {"type": "string"}}, "required": ["phone"]}]}},
     {"name": "choose", "inputSchema": {"type": "object", "anyOf": [
         {"anyOf": [
             {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
             {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}]},
         {"type": "object", "properties": {"all": {"const": true}}, "required": ["all"]}]}},
+    {"name": "swap", "inputSchema": {"type": "object", "properties": {"p": {"$ref": "#/$defs/Item"}, "q": {"$ref": "#/$defs/InputItem"}}, "$defs": {
+        "Item": {"type": "object", "properties": {"a": {"type": "string"}}},
+        "InputItem": {"type": "object", "properties": {"b": {"type": "string"}}}}}},
     {"name": "collide", "inputSchema": {"type": "object", "properties": {
         "p": {"title": "AB", "type": "object", "properties": {
             "e": {"title": "A", "type": "object", "properties": {
-                "b": {"type": "object", "properties": {"p": {"type": "string"}}}}}}}}}}
+                "b": {"type": "object", "properties": {"p": {"type": "string"}}}}}}}}}},
+    {"name": "seek", "inputSchema": {"type": "object", "properties": {"offset": {"enum": [0, 9223372036854775808, -9223372036854775808]}}}}
 ]

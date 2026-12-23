@@ -20,7 +20,8 @@ use crate::{Failure, project, shell};
 pub struct Server<'a> {
     given: Option<&'a str>,
     word: &'a str,
-    source: Source<'a>,
+    /// None when `word` is a command.
+    url: Option<String>,
 }
 
 pub struct Listed {
@@ -28,26 +29,33 @@ pub struct Listed {
     pub tools: Tools,
 }
 
-enum Source<'a> {
-    Url(String),
-    Command(&'a str),
-}
-
 pub struct Tools {
-    json: String,
-    count: usize,
+    listed: Vec<Box<RawValue>>,
 }
 
 impl Tools {
     pub fn count(&self) -> String {
-        shell::count(self.count, "tool")
+        shell::count(self.listed.len(), "tool")
     }
 }
 
 impl Display for Tools {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        formatter.write_str(&self.json)
+        let json = serde_json::to_string(&self.listed).map_err(|_| fmt::Error)?;
+        formatter.write_str(&json)
     }
+}
+
+/// See [scheme](https://www.rfc-editor.org/rfc/rfc3986#section-3.1).
+fn url(source: &str) -> Option<String> {
+    if has_port(source) {
+        return Some(format!("http://{source}"));
+    }
+    let (scheme, rest) = source.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    ["http", "https"]
+        .contains(&scheme.as_str())
+        .then(|| format!("{scheme}://{rest}"))
 }
 
 fn has_port(source: &str) -> bool {
@@ -111,13 +119,7 @@ impl<'a> Server<'a> {
         Ok(Server {
             given,
             word: source,
-            source: if source.starts_with("http://") || source.starts_with("https://") {
-                Source::Url(source.into())
-            } else if has_port(source) {
-                Source::Url(format!("http://{source}"))
-            } else {
-                Source::Command(source)
-            },
+            url: url(source),
         })
     }
 
@@ -146,12 +148,10 @@ impl<'a> Server<'a> {
     }
 
     fn tools(&self) -> Result<(Tools, String), String> {
-        let url = match &self.source {
-            Source::Command(command) => {
-                return list_command(command)
-                    .map_err(|error| format!("{command}: {}", reason(error.as_ref(), None)));
-            }
-            Source::Url(url) => url.as_str(),
+        let Some(url) = &self.url else {
+            let command = self.word;
+            return list_command(command)
+                .map_err(|error| format!("{command}: {}", reason(error.as_ref(), None)));
         };
         let variable = self
             .given
@@ -248,7 +248,8 @@ impl Transport<'_, '_> {
                     .and_then(|value| value.to_str().ok())
                     .unwrap_or("no content type")
                     .to_owned();
-                match kind.split(';').next().map(str::trim) {
+                // See [media type](https://www.rfc-editor.org/rfc/rfc9110#section-8.3.1).
+                match kind.to_ascii_lowercase().split(';').next().map(str::trim) {
                     Some("application/json") => {
                         let mut body = Some(response.bytes()?.to_vec());
                         answer(id, method, || Ok(body.take()), |_| Ok(()))
@@ -288,10 +289,7 @@ fn list(transport: &mut Transport) -> Result<(Tools, String), Box<dyn Error>> {
         let page: Page = parse("tools/list", &transport.call(id, "tools/list", params)?)?;
         tools.extend(page.tools);
         let Some(cursor) = page.next_cursor else {
-            let count = tools.len();
-            let tools: Vec<&str> = tools.iter().map(|tool| tool.get()).collect();
-            let json = format!("[{}]", tools.join(","));
-            return Ok((Tools { json, count }, initialized.server_info.name));
+            return Ok((Tools { listed: tools }, initialized.server_info.name));
         };
         params = json!({"cursor": cursor});
     }

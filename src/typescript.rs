@@ -5,7 +5,7 @@ use crate::hints::legend;
 use crate::json::quoted;
 use crate::names::Allocator;
 use crate::schema::{Literal, LiteralKind};
-use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Returns, Scope, Type};
+use crate::share::{Catalog, EXPORT_NAMES, Field, Rest, Returns, Scope, Shape, Type};
 use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, section, summary};
 
 const INDEX: &str = "// client(caller).<tool>(Inputs[tool]) resolves to Outputs[tool] and throws ToolError if the tool fails. Full docs: client.d.mts.
@@ -114,18 +114,15 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
                     out.push('?');
                 }
             }
-            let separator = if prefix.is_empty() { "..." } else { ", ..." };
-            match rest {
-                Rest::Closed => {}
-                Rest::Implicit => {
-                    out.push_str(separator);
-                    out.push_str("unknown[]");
-                }
-                Rest::Open(value) => {
-                    out.push_str(separator);
-                    write_type(out, value, scope);
-                    out.push_str("[]");
-                }
+            let rest = match rest {
+                Rest::Closed => None,
+                Rest::Implicit => Some(&Type::Unknown),
+                Rest::Open(value) => Some(&**value),
+            };
+            if let Some(rest) = rest {
+                out.push_str(if prefix.is_empty() { "..." } else { ", ..." });
+                write_type(out, rest, scope);
+                out.push_str("[]");
             }
             out.push(']');
         }
@@ -184,23 +181,26 @@ fn tagged(tags: &[impl AsRef<str>]) -> Vec<String> {
 
 // A doc comment on one line if it has one, else with each on a line of its own.
 fn write_comment(out: &mut String, indent: &str, lines: &[String]) {
-    let lines: Vec<String> = lines
-        .iter()
-        .map(|line| line.replace("*/", "*\\/"))
-        .collect();
-    match lines.as_slice() {
+    match lines {
         [] => {}
         [line] => {
-            let _ = writeln!(out, "{indent}/** {line} */");
+            let _ = writeln!(out, "{indent}/** {} */", escaped(line));
         }
-        lines => {
-            let _ = writeln!(out, "{indent}/**");
-            for line in lines {
-                let _ = writeln!(out, "{indent} * {line}");
-            }
-            let _ = writeln!(out, "{indent} */");
-        }
+        lines => write_block(out, indent, lines),
     }
+}
+
+fn write_block(out: &mut String, indent: &str, lines: &[String]) {
+    let _ = writeln!(out, "{indent}/**");
+    for line in lines {
+        let space = if line.is_empty() { "" } else { " " };
+        let _ = writeln!(out, "{indent} *{space}{}", escaped(line));
+    }
+    let _ = writeln!(out, "{indent} */");
+}
+
+fn escaped(line: &str) -> String {
+    line.replace("*/", "*\\/")
 }
 
 fn indented(text: &str) -> String {
@@ -216,12 +216,6 @@ fn write_list(out: &mut String, items: &[Type], separator: &str, scope: &Scope) 
         write_type(out, item, scope);
     }
     out.push(')');
-}
-
-fn write_summary(out: &mut String, tool: &Tool) {
-    // Each hint that holds for the tool is a TSDoc modifier tag.
-    let lines = [Vec::from_iter(summary(tool)), tagged(&tool.hints.held())].concat();
-    write_comment(out, "  ", &lines);
 }
 
 fn write_doc(out: &mut String, name: &str, tool: &Tool, whole: bool) {
@@ -252,12 +246,8 @@ fn write_doc(out: &mut String, name: &str, tool: &Tool, whole: bool) {
     if lines.is_empty() {
         return;
     }
-    out.push_str("  /**\n");
-    for line in &lines {
-        let line = format!("   * {}", line.replace("*/", "*\\/"));
-        let _ = writeln!(out, "{}", line.trim_end());
-    }
-    let _ = writeln!(out, "   */\n  {}: Client[{}];", key(name), quoted(name));
+    write_block(out, "  ", &lines);
+    let _ = writeln!(out, "  {}: Client[{}];", key(name), quoted(name));
 }
 
 fn result(tool: &crate::share::Tool) -> (bool, Option<&Type>) {
@@ -266,68 +256,63 @@ fn result(tool: &crate::share::Tool) -> (bool, Option<&Type>) {
 }
 
 fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
-    let mut types = String::new();
+    let [mut inputs, mut outputs, mut types, mut docs]: [String; 4] = Default::default();
+    let [mut input_types, mut output_types]: [String; 2] = Default::default();
     let mut imported = vec!["Inputs", "Outputs"];
-    let mut exports = EXPORT_NAMES.map(|name| format!("export interface {name} {{\n"));
-    let mut docs = String::from("export interface Docs {\n");
     let shared = catalog.tools.values().map(result).find(|shared| {
         let tools = catalog.tools.values().map(result);
         let tools = tools.filter(|result| result == shared).count();
         tools > 1 && tools * 2 > catalog.tools.len()
     });
-    let mut heritage = String::new();
+    let (mut listed, mut heritage) = (Vec::new(), None);
     for (name, tool) in &catalog.tools {
-        let listed = Some(result(tool)) != shared;
-        write_summary(&mut exports[0], &tools[name]);
-        let whole = matches!(tool.returns, Returns::Result(_));
-        write_doc(&mut docs, name, &tools[name], whole);
-        for (index, shape) in tool.shapes().enumerate() {
+        let (key, listing, result) = (key(name), &tools[name], result(tool));
+        // Each hint that holds for the tool is a TSDoc modifier tag.
+        let hints = tagged(&listing.hints.held());
+        let lines = [Vec::from_iter(summary(listing)), hints].concat();
+        write_comment(&mut inputs, "  ", &lines);
+        write_doc(&mut docs, name, listing, result.0);
+        let mut write_shape = |shape: &Shape, named: &mut String| {
             for &id in &shape.declared {
                 imported.push(scope.name(id));
                 let _ = write!(types, "export type {} = ", scope.name(id));
                 write_type(&mut types, &catalog.declarations[id].value, scope);
                 types.push_str(";\n");
             }
-            let name = key(name);
+            if !shape.named.is_empty() {
+                let _ = write!(named, "  {key}: ");
+                write_object(named, &shape.named, None, scope);
+                named.push_str(";\n");
+            }
             let mut value = String::new();
             write_type(&mut value, &shape.value, scope);
-            if whole && index == 1 {
-                value = format!("ContentResult & {{ structuredContent: {value} }}");
-            }
-            if index == 0 || listed {
-                let _ = writeln!(exports[index], "  {name}: {};", indented(&value));
-            } else {
-                heritage = value;
-            }
-            if shape.named.is_empty() {
-                continue;
-            }
-            let _ = write!(exports[index + 2], "  {name}: ");
-            write_object(&mut exports[index + 2], &shape.named, None, scope);
-            exports[index + 2].push_str(";\n");
-        }
-        if let Returns::Content = tool.returns {
-            if listed {
-                let _ = writeln!(exports[1], "  {}: ContentResult;", key(name));
-            } else {
-                heritage = "ContentResult".into();
-            }
-        }
-    }
-    if shared.is_some() {
-        let listed = catalog
-            .tools
-            .iter()
-            .filter(|(_, tool)| Some(result(tool)) != shared);
-        let listed: Vec<String> = listed.map(|(name, _)| quoted(name)).collect();
-        let tools = match listed.as_slice() {
-            [] => "keyof Inputs".to_string(),
-            listed => format!("Exclude<keyof Inputs, {}>", listed.join(" | ")),
+            value
         };
-        let heritage = format!("Outputs extends Record<{tools}, {heritage}>");
-        exports[1] = exports[1].replacen("Outputs", &heritage, 1);
+        let input = write_shape(&tool.input, &mut input_types);
+        let _ = writeln!(inputs, "  {key}: {};", indented(&input));
+        let output = match &tool.returns {
+            Returns::Structured(output) => write_shape(output, &mut output_types),
+            Returns::Result(output) => {
+                let output = write_shape(output, &mut output_types);
+                format!("ContentResult & {{ structuredContent: {output} }}")
+            }
+            Returns::Content => "ContentResult".into(),
+        };
+        if shared == Some(result) {
+            heritage = Some(output);
+        } else {
+            listed.push(quoted(name));
+            let _ = writeln!(outputs, "  {key}: {};", indented(&output));
+        }
     }
-    let [inputs, outputs, input_types, output_types] = exports.map(|export| export + "}\n");
+    let heritage = match (heritage, listed.as_slice()) {
+        (None, _) => String::new(),
+        (Some(output), []) => format!(" extends Record<keyof Inputs, {output}>"),
+        (Some(output), listed) => {
+            let listed = listed.join(" | ");
+            format!(" extends Record<Exclude<keyof Inputs, {listed}>, {output}>")
+        }
+    };
     let imported = imported.join(", ");
     let untyped = catalog
         .tools
@@ -340,9 +325,11 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
         .unwrap_or_default();
     [
         format!(
-            "import type {{ {imported} }} from \"./index.mjs\";\n{CLIENT_TYPES}{input_types}{output_types}{docs}}}\n"
+            "import type {{ {imported} }} from \"./index.mjs\";\n{CLIENT_TYPES}export interface InputTypes {{\n{input_types}}}\nexport interface OutputTypes {{\n{output_types}}}\nexport interface Docs {{\n{docs}}}\n"
         ),
-        format!("{INDEX}{content_result}{legend}{inputs}{outputs}{types}"),
+        format!(
+            "{INDEX}{content_result}{legend}export interface Inputs {{\n{inputs}}}\nexport interface Outputs{heritage} {{\n{outputs}}}\n{types}"
+        ),
     ]
 }
 

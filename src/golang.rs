@@ -1,7 +1,7 @@
 use std::fmt::Write;
 use std::slice;
 
-use crate::generate::Files;
+use crate::generate::{Files, documentation};
 use crate::hints::legend;
 use crate::json::{Value, encode, quoted};
 use crate::names::{
@@ -11,7 +11,7 @@ use crate::schema::{self, Kind as Schema, LiteralKind, Parsed};
 use crate::share::{
     Catalog, Declaration, DeclarationId, Declarations, Field, Merged, Rest, Returns, Scope, Type,
 };
-use crate::tools::{Doc, Refusal, Tools, doc, paragraphs, plain, section};
+use crate::tools::{Refusal, Tools, paragraphs, plain};
 
 const RAW_MESSAGE: &str = "json.RawMessage";
 
@@ -107,6 +107,10 @@ func Text(result *mcp.CallToolResult) string {
 
 const CALL: &str = "
 func call(ctx context.Context, caller Caller, name string, input any) (*mcp.CallToolResult, error) {
+	// A nil map or json.RawMessage would go out as null, which is not an object.
+	if value := reflect.ValueOf(input); value.Kind() != reflect.Struct && value.IsZero() {
+		input = struct{}{}
+	}
 	result, err := caller.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: input})
 	if err != nil {
 		return nil, err
@@ -199,9 +203,12 @@ fn fixed(value: &Type) -> Option<&'static str> {
     }
 }
 
-fn alternative(value: &Type) -> (Option<&Type>, bool) {
+fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t Type>, bool) {
     let items = match value.unwrapped() {
         Type::Union(items) => items,
+        Type::Intersection(items) if let Some(part) = declarations.part(items) => {
+            return alternative(part, declarations);
+        }
         value => return (Some(value), false),
     };
     let (mut chosen, mut nullable) = (None, false);
@@ -211,7 +218,7 @@ fn alternative(value: &Type) -> (Option<&Type>, bool) {
         {
             nullable = true;
         } else if *item != Type::Never {
-            let (Some(value), item_nullable) = alternative(item) else {
+            let (Some(value), item_nullable) = alternative(item, declarations) else {
                 return (None, false);
             };
             let same = |chosen: &Type| {
@@ -231,14 +238,14 @@ fn struct_fields<'t>(
     value: &'t Type,
     declarations: &'t Declarations,
     expand: bool,
-) -> Option<Vec<&'t Field>> {
+) -> Option<Vec<(&'t Field, bool)>> {
     let items = match value {
         Type::Object { .. } => slice::from_ref(value),
         Type::Intersection(items) => items,
         _ => return None,
     };
     let Merged { fields, open } = declarations.merged(items, |base| expand && !base.cyclic)?;
-    go_struct(fields.iter().map(|field| field.name.as_str()), open).then_some(fields)
+    go_struct(fields.iter().map(|(field, _)| field.name.as_str()), open).then_some(fields)
 }
 
 struct Writer<'s> {
@@ -261,7 +268,7 @@ impl Writer<'_> {
     }
 
     fn kind(&mut self, value: &Type, expand: bool) -> Kind {
-        let (chosen, nullable) = alternative(value);
+        let (chosen, nullable) = alternative(value, self.scope.declarations);
         let form = match chosen {
             Some(Type::Declared(id)) => {
                 let mut kind = self.declared(*id);
@@ -283,7 +290,7 @@ impl Writer<'_> {
     }
 
     fn write_type(&mut self, value: &Type, expand: bool, indent: &str) -> String {
-        match alternative(value).0 {
+        match alternative(value, self.scope.declarations).0 {
             Some(Type::Declared(id)) => self.scope.name(*id).into(),
             Some(Type::Array(item)) => format!("[]{}", self.write_element(item, expand, indent)),
             Some(value) if let Some(item) = value.map_value() => {
@@ -309,13 +316,13 @@ impl Writer<'_> {
         format!("{pointer}{}", self.write_type(value, expand, indent))
     }
 
-    fn write_struct(&mut self, fields: &[&Field], expand: bool, indent: &str) -> String {
+    fn write_struct(&mut self, fields: &[(&Field, bool)], expand: bool, indent: &str) -> String {
         let mut names = Allocator::default();
         let mut rows = Vec::with_capacity(fields.len());
-        for field in fields {
+        for &(field, required) in fields {
             let kind = self.kind(&field.value, expand);
             let text = self.write_type(&field.value, expand, &format!("{indent}\t"));
-            let (text, omitted) = match (kind.form, field.required, kind.nullable) {
+            let (text, omitted) = match (kind.form, required, kind.nullable) {
                 (Form::Raw, _, _) => (text, "omitempty"),
                 (_, false, true) => {
                     self.optional = true;
@@ -326,7 +333,7 @@ impl Writer<'_> {
                 (_, true, false) if kind.cyclic => (format!("*{text}"), ""),
                 (_, true, false) => (text, ""),
             };
-            let tag = if field.required {
+            let tag = if required {
                 field.name.clone()
             } else {
                 format!("{},{omitted}", field.name)
@@ -388,6 +395,9 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> St
     if structured {
         imports.push("\"fmt\"");
     }
+    if !tools.is_empty() {
+        imports.push("\"reflect\"");
+    }
     imports.push("\"strings\"");
     let legend = legend(tools, "Each method's doc lists under Hints", "");
     let mut client = format!(
@@ -426,22 +436,7 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> St
                 "",
             ),
         };
-        let Doc {
-            description,
-            hints,
-            arguments,
-            returns,
-        } = doc(tool);
-        let lines = paragraphs([
-            description,
-            section(&["Arguments:"], &arguments, |note| {
-                format!("  - {}: {}", note.path, note.text())
-            }),
-            section(&["Returns:"], &returns, |note| {
-                format!("  - {within}{}: {}", note.path, note.text())
-            }),
-            section(&["Hints:"], &hints, |hint| format!("  - {hint}")),
-        ]);
+        let lines = documentation(tool, "Arguments:", "  - ", within);
         let lead = vec![format!("{method} calls the {} tool.", plain(name))];
         let lines = if lines.is_empty() {
             lines

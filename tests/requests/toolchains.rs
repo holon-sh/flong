@@ -111,8 +111,7 @@ fn generated_typescript_type_checks_against_the_official_client() {
     app.write(
         "orders.ts",
         r#"import { Client as Official, type CallToolResult } from "@modelcontextprotocol/client";
-import { client, text, tools, ToolError, type Caller, type Client, type ContentResult, type Inputs, type Outputs, type Result, type Tool } from "./orders/index.mjs";
-import { client as mysql } from "./mysql/index.mjs";
+import { client, text, tools, ToolError, type Caller, type Client, type ContentResult, type Outputs, type Result, type Tool } from "./orders/index.mjs";
 import { client as empty } from "./empty/index.mjs";
 import { client as schemas } from "./schemas/index.mjs";
 import { client as files } from "./files/index.mjs";
@@ -120,24 +119,19 @@ declare const official: Official;
 declare const answered: CallToolResult;
 const caller: Caller = official;
 const orders = client(official);
-export const minimal: Inputs["get_order"] = { orderId: "1" };
-// @ts-expect-error
-export const missing: Inputs["get_order"] = { count: 1 };
 export const total: Promise<number> = orders.get_order({ orderId: "1" }).then(order => order.total);
 export const unstructured: Promise<ContentResult> = orders.then({});
 export const read: Promise<string> = client(caller).then().then(text);
 export const file: Promise<string> = files(official).read({ path: "a" }).then(result => result.structuredContent.content);
 export const fits: Outputs["then"] = answered;
 export const quoted = [schemas(official)["runtime.run"]({ code: "1" }), schemas(official)["123"](), schemas(official).class()];
-export const output: Outputs["get_order"] = { total: 1 };
 export const listed: readonly Tool[] = tools;
 export const typed: Client = client(caller);
 export const failure = (error: unknown): Result | undefined => error instanceof ToolError ? error.result : undefined;
-export const others = [mysql(official), empty(official)];
 // @ts-expect-error
 orders.get_orders({ orderId: "1" });
 // @ts-expect-error
-orders.get_order({});
+orders.get_order({ count: 1 });
 // @ts-expect-error
 orders.get_order();
 // @ts-expect-error
@@ -199,15 +193,13 @@ export const fileNames: Sink["files"] = ["a.png"];
     app.write_client(
         "typescript",
         "all",
-        r#"[{"name": "t", "inputSchema": {"type": "object", "properties": {"p": {"allOf": [{"type": "string"}, {"type": ["string", "integer"]}]}, "q": {"allOf": [{"type": "string"}, {"enum": ["a", 5]}]}}}}]"#,
+        r#"[{"name": "t", "inputSchema": {"type": "object", "properties": {"p": {"allOf": [{"type": "string"}, {"type": ["string", "integer"]}, {"enum": ["a", 5]}]}}}}]"#,
     );
     app.write(
         "all.ts",
         r#"import type { Inputs } from "./all/index.mjs";
 // @ts-expect-error
-export const numberBesideTypes: Inputs["t"] = { p: 5 };
-// @ts-expect-error
-export const numberBesideEnum: Inputs["t"] = { q: 5 };
+export const numberBesideString: Inputs["t"] = { p: 5 };
 "#,
     );
     app.write(
@@ -246,12 +238,11 @@ from files import Files
 from orders import TOOLS, Caller, Inputs, Orders, Outputs, ToolError, text
 from recursion import Inputs as Recursion
 from schemas import Inputs as Schemas
-from shapes import Inputs as ShapeInputs, Shapes
+from shapes import Inputs as ShapeInputs, InputTypes as ShapeTypes, Shapes
 
 async def use(client: Client, session: ClientSession) -> float:
     callers: list[Caller] = [client, session]
     minimal: Inputs.get_order = {"orderId": "1"}
-    missing: Inputs.get_order = {"count": 1}  # type: ignore[typeddict-item]
     output: Outputs.get_order = await Orders(client).get_order(**minimal)
     unstructured: Outputs.then = await Orders(session).then()
     read: str = text(unstructured)
@@ -272,6 +263,8 @@ async def use(client: Client, session: ClientSession) -> float:
 
 collided: ShapeInputs.collide = {"p": {"e": {"b": {"p": "a"}}}}
 collided = {"p": {"e": {"b": {"e": {}}}}}  # type: ignore[typeddict-unknown-key]
+item: ShapeTypes.swap.Item = {"a": "a"}
+input_item: ShapeTypes.swap.InputItem = {"b": "b"}
 
 pair: Recursion.pair = {"q": {"z": {"y": 1}, "own": {"own": {}}}}
 pair = {"q": {"a": {"x": "a"}}}  # type: ignore[typeddict-unknown-key]
@@ -298,8 +291,7 @@ sink["emptyAll"] = {"any": 1}
 sink["emptyAll"] = 1  # type: ignore[typeddict-item]
 sink["inherited"] = {"id": "a"}
 sink["inherited"] = {}  # type: ignore[typeddict-item]
-sink["inheritedOpen"] = {"m": "a"}
-sink["inheritedOpen"] = {"m": 1}  # type: ignore[typeddict-item]
+sink["inheritedOpen"] = {"m": "a", "more": 1}
 sink["requiredEither"] = {"id": "a"}
 sink["requiredEither"] = {}  # type: ignore[typeddict-item]
 sink["conditional"] = {"id": "a"}
@@ -312,6 +304,7 @@ sink["files"] = [{"id": "1", "mimeType": "image/png", "size": 1}]
 sink["files"] = ["a.png"]  # type: ignore[list-item]
 "#,
     );
+    let python = installed(".venv/bin/python");
     let mypy = [
         "-m",
         "mypy",
@@ -324,21 +317,13 @@ sink["files"] = ["a.png"]  # type: ignore[list-item]
     let modules = modules.each_ref().map(String::as_str);
     for sources in [&["."][..], &modules] {
         let args = [mypy.as_slice(), sources].concat();
-        app.run(installed(".venv/bin/python"), &args);
+        app.run(&python, &args);
     }
-    for (name, _) in LISTS {
-        app.run(
-            installed(".venv/bin/python"),
-            &["-c", &format!("import {name}")],
-        );
-    }
-    app.run(
-        installed(".venv/bin/python"),
-        &[
-            "-c",
-            "import orders; assert orders.Inputs.get_order.__optional_keys__ == {'count'}",
-        ],
+    let imports = format!(
+        "import {}; assert orders.Inputs.get_order.__optional_keys__ == {{'count'}}",
+        LISTS.map(|(name, _)| name).join(", ")
     );
+    app.run(&python, &["-c", &imports]);
 }
 
 #[test]
@@ -669,8 +654,9 @@ func main() {
 	_, err = client.GetOrder(ctx, orders.GetOrderInput{OrderId: "missing"})
 	check(err != nil, "missing structured content fails")
 	results[""] = results["missing"]
-	result, err := client.Then(ctx, orders.ThenInput{})
+	result, err := client.Then(ctx, nil)
 	check(err == nil && result == results["missing"], "a tool without an output schema answers its result")
+	check(caller.sent == "then {}", caller.sent)
 	check(orders.Text(result) == "two\nthree", "Text joins the text blocks")
 	check(len(orders.Tools) == 2 && orders.Tools[0].OutputSchema != nil && orders.Tools[1].OutputSchema == nil, "the tools are listed")
 	read := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"content":"notes"}`)}

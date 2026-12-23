@@ -40,8 +40,16 @@ _library.flong_run.restype = _Outcome
 _library.flong_free.argtypes = [_Outcome]
 
 
+def _plain(value: object) -> object:
+    if isinstance(value, Mapping):
+        return dict(value)
+    if isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray, memoryview)):
+        return list(value)
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+
 def _run(request: Mapping[str, object]) -> str:
-    data = json.dumps(request).encode()
+    data = json.dumps(request, default=_plain).encode()
     outcome = _library.flong_run(data, len(data))
     text = ctypes.string_at(outcome.text, outcome.length).decode()
     _library.flong_free(outcome)
