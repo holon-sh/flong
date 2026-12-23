@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::{mem, ptr};
 
-use crate::generate::Files;
+use crate::generate::{Files, documentation};
 use crate::hints::legend;
 use crate::json::quoted;
 use crate::names::{
@@ -12,8 +12,7 @@ use crate::share::{
     Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Returns, Scope, Type,
 };
 use crate::tools::{
-    Doc, Refusal, Tool, Tools, description_lines, doc, encode_tools, paragraphs, plain, section,
-    summary,
+    Refusal, Tool, Tools, description_lines, encode_tools, paragraphs, plain, section, summary,
 };
 
 pub const KEYWORDS: [&str; 35] = [
@@ -590,27 +589,9 @@ fn write_method(
     (defined, stub)
 }
 
-// A Docs member for the method: the tool's description, a note on each
-// argument and each field of its result, then its hints.
 fn write_doc(method: &str, tool: &Tool, whole: bool) -> Option<String> {
-    let Doc {
-        description,
-        hints,
-        arguments,
-        returns,
-    } = doc(tool);
     let within = if whole { "structured_content." } else { "" };
-    let lines = paragraphs([
-        description,
-        section(&["Args:"], &arguments, |n| {
-            format!("    {}: {}", n.path, n.text())
-        }),
-        section(&["Returns:"], &returns, |n| {
-            format!("    {within}{}: {}", n.path, n.text())
-        }),
-        section(&["Hints:"], &hints, |h| format!("    {h}")),
-    ]);
-    let docstring = docstring(&lines, 4, 4);
+    let docstring = docstring(&documentation(tool, "Args:", "    ", within), 4, 4);
     (!docstring.is_empty()).then(|| format!("    {method} = _Client.{method}{docstring}"))
 }
 
