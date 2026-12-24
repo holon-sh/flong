@@ -73,11 +73,11 @@ const send = async (caller, params) => {
   const tasks = caller.experimental?.tasks;
   if (typeof tasks?.callToolStream !== "function") refuse("the caller has no experimental.tasks.callToolStream");
   if (!caller.getServerCapabilities?.()?.tasks?.requests?.tools?.call) refuse("the server declares no tasks.requests.tools.call");
-  let task;
+  let reason;
   for await (const message of tasks.callToolStream(params, undefined, { task: {} })) {
-    if (message.type === "taskStatus") task = message.task;
+    if (message.type === "taskStatus" && ["failed", "cancelled"].includes(message.task.status)) reason = message.task.statusMessage;
     if (message.type === "result") return message.result;
-    if (message.type === "error") throw new ToolError(name, undefined, task?.statusMessage || message.error.message);
+    if (message.type === "error") throw new ToolError(name, undefined, reason || message.error.message);
   }
   throw new ToolError(name, undefined, "the task ended without a result");
 };

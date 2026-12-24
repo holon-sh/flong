@@ -911,8 +911,10 @@ assert.deepEqual(await jobs.export_jobs({ format: "csv" }), file);
 const calls = [[{ name: "export", arguments: { id: "1" } }], [{ name: "export_jobs", arguments: { format: "csv" } }, { task: {} }]];
 assert.deepEqual(sent, calls);
 
-const failing = connect([{ type: "taskStatus", task: { statusMessage: "the disk is full" } }, { type: "error", error: new Error("Task 1 failed") }], capable);
-await assert.rejects(failing.export_jobs({ format: "csv" }), error => error instanceof ToolError && /the disk is full/.test(error.message));
+for (const [status, reason] of [["failed", /the disk is full/], ["cancelled", /the disk is full/], ["working", /connection closed/]]) {
+  const failing = connect([{ type: "taskStatus", task: { status, statusMessage: "the disk is full" } }, { type: "error", error: new Error("connection closed") }], capable);
+  await assert.rejects(failing.export_jobs({ format: "csv" }), error => error instanceof ToolError && reason.test(error.message), status);
+}
 
 sent.length = 0;
 const refused = error => error instanceof ToolError && error.tool === "export_jobs";
