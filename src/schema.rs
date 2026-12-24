@@ -1,13 +1,13 @@
 use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::ptr;
 use std::rc::Rc;
+use std::{ptr, slice};
 
-use crate::json::{Object, Value, encode};
+use crate::json::{Object, Reader, Value, encode};
 use crate::names::Map;
 use crate::sha256;
-use crate::tools::{Refusal, refuse, tags};
+use crate::tools::{Refusal, branches, referenced, refuse, tags};
 
 pub const DEPTH_LIMIT: usize = 128;
 
@@ -22,7 +22,18 @@ pub struct Parsed {
 
 struct Node {
     kind: Kind,
+    detail: Detail,
+    types: u8,
     digest: OnceCell<[u8; 32]>,
+    tags: Vec<String>,
+}
+
+/// How much a type says of a value.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Detail {
+    Nothing,
+    JsonType,
+    Contents,
 }
 
 pub enum Kind {
@@ -115,14 +126,50 @@ impl Parsed {
         Parsed {
             definition: String::new(),
             node: Rc::new(Node {
+                detail: kind.detail(),
+                types: kind.types(),
                 kind,
                 digest: OnceCell::new(),
+                tags: Vec::new(),
             }),
         }
     }
 
     pub fn kind(&self) -> &Kind {
         &self.node.kind
+    }
+
+    /// The JSON types of the values that a schema allows.
+    fn allowed(&self) -> u8 {
+        match self.node.types {
+            types if types & json_type::OTHERS != 0 => json_type::ANY,
+            types => types,
+        }
+    }
+
+    /// A type that has some of the given JSON types, without its alternatives that have none.
+    fn narrowed(&self, types: u8) -> Parsed {
+        match self.kind() {
+            _ if self.node.types & json_type::OTHERS != 0 && types & json_type::OBJECT == 0 => {
+                Parsed::new(Kind::Unknown)
+            }
+            Kind::Number if types & json_type::NUMBER == json_type::INTEGER => {
+                Parsed::new(Kind::Integer)
+            }
+            Kind::Union(items) if self.node.types & json_type::ANY & !types != 0 => {
+                let shared = items.iter().filter(|item| item.node.types & types != 0);
+                let narrowed = |item: &Parsed| match item.definition.as_str() {
+                    "" => item.narrowed(types),
+                    _ => item.clone(),
+                };
+                let mut items: Vec<Parsed> = shared.map(narrowed).collect();
+                match items.as_slice() {
+                    [_] => items.remove(0),
+                    _ => Parsed::new(Kind::Union(items)),
+                }
+            }
+            _ => self.clone(),
+        }
     }
 
     pub fn key(&self) -> StructuralKey {
@@ -133,6 +180,20 @@ impl Parsed {
             .copied()
             .unwrap_or_else(|| hash_partial(self, &mut Map::default()).0.unwrap());
         (self.definition.clone(), digest)
+    }
+
+    /// The facts to write where the type is declared.
+    pub fn tags(&self) -> &[String] {
+        &self.node.tags
+    }
+
+    /// Whether a type is another one, or names it as an alternative, a part or an item.
+    fn names(&self, other: &Parsed) -> bool {
+        let object = matches!(self.kind(), Kind::Object { .. });
+        Rc::ptr_eq(&self.node, &other.node) && self.definition == other.definition
+            || !object
+                && self.definition.is_empty()
+                && self.kind().children().any(|item| item.names(other))
     }
 }
 
@@ -216,6 +277,9 @@ fn hash_partial(value: &Parsed, cache: &mut Map<*const Node, PartialKey>) -> Par
     });
     if let Some(Rest::Open(value)) = rest {
         member(&mut encoding, value);
+    }
+    for tag in value.tags() {
+        append_bytes(&mut encoding, tag.as_bytes());
     }
     let digest = sha256::sum(&encoding);
     if unkeyed.is_empty() {
@@ -322,7 +386,68 @@ fn settle_cyclic(cyclic: &[Cyclic], base: usize, mentions: &[Parsed]) {
     }
 }
 
+/// The [types of JSON values](https://json-schema.org/draft/2020-12/json-schema-core#section-4.2.1), a bit for each. Every integer is a number.
+mod json_type {
+    pub const INTEGER: u8 = 1;
+    pub const NUMBER: u8 = 2 | INTEGER;
+    pub const STRING: u8 = 4;
+    pub const BOOLEAN: u8 = 8;
+    pub const NULL: u8 = 16;
+    pub const ARRAY: u8 = 32;
+    pub const OBJECT: u8 = 64;
+    pub const ANY: u8 = 127;
+    /// And every type without a bit: `properties` [constrains objects alone](https://json-schema.org/draft/2020-12/json-schema-core#section-7.6.1), though a schema that has it is written as an object type.
+    pub const OTHERS: u8 = 128;
+}
+
 impl Kind {
+    fn types(&self) -> u8 {
+        match self {
+            Kind::Unknown => json_type::ANY | json_type::OTHERS,
+            Kind::Declared(_) => json_type::ANY,
+            Kind::Never => 0,
+            Kind::String => json_type::STRING,
+            Kind::Integer => json_type::INTEGER,
+            Kind::Number => json_type::NUMBER,
+            Kind::Boolean => json_type::BOOLEAN,
+            Kind::Null => json_type::NULL,
+            Kind::Literal(literal) => match literal.kind {
+                LiteralKind::Null => json_type::NULL,
+                LiteralKind::Bool(_) => json_type::BOOLEAN,
+                LiteralKind::Number => json_type::NUMBER,
+                LiteralKind::String => json_type::STRING,
+                LiteralKind::Composite => json_type::ARRAY | json_type::OBJECT,
+            },
+            Kind::Array(_) | Kind::Tuple { .. } => json_type::ARRAY,
+            Kind::Object { .. } => json_type::OBJECT,
+            Kind::Union(items) => items.iter().fold(0, |types, item| types | item.node.types),
+            Kind::Intersection(items) => items
+                .iter()
+                .fold(u8::MAX, |types, item| types & item.node.types),
+        }
+    }
+
+    fn detail(&self) -> Detail {
+        let untyped = |value: &Parsed| value.node.detail == Detail::Nothing;
+        match self {
+            Kind::Unknown => Detail::Nothing,
+            Kind::String | Kind::Integer | Kind::Number | Kind::Boolean | Kind::Null => {
+                Detail::JsonType
+            }
+            Kind::Array(item) if untyped(item) => Detail::JsonType,
+            Kind::Object { fields, rest } if fields.is_empty() => match rest {
+                Rest::Open(value) if !untyped(value) => Detail::Contents,
+                _ => Detail::JsonType,
+            },
+            Kind::Union(types) if types.iter().any(untyped) => Detail::Nothing,
+            Kind::Union(types) => {
+                let details = types.iter().map(|value| value.node.detail);
+                details.max().unwrap_or(Detail::Contents)
+            }
+            _ => Detail::Contents,
+        }
+    }
+
     fn code(&self) -> u8 {
         match self {
             Kind::Unknown => 0,
@@ -375,9 +500,12 @@ impl Kind {
 
 pub fn parse_shape(
     root: &Value,
+    embeds: bool,
     cyclic: &mut Vec<Cyclic>,
     tagged: bool,
 ) -> Result<ParsedShape, Refusal> {
+    let rebased = embeds.then(|| rebased(root));
+    let root = rebased.as_ref().unwrap_or(root);
     let base = cyclic.len();
     let mut parser = Parser {
         root,
@@ -412,6 +540,7 @@ pub fn parse_shape(
             Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
         }
     }
+    parser.assign_roles();
     let value = parser.expand(whole, 0)?;
     let mut named = BTreeMap::new();
     for (name, definition) in definitions {
@@ -451,6 +580,48 @@ fn unescape_pointer_token(token: &str) -> Cow<'_, str> {
     token.replace("~1", "/").replace("~0", "~").into()
 }
 
+/// A copy of a schema in which every reference resolves from the root. One in a subschema with [an `$id`](https://json-schema.org/draft/2020-12/json-schema-core#section-8.2.1) resolves from there, but some servers list one there that only resolves from the root, so that one stays as it is.
+pub fn rebased(root: &Value) -> Value {
+    // In draft 7 an `$id` that is only a fragment names a place, as `$anchor` does now.
+    let identified = |object: &Object| matches!(object.get("$id"), Some(Value::String(id)) if !id.starts_with('#'));
+    let mut copy = Reader::new(encode(root).as_bytes()).value().unwrap();
+    let mut place = String::new();
+    let mut pending = vec![(&mut copy, 0, String::new(), 0)];
+    while let Some((value, parent, token, mut base)) = pending.pop() {
+        place.truncate(parent);
+        place.push_str(&token);
+        let parent = place.len();
+        match value {
+            Value::Object(object) => {
+                if identified(object) {
+                    base = parent;
+                }
+                if let Some(Value::String(reference)) = object.get_mut("$ref")
+                    && let Some(fragment) = reference.strip_prefix('#')
+                {
+                    let own = &place[..base];
+                    let resolves = |(schema, _)| locate(schema, fragment).is_some();
+                    if locate(root, own).is_some_and(resolves) {
+                        *reference = format!("#{own}{fragment}");
+                    }
+                }
+                for (name, value) in object {
+                    let name = name.replace('~', "~0").replace('/', "~1");
+                    let token = format!("/{}", name.replace('%', "%25"));
+                    pending.push((value, parent, token, base));
+                }
+            }
+            Value::Array(items) => {
+                for (i, item) in items.iter_mut().enumerate() {
+                    pending.push((item, parent, format!("/{i}"), base));
+                }
+            }
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+        }
+    }
+    copy
+}
+
 pub fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)> {
     let path = decode_fragment(fragment)?;
     let (mut target, mut pointer) = (root, String::with_capacity(path.len() + 1));
@@ -485,13 +656,52 @@ pub fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)
     Some((target, pointer))
 }
 
-fn combinator(object: &Object) -> Option<(bool, &[Value])> {
-    [("anyOf", true), ("oneOf", true), ("allOf", false)]
-        .into_iter()
-        .find_map(|(key, union)| match object.get(key) {
-            Some(Value::Array(items)) => Some((union, items.as_slice())),
-            _ => None,
-        })
+fn members<'v>(object: &'v Object, key: &str) -> &'v Object {
+    match object.get(key) {
+        Some(Value::Object(members)) => members,
+        _ => &NO_PROPERTIES,
+    }
+}
+
+/// The subschemas a schema applies [conditionally](https://json-schema.org/draft/2020-12/json-schema-core#section-10.2.2).
+fn conditional(object: &Object) -> impl Iterator<Item = &Value> {
+    let conditions = ["if", "then", "else"].map(|key| object.get(key));
+    let dependent = members(object, "dependentSchemas").values();
+    conditions.into_iter().flatten().chain(dependent)
+}
+
+fn required(object: &Object) -> impl Iterator<Item = &str> {
+    let names = match object.get("required") {
+        Some(Value::Array(names)) => names.as_slice(),
+        _ => &[],
+    };
+    names.iter().filter_map(|name| match name {
+        Value::String(name) => Some(name.as_str()),
+        _ => None,
+    })
+}
+
+fn unknown(name: &str, required: bool) -> Field<Parsed> {
+    Field {
+        name: name.into(),
+        value: Parsed::new(Kind::Unknown),
+        required,
+        tags: Vec::new(),
+    }
+}
+
+/// The properties that schemas name, in themselves or in what they apply in place.
+fn property_names<'v>(root: &'v Value, mut pending: Vec<&'v Value>) -> BTreeSet<&'v str> {
+    let (mut names, mut followed) = (BTreeSet::new(), Vec::new());
+    while let Some(schema) = pending.pop() {
+        if let Value::Object(object) = schema {
+            names.extend(members(object, "properties").keys().map(String::as_str));
+            names.extend(required(object));
+            pending.extend(referenced(root, object, &mut followed));
+            pending.extend(branches(object).chain(conditional(object)));
+        }
+    }
+    names
 }
 
 fn transparent_references(schema: &Value) -> Vec<&str> {
@@ -503,68 +713,31 @@ fn transparent_references(schema: &Value) -> Vec<&str> {
         };
         if let Some(Value::String(next)) = object.get("$ref") {
             names.push(next.as_str());
-        } else if let Some((_, items)) = combinator(object) {
-            pending.extend(items.iter().rev());
         }
+        pending.extend(branches(object));
     }
     names
 }
 
-fn count(text: &str) -> i64 {
-    let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((text, "0"));
-    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let digits = format!("{whole}{fraction}");
-    let digits = digits.trim_start_matches('0');
-    let shift = match exponent.parse::<i64>() {
-        Ok(exponent) => exponent.saturating_sub(fraction.len() as i64),
-        Err(_) if exponent.starts_with('-') => i64::MIN,
-        Err(_) => i64::MAX,
-    };
-    let kept = (digits.len() as i64).saturating_add(shift);
-    if text.starts_with('-') || digits.is_empty() || kept <= 0 {
-        return 0;
-    }
-    if kept > 19 {
-        return i64::MAX;
-    }
-    let kept = kept as usize;
-    if digits.bytes().skip(kept).any(|b| b != b'0') {
-        return 0;
-    }
-    format!("{:0<kept$}", &digits[..kept.min(digits.len())])
-        .parse()
-        .unwrap_or(i64::MAX)
-}
-
 #[derive(Clone, Copy, PartialEq)]
-enum State {
-    Unchecked,
+enum Role {
     Target,
     Alias,
     SelfDefined,
-    Expanding,
 }
 
 enum Cached {
     Empty,
-    Declared(Parsed),
+    Expanding,
+    Declared(CyclicId, Parsed),
     Inline { value: Parsed, span: usize },
 }
 
 struct Reference<'a> {
     target: &'a Value,
     definition: String,
-    state: State,
-    stack_index: usize,
+    role: Role,
     cached: Cached,
-}
-
-struct Frame<'a> {
-    index: usize,
-    names: Vec<&'a str>,
-    next: usize,
-    low: usize,
-    alias: bool,
 }
 
 struct Parser<'a, 'c> {
@@ -583,8 +756,7 @@ impl<'a> Parser<'a, '_> {
             self.references.push(Reference {
                 target,
                 definition: definition.to_string(),
-                state: State::Unchecked,
-                stack_index: 0,
+                role: Role::Target,
                 cached: Cached::Empty,
             });
             self.references.len() - 1
@@ -606,16 +778,29 @@ impl<'a> Parser<'a, '_> {
         Ok(id)
     }
 
+    /// Whether a schema is only another name for what it refers to.
     fn alias(&self, mut schema: &Value) -> bool {
+        const TYPING: [&str; 7] = [
+            "additionalProperties",
+            "const",
+            "enum",
+            "items",
+            "patternProperties",
+            "prefixItems",
+            "properties",
+        ];
         loop {
             let Value::Object(object) = schema else {
                 return false;
             };
-            if let Some(Value::String(_)) = object.get("$ref") {
-                return true;
+            if TYPING.iter().any(|key| object.contains_key(*key)) {
+                return false;
             }
-            match combinator(object) {
-                Some((_, [only])) if !object.contains_key("properties") => {
+            let reference = matches!(object.get("$ref"), Some(Value::String(_)));
+            let mut branches = branches(object);
+            match (reference, branches.next(), branches.next()) {
+                (true, None, _) => return true,
+                (false, Some(only), None) => {
                     if self.located.contains_key(&ptr::from_ref(only)) {
                         return true;
                     }
@@ -626,114 +811,86 @@ impl<'a> Parser<'a, '_> {
         }
     }
 
+    /// Finds the references that say nothing but another reference, or nothing but themselves.
+    fn assign_roles(&mut self) {
+        let edges: Vec<Vec<usize>> = (0..self.references.len())
+            .map(|id| {
+                let names = transparent_references(self.references[id].target);
+                let places = names.into_iter().map(|name| self.resolve(name));
+                places.filter_map(Result::ok).collect()
+            })
+            .collect();
+        for scc in sccs(&edges) {
+            let cyclic = scc.len() > 1 || edges[scc[0]].contains(&scc[0]);
+            for id in scc {
+                self.references[id].role = if cyclic {
+                    Role::SelfDefined
+                } else if self.alias(self.references[id].target) {
+                    Role::Alias
+                } else {
+                    Role::Target
+                };
+            }
+        }
+    }
+
     fn expand(&mut self, id: usize, depth: usize) -> Result<Parsed, Refusal> {
-        let target = self.references[id].target;
-        if self.references[id].state == State::Expanding
-            && !matches!(self.references[id].cached, Cached::Declared(_))
-        {
-            let cyclic = CyclicId(self.cyclic.len());
-            self.cyclic.push(Cyclic {
-                definition: String::new(),
-                value: Parsed::new(Kind::Unknown),
-            });
-            let mention = Parsed::new(Kind::Declared(cyclic));
-            self.mentions.push(mention.clone());
-            self.references[id].cached = Cached::Declared(mention);
+        let Reference { target, role, .. } = self.references[id];
+        match &self.references[id].cached {
+            Cached::Empty if role == Role::SelfDefined => return Ok(Parsed::new(Kind::Unknown)),
+            Cached::Empty => {}
+            Cached::Expanding => {
+                let cyclic = CyclicId(self.cyclic.len());
+                self.cyclic.push(Cyclic {
+                    definition: String::new(),
+                    value: Parsed::new(Kind::Unknown),
+                });
+                let mention = Parsed::new(Kind::Declared(cyclic));
+                self.mentions.push(mention.clone());
+                self.references[id].cached = Cached::Declared(cyclic, mention.clone());
+                return Ok(mention);
+            }
+            Cached::Declared(_, mention) => return Ok(mention.clone()),
+            Cached::Inline { value, span } => {
+                let (value, peak) = (value.clone(), depth + span - 1);
+                self.enter(peak)?;
+                return Ok(value);
+            }
         }
-        if let Cached::Declared(mention) = &self.references[id].cached {
-            return Ok(mention.clone());
-        }
-        if self.references[id].state == State::Unchecked {
-            self.connect(id, target);
-        }
-        if self.references[id].state == State::SelfDefined {
-            return Ok(Parsed::new(Kind::Unknown));
-        }
-        if let Cached::Inline { value, span } = &self.references[id].cached {
-            let (value, peak) = (value.clone(), depth + span - 1);
-            self.enter(peak)?;
-            return Ok(value);
-        }
-        let state = self.references[id].state;
-        if state == State::Target {
-            self.references[id].state = State::Expanding;
+        if role == Role::Target {
+            self.references[id].cached = Cached::Expanding;
         }
         let outer = self.deepest;
         self.deepest = depth;
-        let parsed = self.read(target, depth);
+        let mut value = self.read(target, depth)?;
         let peak = self.deepest;
         self.deepest = outer.max(peak);
-        self.references[id].state = state;
-        let mut value = parsed?;
-        let definition = &self.references[id].definition;
-        if state == State::Target && !definition.is_empty() {
-            value.definition = definition.clone();
+        if role == Role::Target && !self.references[id].definition.is_empty() {
+            let tags = self.tags(target, &value);
+            // A second name for a recursive type is a type of its own, and so is any second name with facts of its own.
+            if matches!(value.kind(), Kind::Declared(_))
+                || !tags.is_empty() && Rc::get_mut(&mut value.node).is_none()
+            {
+                value = Parsed::new(Kind::Intersection(vec![value]));
+            }
+            if let Some(node) = Rc::get_mut(&mut value.node) {
+                node.tags = tags;
+            }
+            value.definition = self.references[id].definition.clone();
         }
-        if let Cached::Declared(mention) = &self.references[id].cached {
-            let Kind::Declared(cyclic) = *mention.kind() else {
-                unreachable!()
-            };
+        let cached = &mut self.references[id].cached;
+        if let Cached::Declared(cyclic, mention) = cached {
             let definition = std::mem::take(&mut value.definition);
             self.cyclic[cyclic.0] = Cyclic { definition, value };
             self.deepest = outer;
             return Ok(mention.clone());
         }
-        self.references[id].cached = Cached::Inline {
+        let span = peak - depth + 1;
+        *cached = Cached::Inline {
             value: value.clone(),
-            span: peak - depth + 1,
+            span,
         };
         Ok(value)
-    }
-
-    fn frame(&mut self, open: &mut Vec<usize>, reference: usize, target: &'a Value) -> Frame<'a> {
-        open.push(reference);
-        let index = open.len();
-        self.references[reference].stack_index = index;
-        Frame {
-            index,
-            names: transparent_references(target),
-            next: 0,
-            low: usize::MAX,
-            alias: self.alias(target),
-        }
-    }
-
-    fn connect(&mut self, reference: usize, target: &'a Value) {
-        let mut open = Vec::new();
-        let mut frames = vec![self.frame(&mut open, reference, target)];
-        while let Some(frame) = frames.last_mut() {
-            if let Some(&name) = frame.names.get(frame.next) {
-                frame.next += 1;
-                if let Ok(next) = self.resolve(name) {
-                    let found = &self.references[next];
-                    if found.stack_index != 0 {
-                        frame.low = frame.low.min(found.stack_index);
-                    } else if found.state == State::Unchecked {
-                        let child = self.frame(&mut open, next, found.target);
-                        frames.push(child);
-                    }
-                }
-                continue;
-            }
-            let Frame {
-                index, low, alias, ..
-            } = *frame;
-            frames.pop();
-            if low >= index {
-                let state = match (low == index, alias) {
-                    (true, _) => State::SelfDefined,
-                    (false, true) => State::Alias,
-                    (false, false) => State::Target,
-                };
-                for member in open.drain(index - 1..) {
-                    self.references[member].state = state;
-                    self.references[member].stack_index = 0;
-                }
-            }
-            if let Some(parent) = frames.last_mut() {
-                parent.low = parent.low.min(low);
-            }
-        }
     }
 
     fn parse(&mut self, schema: &Value, depth: usize) -> Result<Parsed, Refusal> {
@@ -741,6 +898,22 @@ impl<'a> Parser<'a, '_> {
             Some(&place) => self.expand(place, depth),
             None => self.read(schema, depth),
         }
+    }
+
+    /// The facts to write beside a schema's type: all but those of the declared types it names.
+    fn tags(&self, schema: &Value, value: &Parsed) -> Vec<String> {
+        if !self.tagged {
+            return Vec::new();
+        }
+        tags(self.root, schema, &|target| {
+            let place = &self.references[self.located[&ptr::from_ref(target)]];
+            match &place.cached {
+                Cached::Declared(.., found) | Cached::Inline { value: found, .. } => {
+                    place.role == Role::Target && value.names(found)
+                }
+                _ => false,
+            }
+        })
     }
 
     fn read(&mut self, schema: &Value, depth: usize) -> Result<Parsed, Refusal> {
@@ -768,38 +941,124 @@ impl<'a> Parser<'a, '_> {
             .collect()
     }
 
+    /// A schema's type is all of what its keywords say: its own, [its reference](https://json-schema.org/draft/2020-12/json-schema-core#section-8.2.3.1) and [the subschemas it applies in place](https://json-schema.org/draft/2020-12/json-schema-core#section-10.2).
     fn object(&mut self, object: &Object, depth: usize) -> Result<Parsed, Refusal> {
-        if let Some(Value::String(reference)) = object.get("$ref") {
-            let place = self.resolve(reference)?;
-            return self.expand(place, depth + 1);
-        }
-        let Some((union, items)) = combinator(object) else {
-            return self.own(object, depth);
-        };
-        let types = self.parse_all(items, depth)?;
-        if !object.contains_key("properties") {
-            if let [only] = types.as_slice()
-                && matches!(only.kind(), Kind::Declared(_))
-            {
-                return Ok(only.clone());
+        let (mut parts, mut conditions) = (Vec::new(), Vec::new());
+        let mut inherits = false;
+        for (key, value) in object {
+            match (key.as_str(), value) {
+                ("$ref", Value::String(reference)) => {
+                    let place = self.resolve(reference)?;
+                    let target = slice::from_ref(self.references[place].target);
+                    parts.push((target, self.expand(place, depth + 1)?));
+                }
+                ("allOf", Value::Array(items)) => {
+                    inherits = true;
+                    for item in items {
+                        parts.push((slice::from_ref(item), self.parse(item, depth + 1)?));
+                    }
+                }
+                ("anyOf" | "oneOf", Value::Array(items)) => {
+                    let types = self.parse_all(items, depth)?;
+                    let value = match types.as_slice() {
+                        [only] => only.clone(),
+                        _ => Parsed::new(Kind::Union(types)),
+                    };
+                    parts.push((items, value));
+                }
+                ("if" | "then" | "else", schema) => conditions.push(schema),
+                ("dependentSchemas", Value::Object(schemas)) => conditions.extend(schemas.values()),
+                _ => {}
             }
-            return Ok(Parsed::new(if union {
-                Kind::Union(types)
-            } else {
-                Kind::Intersection(types)
-            }));
         }
-        let unknown = |value: &Parsed| matches!(value.kind(), Kind::Unknown);
-        let mut all = vec![self.own(object, depth)?];
-        if !union {
-            all.extend(types.into_iter().filter(|value| !unknown(value)));
-        } else if !types.iter().any(unknown) {
-            all.push(Parsed::new(Kind::Union(types)));
+        let own = self.own(object, depth)?;
+        if parts.is_empty() && conditions.is_empty() {
+            return Ok(match own.node.detail {
+                Detail::Nothing if inherits => Parsed::new(Kind::Intersection(Vec::new())),
+                _ => own,
+            });
         }
-        if all.len() == 1 {
-            return Ok(all.remove(0));
+        if object.contains_key("type") {
+            for (_, value) in &mut parts {
+                if own.node.types & value.allowed() == 0 {
+                    return Ok(Parsed::new(Kind::Never));
+                }
+                *value = value.narrowed(own.node.types);
+            }
         }
-        Ok(Parsed::new(Kind::Intersection(all)))
+        let most = |parts: &[(_, Parsed)]| parts.iter().map(|(_, value)| value.node.detail).max();
+        let others = besides_objects(parts.iter().map(|(_, value)| value).chain([&own]));
+        if let Some((others, false)) = others {
+            return Ok(others);
+        }
+        let detail = Some(own.node.detail);
+        if detail == Some(Detail::Contents) || detail > most(&parts) {
+            parts.insert(0, (&[][..], own));
+        }
+        if others.is_some() {
+            for (_, value) in &mut parts {
+                *value = value.narrowed(json_type::OBJECT);
+            }
+        }
+        let most = most(&parts);
+        let further = self.further(object, &parts, conditions);
+        let mut all: Vec<Parsed> = parts.into_iter().map(|(_, value)| value).collect();
+        // An object type without properties opens the types beside it. Python cannot type a bare JSON type and a fuller one together, so only allOf keeps both.
+        all.retain(|value| {
+            Some(value.node.detail) == most
+                || matches!(value.kind(), Kind::Object { .. })
+                || inherits && value.node.detail > Detail::Nothing
+        });
+        all.extend(further);
+        // Python types the fields of an open object only where allOf merges it.
+        let value = match all.as_slice() {
+            [only] if !inherits || only.definition.is_empty() => all.remove(0),
+            _ => Parsed::new(Kind::Intersection(all)),
+        };
+        Ok(match others {
+            Some((others, _)) => Parsed::new(Kind::Union(vec![value, others])),
+            None => value,
+        })
+    }
+
+    /// The properties that a schema names but no type in `parts` has. An object with properties is closed to every other.
+    fn further(
+        &self,
+        object: &Object,
+        parts: &[(&[Value], Parsed)],
+        conditions: Vec<&Value>,
+    ) -> Option<Parsed> {
+        let closed = |(_, value): &(_, Parsed)| match value.kind() {
+            Kind::Object { rest, .. } => matches!(rest, Rest::Closed),
+            Kind::Intersection(_) | Kind::Declared(_) => true,
+            _ => false,
+        };
+        if !parts.iter().any(closed) {
+            return None;
+        }
+        let own = members(object, "properties");
+        let (mut typed, mut untyped) = (Vec::new(), conditions);
+        for (schemas, value) in parts {
+            match value.node.detail {
+                Detail::Nothing => untyped.extend(*schemas),
+                _ => typed.extend(*schemas),
+            }
+        }
+        let mut names = property_names(self.root, untyped);
+        if own.is_empty() {
+            names.extend(required(object));
+        }
+        if names.is_empty() {
+            return None;
+        }
+        let known = property_names(self.root, typed);
+        let fields: Vec<Field<Parsed>> = names
+            .into_iter()
+            .filter(|name| !own.contains_key(*name) && !known.contains(name))
+            .map(|name| unknown(name, false))
+            .collect();
+        let rest = Rest::Closed;
+        (!fields.is_empty()).then(|| Parsed::new(Kind::Object { fields, rest }))
     }
 
     fn own(&mut self, object: &Object, depth: usize) -> Result<Parsed, Refusal> {
@@ -815,7 +1074,15 @@ impl<'a> Parser<'a, '_> {
         }
         let names = match object.get("type") {
             Some(Value::Array(names)) => names,
-            name => return self.named(object, type_name(object, name), depth),
+            name => {
+                let mut value = self.named(object, type_name(object, name), depth)?;
+                if name.is_none()
+                    && let Some(node) = Rc::get_mut(&mut value.node)
+                {
+                    node.types |= json_type::OTHERS;
+                }
+                return Ok(value);
+            }
         };
         let mut seen = BTreeSet::new();
         let mut types = Vec::new();
@@ -857,9 +1124,14 @@ impl<'a> Parser<'a, '_> {
                 object.get(if declared { "items" } else { "additionalItems" }),
                 depth,
             )?;
-            let min = match object.get("minItems") {
-                Some(Value::Number(text)) => count(text),
-                _ => 0,
+            let min: f64 = match object.get("minItems") {
+                Some(Value::Number(text)) => text.parse().unwrap_or(0.0),
+                _ => 0.0,
+            };
+            let min = if min.fract() > 0.0 {
+                0
+            } else {
+                min.max(0.0) as i64
             };
             return Ok(Parsed::new(Kind::Tuple { prefix, min, rest }));
         }
@@ -868,36 +1140,39 @@ impl<'a> Parser<'a, '_> {
     }
 
     fn fields(&mut self, object: &Object, depth: usize) -> Result<Parsed, Refusal> {
-        let properties = match object.get("properties") {
-            Some(Value::Object(properties)) => properties,
-            _ => &NO_PROPERTIES,
-        };
+        let properties = members(object, "properties");
         let mut fields = Vec::with_capacity(properties.len());
         for (name, schema) in properties {
+            let value = self.parse(schema, depth + 1)?;
             fields.push(Field {
                 name: name.clone(),
-                value: self.parse(schema, depth + 1)?,
+                tags: self.tags(schema, &value),
+                value,
                 required: false,
-                tags: if self.tagged {
-                    tags(self.root, schema)
-                } else {
-                    Vec::new()
-                },
             });
         }
-        if !fields.is_empty()
-            && let Some(Value::Array(required)) = object.get("required")
-        {
-            for entry in required {
-                if let Value::String(name) = entry
-                    && let Ok(i) = fields.binary_search_by(|field| field.name.as_str().cmp(name))
-                {
-                    fields[i].required = true;
+        let titled = !fields.is_empty();
+        if titled {
+            for name in required(object) {
+                match fields.binary_search_by(|field| field.name.as_str().cmp(name)) {
+                    Ok(i) => fields[i].required = true,
+                    Err(i) => fields.insert(i, unknown(name, true)),
                 }
             }
         }
-        let rest = self.rest(object.get("additionalProperties"), depth)?;
-        let titled = !fields.is_empty();
+        let additional = object.get("additionalProperties");
+        let patterns = members(object, "patternProperties");
+        let allows = |schema: &&Value| !matches!(schema, Value::Bool(false));
+        let rest = if !patterns.values().any(|schema| allows(&schema)) {
+            self.rest(additional, depth)?
+        } else if additional.is_none() {
+            Rest::Open(Parsed::new(Kind::Unknown))
+        } else {
+            // No target can type the keys that match a pattern apart from the others.
+            let schemas = patterns.values().chain(additional).filter(allows);
+            let types = schemas.map(|schema| self.parse(schema, depth + 1));
+            Rest::Open(Parsed::new(Kind::Union(types.collect::<Result<_, _>>()?)))
+        };
         let rest = match rest {
             Rest::Implicit if titled => Rest::Closed,
             rest => rest,
@@ -918,6 +1193,28 @@ impl<'a> Parser<'a, '_> {
             Some(value) => Ok(Rest::Open(self.parse(value, depth + 1)?)),
         }
     }
+}
+
+/// What a schema of all these `parts` allows besides objects, where only `properties` makes one of them an object type, and whether it allows objects too.
+fn besides_objects<'p>(parts: impl Iterator<Item = &'p Parsed> + Clone) -> Option<(Parsed, bool)> {
+    let allowed = parts.clone().map(Parsed::allowed);
+    let types = allowed.fold(json_type::ANY, |all, types| all & types);
+    let others = types & !json_type::OBJECT;
+    let implied = |part: &Parsed| {
+        part.node.types & json_type::OTHERS != 0 && part.node.detail > Detail::Nothing
+    };
+    if types == json_type::ANY || others == 0 || !parts.clone().any(implied) {
+        return None;
+    }
+    let narrowed = parts.map(|part| part.narrowed(others));
+    let (mut full, bare): (Vec<Parsed>, Vec<Parsed>) =
+        narrowed.partition(|part| part.node.detail == Detail::Contents);
+    let others = match full.as_slice() {
+        [] => bare.into_iter().max_by_key(|part| part.node.detail)?,
+        [_] => full.remove(0),
+        _ => Parsed::new(Kind::Intersection(full)),
+    };
+    Some((others, types & json_type::OBJECT != 0))
 }
 
 fn type_name<'a>(object: &Object, name: Option<&'a Value>) -> Option<&'a str> {
