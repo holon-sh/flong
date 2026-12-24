@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::hints::Hints;
 use crate::json::{Object, Reader, Value, encode, quoted};
@@ -189,7 +189,7 @@ fn notes(schema: &Value, embeds: bool) -> Notes {
     let rebased = embeds.then(|| rebased(schema));
     let schema = rebased.as_ref().unwrap_or(schema);
     let mut notes = Notes::new();
-    walk(schema, schema, "", 0, &mut Vec::new(), &mut notes);
+    walk(schema, schema, "", 0, &mut BTreeSet::new(), &mut notes);
     notes
 }
 
@@ -198,7 +198,7 @@ fn walk<'v>(
     schema: &'v Value,
     path: &str,
     depth: usize,
-    followed: &mut Vec<&'v str>,
+    followed: &mut BTreeSet<&'v str>,
     notes: &mut Notes,
 ) {
     let Value::Object(schema) = schema else {
@@ -260,7 +260,7 @@ const IMPLIED: [&str; 3] = [
 
 pub fn tags(root: &Value, schema: &Value) -> Vec<String> {
     let mut tags = Vec::new();
-    collect_tags(root, schema, "", 0, &mut Vec::new(), &mut tags);
+    collect_tags(root, schema, "", 0, &mut BTreeSet::new(), &mut tags);
     tags
 }
 
@@ -269,7 +269,7 @@ fn collect_tags<'v>(
     schema: &'v Value,
     items: &str,
     depth: usize,
-    followed: &mut Vec<&'v str>,
+    followed: &mut BTreeSet<&'v str>,
     tags: &mut Vec<String>,
 ) {
     let Value::Object(schema) = schema else {
@@ -315,7 +315,7 @@ fn json(text: &str) -> bool {
 fn referenced<'v>(
     root: &'v Value,
     schema: &'v Object,
-    followed: &mut Vec<&'v str>,
+    followed: &mut BTreeSet<&'v str>,
 ) -> Option<&'v Value> {
     let Some(Value::String(pointer)) = schema.get("$ref") else {
         return None;
@@ -324,7 +324,7 @@ fn referenced<'v>(
         return None;
     }
     let (target, _) = pointer.strip_prefix('#').and_then(|at| locate(root, at))?;
-    followed.push(pointer);
+    followed.insert(pointer);
     Some(target)
 }
 
