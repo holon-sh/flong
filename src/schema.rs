@@ -151,6 +151,9 @@ impl Parsed {
             _ if self.node.types & json_type::OTHERS != 0 && types & json_type::OBJECT == 0 => {
                 Parsed::new(Kind::Unknown)
             }
+            Kind::Number if types & json_type::NUMBER == json_type::INTEGER => {
+                Parsed::new(Kind::Integer)
+            }
             Kind::Union(items) if self.node.types & json_type::ANY & !types != 0 => {
                 let shared = items.iter().filter(|item| item.node.types & types != 0);
                 let narrowed = |item: &Parsed| match item.definition.as_str() {
@@ -935,6 +938,14 @@ impl<'a> Parser<'a, '_> {
                 Detail::Nothing if inherits => Parsed::new(Kind::Intersection(Vec::new())),
                 _ => own,
             });
+        }
+        if object.contains_key("type") {
+            for (_, value) in &mut parts {
+                if own.node.types & value.allowed() == 0 {
+                    return Ok(Parsed::new(Kind::Never));
+                }
+                *value = value.narrowed(own.node.types);
+            }
         }
         let most = |parts: &[(_, Parsed)]| parts.iter().map(|(_, value)| value.node.detail).max();
         let others = besides_objects(parts.iter().map(|(_, value)| value).chain([&own]));

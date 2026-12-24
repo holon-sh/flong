@@ -709,6 +709,30 @@ fn a_referenced_string_is_still_one_beside_another_schema_of_strings() {
 }
 
 #[test]
+fn a_type_beside_alternatives_leaves_those_that_have_it() {
+    for (beside, left) in [
+        (
+            r#"{"type": ["integer", "null"], "oneOf": [{"type": ["number", "string"]}, {"const": null}]}"#,
+            r#"{"anyOf": [{"type": "integer"}, {"const": null}]}"#,
+        ),
+        (
+            r#"{"type": "string", "anyOf": [{"properties": {"a": {}}}]}"#,
+            r#"{"type": "string"}"#,
+        ),
+        (
+            r#"{"type": "string", "anyOf": [{"type": "null"}]}"#,
+            "false",
+        ),
+    ] {
+        let types = |p: &str| {
+            let schema = format!(r#"{{"properties": {{"p": {p}}}}}"#);
+            files(&input("python", &schema)).remove("__init__.pyi")
+        };
+        assert_eq!(types(beside), types(left), "{beside}");
+    }
+}
+
+#[test]
 fn a_value_a_reference_names_is_declared_under_the_name_of_its_place() {
     let value = r#"{"anyOf": [{"type": "string"}, {"type": "number"}]}"#;
     for (schema, names) in [
