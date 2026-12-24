@@ -257,8 +257,7 @@ fn a_tool_flong_refuses_is_refused_in_its_servers_name() {
 fn generate_warns_of_a_tool_it_reads_past_and_strict_refuses_it() {
     const TOOL: &str = r#"{"name":"get_order","inputSchema":{"type":"object"}}"#;
     let project = Project::new("read-past", &[("go.mod", GO_MOD)]);
-    let page = project.write("page.json", format!("[{TOOL},{TOOL}]").as_bytes());
-    let server = format!("stub=python3 '{SERVER}' listed '{}'", page.display());
+    let server = project.listing(&format!("[{TOOL},{TOOL}]"));
     project.generate(&[&server]).exits(0).names("get_order");
     let dir = project.0.to_str().unwrap();
     let strict = flong(&["generate", dir, "--strict", "-s", &server], &[]);
