@@ -597,6 +597,14 @@ fn a_schema_is_all_that_its_keywords_say() {
             r#"{"anyOf": [{"allOf": [{"properties": {"q": {}}}, {"type": "object"}]}, {"type": "null"}]}"#,
         ),
         (
+            r#"{"properties": {"q": {}}, "anyOf": [{"type": ["object", "null"]}, {"type": "string"}]}"#,
+            r#"{"anyOf": [{"allOf": [{"properties": {"q": {}}}, {"type": "object"}]}, {"type": ["null", "string"]}]}"#,
+        ),
+        (
+            r#"{"properties": {"q": {}}, "allOf": [{"const": "a"}, {"enum": ["a", "b"]}]}"#,
+            r#"{"allOf": [{"const": "a"}, {"enum": ["a", "b"]}]}"#,
+        ),
+        (
             r##"{"$ref": "#/$defs/Page", "oneOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}"##,
             r##"{"allOf": [{"$ref": "#/$defs/Page"}, {"oneOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}]}"##,
         ),

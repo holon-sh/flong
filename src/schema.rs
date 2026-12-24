@@ -153,7 +153,11 @@ impl Parsed {
             }
             Kind::Union(items) if self.node.types & json_type::ANY & !types != 0 => {
                 let shared = items.iter().filter(|item| item.node.types & types != 0);
-                let mut items: Vec<Parsed> = shared.cloned().collect();
+                let narrowed = |item: &Parsed| match item.definition.as_str() {
+                    "" => item.narrowed(types),
+                    _ => item.clone(),
+                };
+                let mut items: Vec<Parsed> = shared.map(narrowed).collect();
                 match items.as_slice() {
                     [_] => items.remove(0),
                     _ => Parsed::new(Kind::Union(items)),
@@ -1156,8 +1160,14 @@ fn besides_objects<'p>(parts: impl Iterator<Item = &'p Parsed> + Clone) -> Optio
     if types == json_type::ANY || others == 0 || !parts.clone().any(implied) {
         return None;
     }
-    let others = parts.map(|part| part.narrowed(others));
-    let others = others.max_by_key(|part| part.node.detail)?;
+    let narrowed = parts.map(|part| part.narrowed(others));
+    let (mut full, bare): (Vec<Parsed>, Vec<Parsed>) =
+        narrowed.partition(|part| part.node.detail == Detail::Contents);
+    let others = match full.as_slice() {
+        [] => bare.into_iter().max_by_key(|part| part.node.detail)?,
+        [_] => full.remove(0),
+        _ => Parsed::new(Kind::Intersection(full)),
+    };
     Some((others, types & json_type::OBJECT != 0))
 }
 
