@@ -595,14 +595,6 @@ fn write_doc(method: &str, tool: &Tool, whole: bool) -> Option<String> {
     (!docstring.is_empty()).then(|| format!("    {method} = _Client.{method}{docstring}"))
 }
 
-// What the client's stub says in place of the method of a tool it cannot call.
-fn write_withheld(tool: &str, method: &str) -> String {
-    let typed = format!("Inputs.{method} and Outputs.{method} type");
-    let lines = wrap(&format!("      {}", withheld(tool, &typed)), 6);
-    let lines = lines.iter().map(|line| format!("    #{}", &line[5..]));
-    lines.collect::<Vec<_>>().join("\n")
-}
-
 fn declare_caller(spelling: Spelling) -> String {
     let (b, t) = (spelling.builtins, spelling.typing);
     format!(
@@ -699,7 +691,8 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
             let whole = matches!(returns, Returns::Result(_));
             docs.extend(write_doc(method, listed, whole));
         } else {
-            declared.push(write_withheld(name, method));
+            let typed = format!("Inputs.{method} and Outputs.{method} type");
+            declared.push(format!("    # {}", withheld(name, &typed)));
         }
         let output = match returns {
             Returns::Structured(output) => output,
