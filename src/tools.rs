@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use crate::findings::{DEGRADING, findings};
 use crate::hints::Hints;
 use crate::json::{Object, Reader, Value, encode, quoted};
-use crate::schema::{DEPTH_LIMIT, locate};
+use crate::schema::{DEPTH_LIMIT, follow};
 use crate::wire;
 
 pub struct Refusal(pub String);
@@ -327,7 +327,7 @@ fn referenced<'v>(
     if followed.contains(&pointer.as_str()) {
         return None;
     }
-    let (target, _) = pointer.strip_prefix('#').and_then(|at| locate(root, at))?;
+    let (target, _) = follow(root, pointer)?;
     followed.push(pointer);
     Some(target)
 }

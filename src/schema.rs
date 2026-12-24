@@ -447,7 +447,7 @@ fn unescape_pointer_token(token: &str) -> Cow<'_, str> {
     token.replace("~1", "/").replace("~0", "~").into()
 }
 
-pub fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)> {
+fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)> {
     let path = decode_fragment(fragment)?;
     let (mut target, mut pointer) = (root, String::with_capacity(path.len() + 1));
     pointer.push('#');
@@ -483,7 +483,7 @@ pub fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)
 
 /// What a [reference](https://json-schema.org/draft/2020-12/json-schema-core#section-8.2.3.1)
 /// points at in a schema, and the pointer to it.
-fn follow<'a>(root: &'a Value, name: &str) -> Option<(&'a Value, String)> {
+pub fn follow<'a>(root: &'a Value, name: &str) -> Option<(&'a Value, String)> {
     locate(root, name.strip_prefix('#')?)
 }
 
