@@ -247,12 +247,12 @@ fn check_answers_each_quality_rule_a_tool_breaks_without_refusing() {
         (
             "resolved-reference",
             format!(
-                r##"[{{"name": "a", "inputSchema": {{"$defs": {{"A": {{"$ref": "#/$defs/B"}}, "C": {{"$id": "c", "$ref": "#/$defs/D", "$defs": {{"D": {{}}}}}}, "E": {{"$id": "e", "$ref": "#F"}}, "EF": {{}}}}}}, {answered}}}]"##
+                r##"[{{"name": "a", "inputSchema": {{"$defs": {{"A": {{"$ref": "#/$defs/B"}}, "C": {{"$id": "c", "$ref": "#/$defs/D", "$defs": {{"D": {{}}}}}}, "E": {{"$id": "e", "$ref": "#F", "$defs": {{"G": {{"$anchor": "F"}}}}}}, "EF": {{}}}}}}, {answered}}}]"##
             ),
             "schema#tool-inputschema",
             vec![
                 ("a", "inputSchema refers to #/$defs/B, which it does not define"),
-                ("a", "inputSchema refers to #F, which it does not define"),
+                ("a", "inputSchema refers to #F, which flong cannot resolve"),
             ],
         ),
         (

@@ -69,10 +69,15 @@ pub fn findings(tools: &[(String, Tool)]) -> Vec<Finding> {
         ] {
             let missing = schema.map(|schema| unresolved(schema, tool.embeds));
             for reference in missing.unwrap_or_default() {
+                let problem = if reference.starts_with("#/") {
+                    "it does not define"
+                } else {
+                    "flong cannot resolve"
+                };
                 finding(
                     resolved_reference,
                     section,
-                    format!("{key} refers to {reference}, which it does not define"),
+                    format!("{key} refers to {reference}, which {problem}"),
                 );
             }
         }
