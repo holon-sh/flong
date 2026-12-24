@@ -18,12 +18,9 @@ impl Allocator {
         let mut name = preferred.to_string();
         if let Some(&next) = self.0.get(preferred) {
             let mut suffix = next;
-            loop {
+            while self.0.contains_key(&name) {
                 name = format!("{preferred}{suffix}");
                 suffix += 1;
-                if !self.0.contains_key(&name) {
-                    break;
-                }
             }
             self.0.insert(preferred.to_string(), suffix);
         }
