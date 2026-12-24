@@ -388,7 +388,7 @@ impl Emitter<'_> {
                 let Some(Merged { fields, open }) =
                     declarations.merged(items, |base| !merging || !base.cyclic)
                 else {
-                    return self.builtin("object");
+                    return self.render(declarations.part(items).unwrap_or(&Type::Unknown), name);
                 };
                 if open || fields.is_empty() {
                     return self.map(&self.builtin("object"));

@@ -621,6 +621,94 @@ fn a_reference_is_the_place_it_points_at_however_it_is_spelled() {
 }
 
 #[test]
+fn a_schema_is_all_that_its_keywords_say() {
+    let schema = |p: &str| {
+        let page = r#"{"type": "object", "properties": {"cursor": {"type": "string"}}}"#;
+        let defs = format!(r#"{{"Maybe": {{"type": ["object", "null"]}}, "Page": {page}}}"#);
+        format!(r#"{{"type": "object", "properties": {{"p": {p}}}, "$defs": {defs}}}"#)
+    };
+    for (together, all_of) in [
+        (
+            r##"{"$ref": "#/$defs/Maybe", "properties": {"q": {}}}"##,
+            r#"{"anyOf": [{"allOf": [{"properties": {"q": {}}}, {"type": "object"}]}, {"type": "null"}]}"#,
+        ),
+        (
+            r#"{"properties": {"q": {}}, "anyOf": [{"type": ["object", "null"]}, {"type": "string"}]}"#,
+            r#"{"anyOf": [{"allOf": [{"properties": {"q": {}}}, {"type": "object"}]}, {"type": ["null", "string"]}]}"#,
+        ),
+        (
+            r#"{"properties": {"q": {}}, "allOf": [{"const": "a"}, {"enum": ["a", "b"]}]}"#,
+            r#"{"allOf": [{"const": "a"}, {"enum": ["a", "b"]}]}"#,
+        ),
+        (
+            r##"{"$ref": "#/$defs/Page", "oneOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}"##,
+            r##"{"allOf": [{"$ref": "#/$defs/Page"}, {"oneOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}]}"##,
+        ),
+        (
+            r#"{"type": "array", "items": {"type": "string"}, "anyOf": [{"contains": {"const": "a"}}, {"contains": {"const": "b"}}]}"#,
+            r#"{"type": "array", "items": {"type": "string"}}"#,
+        ),
+        (
+            r##"{"allOf": [{"$ref": "#/$defs/Page"}, {"required": ["cursor"]}]}"##,
+            r##"{"allOf": [{"$ref": "#/$defs/Page"}]}"##,
+        ),
+        (
+            r#"{"properties": {"a": {}}, "if": {"properties": {"a": {"const": 1}}}, "then": {"required": ["b"]}}"#,
+            r#"{"allOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}"#,
+        ),
+    ] {
+        let types = |p: &str| types("typescript", &schema(p));
+        assert_eq!(types(together), types(all_of), "{together}");
+    }
+}
+
+#[test]
+fn properties_beside_a_reference_join_the_fields_of_all_its_bases() {
+    let types = |p: &str| {
+        let base = r#"{"allOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}"#;
+        let schema = format!(r#"{{"properties": {{"p": {p}}}, "$defs": {{"Base": {base}}}}}"#);
+        types("go", &schema)
+    };
+    let extending = r##"{"$ref": "#/$defs/Base", "properties": {"q": {}}}"##;
+    let listing = r#"{"properties": {"a": {}, "b": {}, "q": {}}}"#;
+    assert_eq!(types(extending), types(listing));
+}
+
+#[test]
+fn a_list_stands_for_the_lists_beside_it_only_if_it_takes_their_items() {
+    let types = |p: &str| {
+        let pages = r#"{"type": "array", "items": {"properties": {"cursor": {}}}}"#;
+        let schema = format!(r#"{{"properties": {{"p": {p}}}, "$defs": {{"Pages": {pages}}}}}"#);
+        files(&input("python", &schema)).remove("__init__.pyi")
+    };
+    let pages = r##"{"$ref": "#/$defs/Pages"}"##;
+    let sizes = r#"{"type": "array", "items": {"properties": {"size": {}}}}"#;
+    let names = r#"{"type": "array", "items": {"type": "string"}}"#;
+    for (all_of, kept) in [
+        (pages.to_string(), pages),
+        (format!("{pages}, {sizes}"), "true"),
+        (format!(r#"{{"type": "array"}}, {names}"#), names),
+    ] {
+        let schema = format!(r#"{{"allOf": [{all_of}]}}"#);
+        assert_eq!(types(&schema), types(kept), "{schema}");
+    }
+}
+
+#[test]
+fn a_referenced_string_is_still_one_beside_another_schema_of_strings() {
+    let reference = r##""$ref": "#/$defs/Text""##;
+    for (target, file) in [("python", "__init__.pyi"), ("go", "types.go")] {
+        let types = |beside: &str| {
+            let schema = format!(
+                r#"{{"properties": {{"p": {{{reference}{beside}}}}}, "$defs": {{"Text": {{"type": "string"}}}}}}"#
+            );
+            files(&input(target, &schema)).remove(file)
+        };
+        assert_eq!(types(r#", "anyOf": [{"type": "string"}]"#), types(""));
+    }
+}
+
+#[test]
 fn a_value_a_reference_names_is_declared_under_the_name_of_its_place() {
     let value = r#"{"anyOf": [{"type": "string"}, {"type": "number"}]}"#;
     for (schema, names) in [
@@ -946,6 +1034,11 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
         (
             text,
             r#", "allOf": [{"properties": {"content": {"type": "string", "minLength": 1}}}]"#,
+            true,
+        ),
+        (
+            text,
+            r##", "$ref": "#/$defs/Text", "$defs": {"Text": {"properties": {"content": {"type": "string"}}, "required": ["content"]}}"##,
             true,
         ),
         (

@@ -234,9 +234,12 @@ fn fixed(value: &Type) -> Option<&'static str> {
     }
 }
 
-fn alternative(value: &Type) -> (Option<&Type>, bool) {
+fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t Type>, bool) {
     let items = match value.unwrapped() {
         Type::Union(items) => items,
+        Type::Intersection(items) if let Some(part) = declarations.part(items) => {
+            return alternative(part, declarations);
+        }
         value => return (Some(value), false),
     };
     let (mut chosen, mut nullable) = (None, false);
@@ -246,7 +249,7 @@ fn alternative(value: &Type) -> (Option<&Type>, bool) {
         {
             nullable = true;
         } else if *item != Type::Never {
-            let (Some(value), item_nullable) = alternative(item) else {
+            let (Some(value), item_nullable) = alternative(item, declarations) else {
                 return (None, false);
             };
             let same = |chosen: &Type| {
@@ -297,7 +300,7 @@ impl Writer<'_> {
     }
 
     fn kind(&mut self, value: &Type, expand: bool) -> Kind {
-        let (chosen, nullable) = alternative(value);
+        let (chosen, nullable) = alternative(value, self.scope.declarations);
         let form = match chosen {
             Some(Type::Declared(id)) => {
                 let mut kind = self.declared(*id);
@@ -319,7 +322,7 @@ impl Writer<'_> {
     }
 
     fn write_type(&mut self, value: &Type, expand: bool, indent: &str) -> String {
-        match alternative(value).0 {
+        match alternative(value, self.scope.declarations).0 {
             Some(Type::Declared(id)) => self.scope.name(*id).into(),
             Some(Type::Array(item)) => format!("[]{}", self.write_element(item, expand, indent)),
             Some(value) if let Some(item) = value.map_value() => {
