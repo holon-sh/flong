@@ -48,10 +48,11 @@ impl Type {
         value
     }
 
-    /// Whether a type can stand for an intersection it is part of. An object type with fields cannot: it is closed to the fields of the other parts.
+    /// Whether a type can stand for an intersection of several parts. An object type with fields cannot: it is closed to the fields of the other parts. Nor can a list whose items cannot: Python takes no `list[str]` for a `list[object]`.
     fn whole(&self) -> bool {
         match self {
-            Type::Unknown | Type::Intersection(_) | Type::Declared(_) => false,
+            Type::Unknown | Type::Tuple { .. } | Type::Intersection(_) | Type::Declared(_) => false,
+            Type::Array(item) => item.whole(),
             Type::Object { fields, rest } => fields.is_empty() && *rest == Rest::Implicit,
             Type::Union(items) => items.iter().all(Type::whole),
             _ => true,
@@ -101,7 +102,10 @@ impl Declarations {
 
     /// The part that stands for an intersection that is not an object type.
     pub fn part<'t>(&self, items: &'t [Type]) -> Option<&'t Type> {
-        let part = items.iter().find(|item| self.expanded(item).whole())?;
+        let part = match items {
+            [only] => only,
+            _ => items.iter().find(|item| self.expanded(item).whole())?,
+        };
         self.merged(items, |_| true).is_none().then_some(part)
     }
 

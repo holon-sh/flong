@@ -639,6 +639,26 @@ fn properties_beside_a_reference_join_the_fields_of_all_its_bases() {
 }
 
 #[test]
+fn a_list_stands_for_the_lists_beside_it_only_if_it_takes_their_items() {
+    let types = |p: &str| {
+        let pages = r#"{"type": "array", "items": {"properties": {"cursor": {}}}}"#;
+        let schema = format!(r#"{{"properties": {{"p": {p}}}, "$defs": {{"Pages": {pages}}}}}"#);
+        files(&input("python", &schema)).remove("__init__.pyi")
+    };
+    let pages = r##"{"$ref": "#/$defs/Pages"}"##;
+    let sizes = r#"{"type": "array", "items": {"properties": {"size": {}}}}"#;
+    let names = r#"{"type": "array", "items": {"type": "string"}}"#;
+    for (all_of, kept) in [
+        (pages.to_string(), pages),
+        (format!("{pages}, {sizes}"), "true"),
+        (format!(r#"{{"type": "array"}}, {names}"#), names),
+    ] {
+        let schema = format!(r#"{{"allOf": [{all_of}]}}"#);
+        assert_eq!(types(&schema), types(kept), "{schema}");
+    }
+}
+
+#[test]
 fn a_referenced_string_is_still_one_beside_another_schema_of_strings() {
     let reference = r##""$ref": "#/$defs/Text""##;
     for (target, file) in [("python", "__init__.pyi"), ("go", "types.go")] {
