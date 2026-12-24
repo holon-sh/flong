@@ -237,11 +237,13 @@ pub fn generate(dir: &Path, servers: &[Server]) -> Result<String, Failure> {
 
 fn write(files: &[(PathBuf, String)]) -> Result<(), String> {
     for (path, text) in files {
-        if let Some(written) = read(path)?
-            && written.lines().next() != text.lines().next()
-        {
-            let kept = "flong did not write this file; move it, or choose another name";
-            return Err(described(path, kept));
+        if let Some(written) = read(path)? {
+            if written.lines().next() != text.lines().next() {
+                let kept = "flong did not write this file; move it, or choose another name";
+                return Err(described(path, kept));
+            }
+            let writable = std::fs::File::options().write(true).open(path);
+            writable.map_err(|error| described(path, error))?;
         }
     }
     for (path, text) in files {
