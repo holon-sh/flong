@@ -249,9 +249,14 @@ pub fn parse_catalog(
     let mut cyclic = Vec::new();
     let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
     for tool in tools.values() {
-        inputs.push(parse_shape(&tool.input, &mut cyclic, tagged_inputs)?);
+        inputs.push(parse_shape(
+            &tool.input,
+            tool.embeds,
+            &mut cyclic,
+            tagged_inputs,
+        )?);
         if let Some(output) = &tool.output {
-            outputs.push(parse_shape(output, &mut cyclic, false)?);
+            outputs.push(parse_shape(output, tool.embeds, &mut cyclic, false)?);
         }
     }
     let mut declarations = Declarations::default();
