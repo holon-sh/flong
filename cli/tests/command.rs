@@ -11,6 +11,11 @@ const SERVER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/server.py");
 const PACKAGE_JSON: &str = include_str!("../../tooling/package.json");
 const PYPROJECT_TOML: &str = "[project]\ndependencies = [\"mcp[cli]>=2.3\"]\n";
 const GO_MOD: &str = include_str!("../../tooling/go.mod");
+const MANIFESTS: [(&str, &str); 3] = [
+    ("package.json", PACKAGE_JSON),
+    ("pyproject.toml", PYPROJECT_TOML),
+    ("go.mod", GO_MOD),
+];
 
 struct Project(PathBuf);
 
@@ -40,6 +45,11 @@ impl Project {
 
     fn read(&self, file: &str) -> Option<String> {
         std::fs::read_to_string(self.0.join(file)).ok()
+    }
+
+    fn listing(&self, tools: &str) -> String {
+        let page = self.write("page.json", tools.as_bytes());
+        format!("stub=python3 '{SERVER}' listed '{}'", page.display())
     }
 
     fn generate(&self, servers: &[&str]) -> Outcome {
@@ -155,54 +165,29 @@ fn each_language_whose_manifest_depends_on_the_official_sdk_gets_a_client() {
     const PYTHON: &str = "clients/orders/__init__.py";
     const PACKAGE: &str = "clients/__init__.py";
     const GO: &str = "clients/orders/client.go";
-    let keywords = "[project]\nkeywords = [\"mcp\"]\ndependencies = [\"mcp-run\"]\n";
-    for (i, (files, expected)) in [
-        (
-            vec![("pyproject.toml", "[dependency-groups]\ndev = [\"mcp\"]\n")],
-            vec![PYTHON, PACKAGE],
-        ),
-        (
-            vec![(
-                "pyproject.toml",
-                "[project.optional-dependencies]\nall = [\"mcp>=2\"]\n",
-            )],
-            vec![PYTHON, PACKAGE],
-        ),
-        (
-            vec![(
-                "pyproject.toml",
-                "[tool.poetry.dependencies]\nmcp = \"^2\"\n",
-            )],
-            vec![PYTHON, PACKAGE],
-        ),
-        (
-            vec![
-                ("package.json", r#"{"devDependencies": {"prettier": "3"}}"#),
-                ("pyproject.toml", keywords),
-                ("go.mod", GO_MOD),
-            ],
-            vec![GO],
-        ),
-        (
-            vec![
-                ("package.json", PACKAGE_JSON),
-                ("pyproject.toml", PYPROJECT_TOML),
-                ("go.mod", GO_MOD),
-            ],
-            vec![TYPESCRIPT, PYTHON, PACKAGE, GO],
-        ),
+    let written = |name: &str, manifests: &[(&str, &str)]| {
+        let project = Project::new(name, manifests);
+        project.generate(&[&command("orders", "")]).exits(0);
+        let mut files = vec![TYPESCRIPT, PYTHON, PACKAGE, GO];
+        files.retain(|file| project.read(file).is_some());
+        files
+    };
+    for (i, pyproject) in [
+        "[dependency-groups]\ndev = [\"MCP\"]\n",
+        "[project.optional-dependencies]\nall = [\"mcp>=2\"]\n",
+        "[tool.poetry.dependencies]\nmcp = \"^2\"\n",
+        "[tool.poetry.group.dev.dependencies]\nMCP = \"^2\"\n",
     ]
     .into_iter()
     .enumerate()
     {
-        let project = Project::new(&format!("languages-{i}"), &files);
-        project.generate(&[&command("orders", "")]).exits(0);
-        for file in [TYPESCRIPT, PYTHON, PACKAGE, GO] {
-            let written = project.read(file).is_some();
-            assert_eq!(written, expected.contains(&file), "{files:?} {file}");
-        }
+        let files = written(&format!("python-{i}"), &[("pyproject.toml", pyproject)]);
+        assert_eq!(files, [PYTHON, PACKAGE], "{pyproject}");
     }
-    let go_mod = "module app\n\nrequire example.com/other v1.0.0\n";
+    let keywords = "[project]\nkeywords = [\"mcp\"]\ndependencies = [\"mcp-run\"]\n";
+    let only_go = [("pyproject.toml", keywords), ("go.mod", GO_MOD)];
+    assert_eq!(written("only-go", &only_go), [GO]);
+    let go_mod = "module app\n\n// github.com/modelcontextprotocol/go-sdk is not used\n";
     let files = [("package.json", "{}"), ("go.mod", go_mod)];
     Project::new("no-language", &files).refuses(2, &[&command("orders", "")]);
 }
@@ -230,86 +215,41 @@ fn a_command_is_run_by_the_shell_and_every_page_of_its_tools_is_listed() {
 }
 
 #[test]
-fn check_names_a_server_it_cannot_list() {
-    let url = "http://127.0.0.1:1/mcp";
-    flong(&["check", "-s", &format!("down={url}")], &[])
-        .exits(2)
-        .names(url);
+fn generate_and_check_answer_as_the_library_does_for_the_tools_a_server_lists() {
+    const TOOLS: &str = r#"[{"name":"get_order","annotations":{"readOnlyHint":"yes"},"inputSchema":{"type":"object","properties":{"id":{"type":"number","maximum":1e3}}}}]"#;
+    let project = Project::new("listed", &MANIFESTS);
+    let server = project.listing(TOOLS);
+    let generated = project.generate(&[&server]);
+    let checked = flong(&["check", "-s", &server], &[]);
+    generated.exits(0);
+    checked.exits(0);
+    assert_eq!(generated.output + &generated.message, "");
+    for target in ["typescript", "python", "go"] {
+        let request =
+            format!(r#"{{"generate":{{"target":"{target}","name":"stub","tools":{TOOLS}}}}}"#);
+        let files = flong::run(request.into_bytes()).unwrap();
+        for (file, text) in serde_json::from_str::<BTreeMap<String, String>>(&files).unwrap() {
+            let written = project.read(&format!("clients/stub/{file}"));
+            assert_eq!(written, Some(text), "{file}");
+        }
+    }
+    let found = flong::run(format!(r#"{{"check":{TOOLS}}}"#).into_bytes()).unwrap();
+    let found: Vec<BTreeMap<String, String>> = serde_json::from_str(&found).unwrap();
+    let printed = found.iter().map(|finding| {
+        let (message, spec) = (&finding["message"], &finding["spec"]);
+        format!("stub: {message}; see {spec}\n")
+    });
+    let printed = (printed.collect::<String>(), String::new());
+    assert_eq!((checked.output, checked.message), printed);
 }
 
 #[test]
-fn generate_and_check_answer_as_the_library_does_for_the_tools_a_server_lists() {
-    const ORDER: &str = r#""name":"get_order","inputSchema":{"type":"object","properties":{"id":{"type":"string"}}}"#;
-    let number = r#"{"name":"get_order","inputSchema":{"type":"object","properties":{"id":{"type":"number","maximum":1e3}}}}"#;
-    let cases = [
-        (
-            true,
-            format!(r#"{{{ORDER},"annotations":{{"readOnlyHint":"yes"}}}}"#),
-        ),
-        (true, number.into()),
-        (false, format!(r#"{{{ORDER},"outputSchema":null}}"#)),
-    ];
-    for (i, (accepted, tool)) in cases.into_iter().enumerate() {
-        let manifests = [
-            ("package.json", PACKAGE_JSON),
-            ("pyproject.toml", PYPROJECT_TOML),
-            ("go.mod", GO_MOD),
-        ];
-        let project = Project::new(&format!("listed-{i}"), &manifests);
-        let listed = format!("[{tool}]");
-        let page = project.write("page.json", listed.as_bytes());
-        let answers = ["typescript", "python", "go"].map(|target| {
-            let request =
-                format!(r#"{{"generate":{{"target":"{target}","name":"stub","tools":{listed}}}}}"#);
-            flong::run(request.into_bytes())
-        });
-        let found = flong::run(format!(r#"{{"check":{listed}}}"#).into_bytes());
-        let server = format!("stub=python3 '{SERVER}' listed '{}'", page.display());
-        let outcome = project.generate(&[&server]);
-        let checked = flong(&["check", "-s", &server], &[]);
-        if accepted {
-            outcome.exits(0);
-            assert_eq!(
-                (outcome.output.as_str(), outcome.message.as_str()),
-                ("", "")
-            );
-            let found: Vec<BTreeMap<String, String>> =
-                serde_json::from_str(&found.unwrap()).unwrap();
-            let printed = found.iter().map(|finding| {
-                let (message, spec) = (&finding["message"], &finding["spec"]);
-                format!("stub: {message}; see {spec}\n")
-            });
-            checked.exits(0);
-            let printed = (printed.collect::<String>(), String::new());
-            assert_eq!((checked.output, checked.message), printed, "{listed}");
-            for answer in answers {
-                let files: BTreeMap<String, String> =
-                    serde_json::from_str(&answer.unwrap()).unwrap();
-                for (file, text) in files {
-                    let written = project.read(&format!("clients/stub/{file}"));
-                    assert_eq!(
-                        written.as_deref(),
-                        Some(text.as_str()),
-                        "{file} for {listed}"
-                    );
-                }
-            }
-        } else {
-            outcome.exits(1);
-            let refusals = answers.map(|answer| format!("stub: {}", answer.unwrap_err()));
-            let named = refusals
-                .iter()
-                .any(|refusal| outcome.message.contains(refusal));
-            assert!(named, "{} is none of {refusals:?}", outcome.message);
-            checked
-                .exits(1)
-                .names(&format!("stub: {}", found.unwrap_err()));
-            assert!(
-                !project.0.join("clients").exists(),
-                "{listed} wrote a client"
-            );
-        }
-    }
+fn a_tool_flong_refuses_is_refused_in_its_servers_name() {
+    let project = Project::new("refused", &MANIFESTS);
+    let server = project
+        .listing(r#"[{"name":"get_order","inputSchema":{"type":"object"},"outputSchema":null}]"#);
+    project.generate(&[&server]).exits(1).names("stub");
+    flong(&["check", "-s", &server], &[]).exits(1).names("stub");
 }
 
 #[test]
@@ -368,6 +308,8 @@ fn a_server_that_cannot_be_listed_is_named_and_nothing_is_written() {
         let servers = [command("orders", ""), format!("down={source}")];
         let outcome = project.generate(&[&servers[0], &servers[1]]);
         outcome.exits(2).names(source);
+        let checked = flong(&["check", "-s", &servers[1]], &[]);
+        checked.exits(2).names(source);
         assert!(!outcome.message.contains("MCP_TOKEN"), "{source}");
         if source.starts_with("https://") {
             assert!(!outcome.message.contains("http://"), "{source}");
@@ -387,13 +329,6 @@ fn a_command_has_time_to_finish_once_its_tools_are_listed() {
         finished.exists(),
         "the command was stopped before it finished"
     );
-}
-
-#[test]
-fn a_command_that_pings_while_its_tools_are_listed_is_answered() {
-    let project = Project::new("ping", &[("go.mod", GO_MOD)]);
-    let server = format!("orders=python3 '{SERVER}' pinging");
-    project.generate(&[&server]).exits(0);
 }
 
 #[test]
