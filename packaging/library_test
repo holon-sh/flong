@@ -9,7 +9,7 @@ npm install "$root"/packages/holon-sh-flong-[0-9]*.tgz "$root"/packages/holon-sh
 cp "$root/packaging/library_test.mts" .
 node library_test.mts
 mkfifo binary
-node_modules/.bin/flong check -s 'echo $PPID > binary; cat > /dev/null' &
+node_modules/.bin/flong check -s 'echo $PPID > binary; while read -r _; do :; done' &
 read -r binary < binary
 kill $!
 wait $! || test $? -eq 143
