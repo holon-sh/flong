@@ -811,16 +811,20 @@ impl<'a> Parser<'a, '_> {
         let mut value = self.read(target, depth)?;
         let peak = self.deepest;
         self.deepest = outer.max(peak);
-        let Reference {
-            definition, cached, ..
-        } = &mut self.references[id];
-        if role == Role::Target && !definition.is_empty() {
-            // A second name for a recursive type is a type of its own.
-            if let Kind::Declared(_) = value.kind() {
+        if role == Role::Target && !self.references[id].definition.is_empty() {
+            let tags = self.tags(target, &value);
+            // A second name for a recursive type is a type of its own, and so is any second name with facts of its own.
+            if matches!(value.kind(), Kind::Declared(_))
+                || !tags.is_empty() && Rc::get_mut(&mut value.node).is_none()
+            {
                 value = Parsed::new(Kind::Intersection(vec![value]));
             }
-            value.definition = definition.clone();
+            if let Some(node) = Rc::get_mut(&mut value.node) {
+                node.tags = tags;
+            }
+            value.definition = self.references[id].definition.clone();
         }
+        let cached = &mut self.references[id].cached;
         if let Cached::Declared(cyclic, mention) = cached {
             let definition = std::mem::take(&mut value.definition);
             self.cyclic[cyclic.0] = Cyclic { definition, value };
@@ -838,25 +842,8 @@ impl<'a> Parser<'a, '_> {
     fn parse(&mut self, schema: &Value, depth: usize) -> Result<Parsed, Refusal> {
         match self.located.get(&ptr::from_ref(schema)) {
             Some(&place) => self.expand(place, depth),
-            None => self.typed(schema, depth),
+            None => self.read(schema, depth),
         }
-    }
-
-    fn read(&mut self, target: &Value, depth: usize) -> Result<Parsed, Refusal> {
-        let mut value = self.typed(target, depth)?;
-        let place = &self.references[self.located[&ptr::from_ref(target)]];
-        let recursive = matches!(place.cached, Cached::Declared(..));
-        if (recursive || !place.definition.is_empty()) && !self.alias(target) {
-            let tags = self.tags(target, &value);
-            // A type that is only another one cannot have facts of its own.
-            if !tags.is_empty() && Rc::get_mut(&mut value.node).is_none() {
-                value = Parsed::new(Kind::Intersection(vec![value]));
-            }
-            if let Some(node) = Rc::get_mut(&mut value.node) {
-                node.tags = tags;
-            }
-        }
-        Ok(value)
     }
 
     /// The facts to write beside a schema's type: all but those of the declared types it names.
@@ -866,17 +853,16 @@ impl<'a> Parser<'a, '_> {
         }
         tags(self.root, schema, &|target| {
             let place = &self.references[self.located[&ptr::from_ref(target)]];
-            let named = match &place.cached {
+            match &place.cached {
                 Cached::Declared(.., found) | Cached::Inline { value: found, .. } => {
-                    value.names(found)
+                    place.role == Role::Target && value.names(found)
                 }
                 _ => false,
-            };
-            named && !self.alias(target)
+            }
         })
     }
 
-    fn typed(&mut self, schema: &Value, depth: usize) -> Result<Parsed, Refusal> {
+    fn read(&mut self, schema: &Value, depth: usize) -> Result<Parsed, Refusal> {
         self.enter(depth)?;
         match schema {
             Value::Object(object) => self.object(object, depth),
