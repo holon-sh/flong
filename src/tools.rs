@@ -46,20 +46,6 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
         refuse!("{name}: inputSchema must have type object");
     }
     let input = Value::Object(std::mem::take(input));
-    // Under [tool-level negotiation](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks#tool-level-negotiation) a client must call a "required" tool as a task, and may call the others plainly.
-    let support = match &listed.execution {
-        None => None,
-        Some(Value::Object(execution)) => execution.get("taskSupport"),
-        Some(_) => refuse!("{name}: execution must be an object"),
-    };
-    let task = match support {
-        None => false,
-        Some(Value::String(support)) if support == "required" => true,
-        Some(Value::String(support)) if support == "forbidden" || support == "optional" => false,
-        Some(_) => {
-            refuse!("{name}: execution.taskSupport must be forbidden, optional or required")
-        }
-    };
     Ok((
         name,
         Tool {
@@ -68,7 +54,7 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
             output: listed.output,
             embeds: listed.embeds,
             hints: listed.hints,
-            task,
+            task: listed.task,
         },
     ))
 }

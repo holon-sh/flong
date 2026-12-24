@@ -12,7 +12,8 @@ pub struct Tool {
     pub output: Option<Value>,
     pub embeds: bool,
     pub hints: Hints,
-    pub execution: Option<Value>,
+    /// Whether the server requires a client to call the tool as an MCP task.
+    pub task: bool,
 }
 
 pub struct Generate {
@@ -83,7 +84,16 @@ fn tool(reader: &mut Reader) -> Read<Tool> {
                     }
                 }
             }
-            "execution" => tool.execution = Some(reader.value()?),
+            // Under [tool-level negotiation](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks#tool-level-negotiation) a client must call a "required" tool as a task, and may call the others plainly. Any other value asks nothing of a client.
+            "execution" => {
+                let execution = reader.value()?;
+                let support = match &execution {
+                    Value::Object(execution) => execution.get("taskSupport"),
+                    _ => None,
+                };
+                tool.task =
+                    matches!(support, Some(Value::String(support)) if support == "required");
+            }
             _ => {
                 reader.value()?;
             }

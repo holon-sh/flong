@@ -37,10 +37,6 @@ fn declared<'t>(types: &'t str, prefix: &str) -> BTreeSet<&'t str> {
         .collect()
 }
 
-fn executed(execution: &str) -> String {
-    format!(r#"[{{"name": "t", "inputSchema": {{}}, "execution": {execution}}}]"#)
-}
-
 const TYPESCRIPT_INPUT: &str = "export type Input";
 const GO_INPUT: &str = "type Input";
 
@@ -87,14 +83,6 @@ fn a_request_that_breaks_a_rule_is_refused() {
             ),
         ),
         ("input of a null type", check(&tool(r#"{"type": null}"#))),
-        (
-            "taskSupport the spec does not define",
-            check(&executed(r#"{"taskSupport": "Required"}"#)),
-        ),
-        (
-            "execution that is not an object",
-            generate("go", "x", &executed("[]")),
-        ),
         (
             "input that is an array",
             check(&tool(r#"[{"type": "object"}]"#)),
