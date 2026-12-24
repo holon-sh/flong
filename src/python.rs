@@ -311,20 +311,15 @@ impl Emitter<'_> {
             .iter()
             .map(|(field, member)| format!("{}: {member}", quoted(&field.name)));
         let entries = entries.collect::<Vec<_>>().join(", ");
-        let mut docs: Vec<String> = members
+        let noted = members
             .iter()
-            .filter_map(|(field, _)| {
-                Some(format!(
-                    "    {}: {}",
-                    plain(&field.name),
-                    facts(&field.tags)?
-                ))
-            })
-            .collect();
-        if !docs.is_empty() {
-            docs.insert(0, "Attributes:".into());
-        }
-        docs.splice(0..0, facts(tags));
+            .filter_map(|(field, _)| Some((plain(&field.name), facts(&field.tags)?)));
+        let noted = section(
+            &["Attributes:"],
+            &noted.collect::<Vec<_>>(),
+            |(name, facts)| format!("    {name}: {facts}"),
+        );
+        let docs = [Vec::from_iter(facts(tags)), noted].concat();
         let doc = docstring(&docs, 0, 4);
         self.shapes.push(format!(
             "{name} = {typed_dict}({}, {{{entries}}}){doc}",
