@@ -105,13 +105,17 @@ func Text(result *mcp.CallToolResult) string {
 }
 "#;
 
-const CALL: &str = "
+const CALL: &str = r#"
 func call(ctx context.Context, caller Caller, name string, input any) (*mcp.CallToolResult, error) {
-	// A nil map or json.RawMessage would go out as null, which is not an object.
-	if value := reflect.ValueOf(input); value.Kind() != reflect.Struct && value.IsZero() {
-		input = struct{}{}
+	if _, err := json.Marshal(input); err != nil {
+		return nil, err
 	}
-	result, err := caller.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: input})
+	value := filled(reflect.ValueOf(input))
+	// A nil json.RawMessage would go out as null, which is not an object.
+	if value.Kind() != reflect.Struct && value.IsZero() {
+		value = reflect.ValueOf(struct{}{})
+	}
+	result, err := caller.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: value.Interface()})
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +124,43 @@ func call(ctx context.Context, caller Caller, name string, input any) (*mcp.Call
 	}
 	return result, nil
 }
-";
+
+func filled(value reflect.Value) reflect.Value {
+	copied := reflect.New(value.Type()).Elem()
+	switch value.Kind() {
+	case reflect.Struct:
+		if unset, ok := value.Interface().(interface{ IsZero() bool }); ok && unset.IsZero() {
+			return value
+		}
+		for i := range value.NumField() {
+			if field := value.Field(i); !field.IsZero() || value.Type().Field(i).Tag.Get("nil") == "" {
+				copied.Field(i).Set(filled(field))
+			}
+		}
+	case reflect.Pointer:
+		if !value.IsNil() {
+			copied.Set(reflect.New(value.Type().Elem()))
+			copied.Elem().Set(filled(value.Elem()))
+		}
+	case reflect.Slice:
+		if value.Type() == reflect.TypeFor[json.RawMessage]() {
+			return value
+		}
+		copied.Set(reflect.MakeSlice(value.Type(), value.Len(), value.Len()))
+		for i := range value.Len() {
+			copied.Index(i).Set(filled(value.Index(i)))
+		}
+	case reflect.Map:
+		copied.Set(reflect.MakeMap(value.Type()))
+		for key, item := range value.Seq2() {
+			copied.SetMapIndex(key, filled(item))
+		}
+	default:
+		return value
+	}
+	return copied
+}
+"#;
 
 const STRUCTURED: &str = r#"
 func structured[Output any](ctx context.Context, caller Caller, name string, input any) (*mcp.CallToolResult, Output, error) {
@@ -152,15 +192,6 @@ struct Kind {
     form: Form,
     nullable: bool,
     cyclic: bool,
-}
-
-impl Kind {
-    fn pointer(&self) -> &'static str {
-        match self.form {
-            Form::Value => "*",
-            Form::Nilable | Form::Raw => "",
-        }
-    }
 }
 
 pub fn declares(value: &Parsed) -> bool {
@@ -251,6 +282,7 @@ fn struct_fields<'t>(
 struct Writer<'s> {
     scope: &'s Scope<'s>,
     declared: Map<DeclarationId, Kind>,
+    input: bool,
     json: bool,
     optional: bool,
 }
@@ -312,7 +344,8 @@ impl Writer<'_> {
 
     fn write_element(&mut self, value: &Type, expand: bool, indent: &str) -> String {
         let kind = self.kind(value, expand);
-        let pointer = if kind.nullable { kind.pointer() } else { "" };
+        let pointed = kind.form == Form::Value || kind.form == Form::Nilable && self.input;
+        let pointer = if kind.nullable && pointed { "*" } else { "" };
         format!("{pointer}{}", self.write_type(value, expand, indent))
     }
 
@@ -322,26 +355,24 @@ impl Writer<'_> {
         for &(field, required) in fields {
             let kind = self.kind(&field.value, expand);
             let text = self.write_type(&field.value, expand, &format!("{indent}\t"));
-            let (text, omitted) = match (kind.form, required, kind.nullable) {
-                (Form::Raw, _, _) => (text, "omitempty"),
+            let (text, omitted, nil) = match (kind.form, required, kind.nullable) {
+                (Form::Raw, false, _) => (text, ",omitempty", ""),
                 (_, false, true) => {
                     self.optional = true;
-                    (format!("Optional[{text}]"), "omitzero")
+                    (format!("Optional[{text}]"), ",omitzero", "")
                 }
-                (_, false, false) => (format!("*{text}"), "omitempty"),
-                (_, true, true) => (format!("{}{text}", kind.pointer()), ""),
-                (_, true, false) if kind.cyclic => (format!("*{text}"), ""),
-                (_, true, false) => (text, ""),
+                (_, false, false) => (format!("*{text}"), ",omitempty", ""),
+                (Form::Value, true, nullable) if nullable || kind.cyclic => {
+                    (format!("*{text}"), "", "")
+                }
+                (Form::Nilable, true, true) if self.input => (text, "", " nil:\"null\""),
+                (_, true, _) => (text, "", ""),
             };
-            let tag = if required {
-                field.name.clone()
-            } else {
-                format!("{},{omitted}", field.name)
-            };
+            let tag = quoted(&format!("{}{omitted}", field.name));
             rows.push([
                 names.unique(&type_identifier(&field.name)),
                 text,
-                quoted(&format!("json:{}", quoted(&tag))),
+                quoted(&format!("json:{tag}{nil}")),
             ]);
         }
         let mut out = String::from("struct {\n");
@@ -365,6 +396,7 @@ impl Writer<'_> {
         let mut types = String::new();
         for (tool, [_, input, output]) in catalog.tools.values().zip(symbols) {
             for (shape, symbol) in tool.shapes().zip([input, output]) {
+                self.input = symbol == input;
                 for &id in &shape.declared {
                     let Declaration { value, cyclic, .. } = &catalog.declarations[id];
                     let recursive = *cyclic && self.declared(id).form != Form::Raw;
@@ -485,6 +517,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     let mut writer = Writer {
         scope: &scope,
         declared: Map::default(),
+        input: false,
         json: false,
         optional: false,
     };
