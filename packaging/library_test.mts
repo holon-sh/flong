@@ -21,9 +21,6 @@ const thrown = (call: () => unknown): unknown => {
 const refused = thrown(() => generate("rust", "orders", tools));
 if (!(refused instanceof Refused && refused.message !== "")) throw refused;
 
-const strict = thrown(() => generate("go", "orders", [...tools, ...tools], { strict: true }));
-if (!(strict instanceof Refused)) throw strict;
-
 const properties = Object.fromEntries(Array.from({ length: 250_000 }, (_, i) => [i, {}]));
 const failed = thrown(() => check([{ name: "x".repeat(1024), inputSchema: { type: "object", properties } }]));
 if (!(failed instanceof Error && failed.message.includes("too large"))) throw failed;

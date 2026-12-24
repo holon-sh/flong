@@ -18,8 +18,6 @@ pub struct Generate {
     pub target: String,
     pub name: String,
     pub tools: Vec<Tool>,
-    /// Refuse the tools rather than read past a finding of `DEGRADING`.
-    pub strict: bool,
 }
 
 pub enum Request {
@@ -95,16 +93,12 @@ fn tool(reader: &mut Reader) -> Read<Tool> {
 }
 
 fn generate(reader: &mut Reader) -> Read<Generate> {
-    let (mut target, mut name, mut listed, mut strict) = (None, None, None, false);
+    let (mut target, mut name, mut listed) = (None, None, None);
     reader.object(|reader, key| {
         match key.as_str() {
             "target" => target = Some(reader.string()?),
             "name" => name = Some(reader.string()?),
             "tools" => listed = Some(tools(reader)?),
-            "strict" => match reader.value()? {
-                Value::Bool(value) => strict = value,
-                _ => return Err(reader.malformed()),
-            },
             _ => return Err(reader.malformed()),
         }
         Ok(())
@@ -114,7 +108,6 @@ fn generate(reader: &mut Reader) -> Read<Generate> {
             target,
             name,
             tools,
-            strict,
         }),
         _ => Err(reader.malformed()),
     }

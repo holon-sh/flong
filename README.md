@@ -121,7 +121,7 @@ Some servers list a tool twice, or give a schema a `$ref` to a definition it lea
 warning: onesignal: create_custom_events: inputSchema refers to #/$defs/CustomEventInput, which it does not define; see https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema
 ```
 
-`check -s` reports the same findings. In CI, `generate --strict` fails on them instead.
+`check` reports the same findings, by the rules `distinct-name` and `resolved-reference`. In CI, `generate --strict` fails on them instead.
 
 ### A server you're writing
 
@@ -140,7 +140,6 @@ flong check -s "python bar/server.py"
 from flong import check, generate
 
 files = generate("go", "orders", tools)  # {"client.go": ..., "types.go": ...}
-generate("go", "orders", tools, strict=True)  # raises flong.Refused if a tool is listed twice, or refers to nothing
 findings = check(tools)  # [Finding(rule="output-schema", tool="get_order", message="get_order: has no outputSchema", spec="https://modelcontextprotocol.io/..."), ...]
 ```
 
@@ -150,6 +149,5 @@ findings = check(tools)  # [Finding(rule="output-schema", tool="get_order", mess
 import { check, generate } from "@holon-sh/flong";
 
 const files = generate("go", "orders", tools); // { "client.go": ..., "types.go": ... }
-generate("go", "orders", tools, { strict: true }); // throws Refused if a tool is listed twice, or refers to nothing
 const findings = check(tools); // [{ rule: "output-schema", tool: "get_order", message: "get_order: has no outputSchema", spec: "https://modelcontextprotocol.io/..." }, ...]
 ```

@@ -19,9 +19,3 @@ try:
     raise AssertionError
 except flong.Refused as refused:
     assert str(refused)
-
-try:
-    flong.generate("go", "orders", [*tools, *tools], strict=True)
-    raise AssertionError
-except flong.Refused:
-    pass

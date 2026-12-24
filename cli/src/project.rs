@@ -151,11 +151,10 @@ fn client(
     language: &Language,
     name: &str,
     tools: impl Display,
-    strict: bool,
 ) -> Result<BTreeMap<String, String>, Failure> {
     let (target, quoted) = (json!(language.target), json!(name));
     run_flong(format!(
-        r#"{{"generate":{{"target":{target},"name":{quoted},"tools":{tools},"strict":{strict}}}}}"#
+        r#"{{"generate":{{"target":{target},"name":{quoted},"tools":{tools}}}}}"#
     ))
 }
 
@@ -189,7 +188,7 @@ pub fn check_servers(servers: &[Server]) -> Result<String, Failure> {
 pub fn usable(name: &str) -> Result<(), Failure> {
     let directory = directory(name);
     for language in &LANGUAGES {
-        client(language, name, "[]", false)?;
+        client(language, name, "[]")?;
         if language.unusable.contains(&directory.as_str()) {
             return Err(Failure::refused(format!(
                 "name {name:?} gives clients/{directory}, which {} cannot import; choose another name",
@@ -208,16 +207,25 @@ pub fn generate(dir: &Path, servers: &[Server], strict: bool) -> Result<String, 
         .collect::<Result<Vec<Listed>, Failure>>()?;
     let clients = dir.join("clients");
     let (mut files, mut generated, mut directories) = (Vec::new(), Vec::new(), BTreeSet::new());
+    let mut read_past = Vec::new();
     for Listed { name, tools } in &listed {
         if !directories.insert(directory(name)) {
             return Err(format!("{name}: named twice").into());
+        }
+        for finding in findings(name, tools)? {
+            if flong::DEGRADING.contains(&finding["rule"].as_str()) {
+                if strict {
+                    return Err(Failure::refused(finding["message"].clone()).within(name));
+                }
+                read_past.push((name, finding));
+            }
         }
         let directory = clients.join(directory(name));
         let shown = directory.strip_prefix(".").unwrap_or(&directory);
         generated.push(format!("{} from {}", shown.display(), tools.count()));
         for language in &languages {
             for (file, text) in
-                client(language, name, tools, strict).map_err(|failure| failure.within(name))?
+                client(language, name, tools).map_err(|failure| failure.within(name))?
             {
                 files.push((directory.join(file), text));
             }
@@ -228,12 +236,8 @@ pub fn generate(dir: &Path, servers: &[Server], strict: bool) -> Result<String, 
         files.push((package, String::new()));
     }
     write(&files)?;
-    for Listed { name, tools } in &listed {
-        for finding in findings(name, tools)? {
-            if flong::DEGRADING.contains(&finding["rule"].as_str()) {
-                shell::warning(name, &finding["message"], &finding["spec"]);
-            }
-        }
+    for (name, finding) in &read_past {
+        shell::warning(name, &finding["message"], &finding["spec"]);
     }
     let targets: Vec<&str> = languages.iter().map(|language| language.target).collect();
     for clients in generated {

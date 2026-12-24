@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::findings::{DEGRADING, findings};
 use crate::hints::Hints;
 use crate::json::{Object, Reader, Value, encode, quoted};
 use crate::schema::{DEPTH_LIMIT, follow, rebased};
@@ -27,7 +26,7 @@ pub struct Tool {
 pub type Tools = BTreeMap<String, Tool>;
 
 /// Validates a tool's name and schemas, checking its input schema's [type](https://json-schema.org/draft/2020-12/json-schema-validation#section-6.1.1).
-fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
+pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
     let name = listed.name;
     if name.is_empty() || name.len() > 1024 || name.contains(['\0', '\r', '\n']) {
         refuse!("tool name {} is not a valid MCP name", quoted(&name));
@@ -57,22 +56,10 @@ fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
     ))
 }
 
-pub fn decode_listed(listed: Vec<wire::Tool>) -> Result<Vec<(String, Tool)>, Refusal> {
-    listed.into_iter().map(decode_tool).collect()
-}
-
 /// The last tool of each name, which the official TypeScript and Python SDKs
-/// check a result against, refused in `strict` mode for any finding `generate`
-/// would read past.
-pub fn decode_tools(listed: Vec<wire::Tool>, strict: bool) -> Result<Tools, Refusal> {
-    let listed = decode_listed(listed)?;
-    if strict {
-        let mut found = findings(&listed).into_iter();
-        if let Some(finding) = found.find(|finding| DEGRADING.contains(&finding.rule)) {
-            refuse!("{}", finding.message);
-        }
-    }
-    Ok(listed.into_iter().collect())
+/// check a result against.
+pub fn decode_tools(listed: Vec<wire::Tool>) -> Result<Tools, Refusal> {
+    listed.into_iter().map(decode_tool).collect()
 }
 
 pub fn encode_tools(tools: &Tools) -> String {

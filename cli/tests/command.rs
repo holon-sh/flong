@@ -260,8 +260,9 @@ fn generate_warns_of_a_tool_it_reads_past_and_strict_refuses_it() {
     let server = project.listing(&format!("[{TOOL},{TOOL}]"));
     project.generate(&[&server]).exits(0).names("get_order");
     let dir = project.0.to_str().unwrap();
-    let strict = flong(&["generate", dir, "--strict", "-s", &server], &[]);
-    strict.exits(1).names("get_order");
+    let strict = |server: &str| flong(&["generate", dir, "--strict", "-s", server], &[]);
+    strict(&server).exits(1).names("get_order");
+    strict(&project.listing(&format!("[{TOOL}]"))).exits(0);
 }
 
 #[test]

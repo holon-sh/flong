@@ -59,10 +59,6 @@ fn a_request_that_breaks_a_rule_is_refused() {
         ("tools null", generate("go", "x", "null")),
         ("unknown member", generate("go", "x", r#"[], "app": "a""#)),
         (
-            "strict not a boolean",
-            generate("go", "x", r#"[], "strict": 1"#),
-        ),
-        (
             "no target",
             r#"{"generate": {"name": "x", "tools": []}}"#.into(),
         ),
@@ -109,18 +105,6 @@ fn a_request_that_breaks_a_rule_is_refused() {
     }
     let not_utf8 = b"{\"check\": [{\"name\": \"\xe9\", \"inputSchema\": {}}]}";
     assert!(flong::run(not_utf8.to_vec()).is_err());
-}
-
-#[test]
-fn strict_generate_refuses_the_tools_it_would_read_past() {
-    for (tools, refused) in [
-        (named(["a", "b"]), false),
-        (named(["a", "a"]), true),
-        (tool(&property(r##"{"$ref": "#/nope"}"##)), true),
-    ] {
-        let strict = generate("go", "x", &format!(r#"{tools}, "strict": true"#));
-        assert_eq!(run(&strict).is_err(), refused, "{tools}");
-    }
 }
 
 #[test]
