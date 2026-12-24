@@ -255,11 +255,13 @@ fn a_tool_flong_refuses_is_refused_in_its_servers_name() {
 #[test]
 fn a_url_that_answers_in_a_session_with_events_is_listed() {
     let project = Project::new("events", &[("go.mod", GO_MOD)]);
-    let server = HttpServer::start("events");
-    let named = format!("orders={}", server.1);
-    project
-        .generate_with(&[&named], &[("ORDERS_MCP_TOKEN", "right")])
-        .exits(0);
+    for mode in ["events", "events+\r", "events+\r\n"] {
+        let server = HttpServer::start(mode);
+        let named = format!("orders={}", server.1);
+        project
+            .generate_with(&[&named], &[("ORDERS_MCP_TOKEN", "right")])
+            .exits(0);
+    }
 }
 
 #[test]
