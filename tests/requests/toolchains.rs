@@ -132,6 +132,10 @@ orders.get_order({ count: 1 });
 // @ts-expect-error
 orders.get_order();
 // @ts-expect-error
+orders.then({ any: 1 } as Record<string, any>);
+// @ts-expect-error
+schemas(official)["order.list"]().then(order => order.id);
+// @ts-expect-error
 orders.get_order({ orderId: "1" }).then(order => order.subtotal);
 // @ts-expect-error
 schemas(official).runtime_run({ code: "1" });

@@ -79,7 +79,7 @@
     {"name": "get-order", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "additionalProperties": false, "required": ["id"]}},
     {"name": "get_order", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "additionalProperties": false, "required": ["id"]}},
     {"name": "runtime.run", "inputSchema": {"type": "object", "properties": {"code": {"type": "string"}}, "additionalProperties": false, "required": ["code"]}, "outputSchema": {"type": "object", "properties": {"stdout": {"type": "string"}}, "additionalProperties": false, "required": ["stdout"]}},
-    {"name": "order.list", "inputSchema": {"type": "object"}},
+    {"name": "order.list", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "anyOf": [{"type": "object", "additionalProperties": false}, {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}]}},
     {"name": "order/list", "inputSchema": {"type": "object"}},
     {"name": "_hidden", "inputSchema": {"type": "object"}},
     {"name": "123", "inputSchema": {"type": "object"}},
