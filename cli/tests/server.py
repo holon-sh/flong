@@ -5,6 +5,7 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 mode, *arguments = sys.argv[1:]
+mode, _, line_end = mode.partition("+")
 if mode == "listed":
     pages = [open(path).read() for path in arguments]
 else:
@@ -65,6 +66,7 @@ class Handler(BaseHTTPRequestHandler):
         time.sleep(60)
 
     def reply(self, status, kind, text, headers={}):
+        text = text.replace("\n", line_end or "\n")
         self.send_response(status)
         for name, value in headers.items():
             self.send_header(name, value)
