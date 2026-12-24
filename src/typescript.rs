@@ -288,9 +288,11 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
         write_doc(&mut docs, name, listing, result.0);
         let mut write_shape = |shape: &Shape, named: &mut String| {
             for &id in &shape.declared {
+                let declaration = &catalog.declarations[id];
                 imported.push(scope.name(id));
+                write_comment(&mut types, "", &tagged(&declaration.tags));
                 let _ = write!(types, "export type {} = ", scope.name(id));
-                write_type(&mut types, &catalog.declarations[id].value, scope);
+                write_type(&mut types, &declaration.value, scope);
                 types.push_str(";\n");
             }
             if !shape.named.is_empty() {

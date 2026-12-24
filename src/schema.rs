@@ -25,6 +25,7 @@ struct Node {
     detail: Detail,
     types: u8,
     digest: OnceCell<[u8; 32]>,
+    tags: Vec<String>,
 }
 
 /// How much a type says of a value.
@@ -129,6 +130,7 @@ impl Parsed {
                 types: kind.types(),
                 kind,
                 digest: OnceCell::new(),
+                tags: Vec::new(),
             }),
         }
     }
@@ -178,6 +180,20 @@ impl Parsed {
             .copied()
             .unwrap_or_else(|| hash_partial(self, &mut Map::default()).0.unwrap());
         (self.definition.clone(), digest)
+    }
+
+    /// The facts to write where the type is declared.
+    pub fn tags(&self) -> &[String] {
+        &self.node.tags
+    }
+
+    /// Whether a type is another one, or names it as an alternative, a part or an item.
+    fn names(&self, other: &Parsed) -> bool {
+        let object = matches!(self.kind(), Kind::Object { .. });
+        Rc::ptr_eq(&self.node, &other.node) && self.definition == other.definition
+            || !object
+                && self.definition.is_empty()
+                && self.kind().children().any(|item| item.names(other))
     }
 }
 
@@ -261,6 +277,9 @@ fn hash_partial(value: &Parsed, cache: &mut Map<*const Node, PartialKey>) -> Par
     });
     if let Some(Rest::Open(value)) = rest {
         member(&mut encoding, value);
+    }
+    for tag in value.tags() {
+        append_bytes(&mut encoding, tag.as_bytes());
     }
     let digest = sha256::sum(&encoding);
     if unkeyed.is_empty() {
@@ -846,16 +865,20 @@ impl<'a> Parser<'a, '_> {
         let mut value = self.read(target, depth)?;
         let peak = self.deepest;
         self.deepest = outer.max(peak);
-        let Reference {
-            definition, cached, ..
-        } = &mut self.references[id];
-        if role == Role::Target && !definition.is_empty() {
-            // A second name for a recursive type is a type of its own.
-            if let Kind::Declared(_) = value.kind() {
+        if role == Role::Target && !self.references[id].definition.is_empty() {
+            let tags = self.tags(target, &value);
+            // A second name for a recursive type is a type of its own, and so is any second name with facts of its own.
+            if matches!(value.kind(), Kind::Declared(_))
+                || !tags.is_empty() && Rc::get_mut(&mut value.node).is_none()
+            {
                 value = Parsed::new(Kind::Intersection(vec![value]));
             }
-            value.definition = definition.clone();
+            if let Some(node) = Rc::get_mut(&mut value.node) {
+                node.tags = tags;
+            }
+            value.definition = self.references[id].definition.clone();
         }
+        let cached = &mut self.references[id].cached;
         if let Cached::Declared(cyclic, mention) = cached {
             let definition = std::mem::take(&mut value.definition);
             self.cyclic[cyclic.0] = Cyclic { definition, value };
@@ -875,6 +898,22 @@ impl<'a> Parser<'a, '_> {
             Some(&place) => self.expand(place, depth),
             None => self.read(schema, depth),
         }
+    }
+
+    /// The facts to write beside a schema's type: all but those of the declared types it names.
+    fn tags(&self, schema: &Value, value: &Parsed) -> Vec<String> {
+        if !self.tagged {
+            return Vec::new();
+        }
+        tags(self.root, schema, &|target| {
+            let place = &self.references[self.located[&ptr::from_ref(target)]];
+            match &place.cached {
+                Cached::Declared(.., found) | Cached::Inline { value: found, .. } => {
+                    place.role == Role::Target && value.names(found)
+                }
+                _ => false,
+            }
+        })
     }
 
     fn read(&mut self, schema: &Value, depth: usize) -> Result<Parsed, Refusal> {
@@ -1104,15 +1143,12 @@ impl<'a> Parser<'a, '_> {
         let properties = members(object, "properties");
         let mut fields = Vec::with_capacity(properties.len());
         for (name, schema) in properties {
+            let value = self.parse(schema, depth + 1)?;
             fields.push(Field {
                 name: name.clone(),
-                value: self.parse(schema, depth + 1)?,
+                tags: self.tags(schema, &value),
+                value,
                 required: false,
-                tags: if self.tagged {
-                    tags(self.root, schema)
-                } else {
-                    Vec::new()
-                },
             });
         }
         let titled = !fields.is_empty();

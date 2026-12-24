@@ -227,7 +227,7 @@ impl Emitter<'_> {
     }
 
     fn emit(&mut self, id: DeclarationId) {
-        let value = &self.scope.declarations[id].value;
+        let declaration = &self.scope.declarations[id];
         self.emitted.insert(id);
         let merging = mem::replace(&mut self.merging, false);
         let referenced = mem::take(&mut self.referenced);
@@ -235,14 +235,16 @@ impl Emitter<'_> {
         if let Type::Object {
             fields,
             rest: Rest::Closed,
-        } = value
+        } = &declaration.value
         {
             let members = self.members(own(fields), &name);
-            self.typed_dict(&name, &members);
+            self.typed_dict(&name, &members, &declaration.tags);
         } else {
-            let rendered = self.render(value, &name);
+            let rendered = self.render(&declaration.value, &name);
             let alias = self.typing("TypeAlias");
-            self.shapes.push(format!("{name}: {alias} = {rendered}"));
+            let doc = docstring(facts(&declaration.tags).as_slice(), 0, 0);
+            self.shapes
+                .push(format!("{name}: {alias} = {rendered}{doc}"));
         }
         self.merging = merging;
         self.referenced = referenced;
@@ -283,11 +285,13 @@ impl Emitter<'_> {
     // Each field's facts follow it, unless a key cannot be written as a class
     // attribute. Then the facts follow the functional form, under Attributes.
     // Fields with facts are set apart by blank lines.
-    fn typed_dict(&mut self, name: &str, members: &[(&Field, String)]) {
+    fn typed_dict(&mut self, name: &str, members: &[(&Field, String)], tags: &[String]) {
         let typed_dict = self.typing("TypedDict");
         if members.iter().all(|(field, _)| identifier(&field.name)) {
-            let notes: Vec<Option<String>> =
-                members.iter().map(|(field, _)| facts(field)).collect();
+            let notes: Vec<Option<String>> = members
+                .iter()
+                .map(|(field, _)| facts(&field.tags))
+                .collect();
             let separator = if notes.iter().any(Option::is_some) {
                 "\n\n"
             } else {
@@ -297,7 +301,8 @@ impl Emitter<'_> {
                 let doc = docstring(note.as_slice(), 4, 0);
                 format!("    {}: {member}{doc}", field.name)
             });
-            let header = format!("class {name}({typed_dict}):");
+            let doc = docstring(facts(tags).as_slice(), 4, 0);
+            let header = format!("class {name}({typed_dict}):{doc}");
             let lines = lines.collect::<Vec<_>>();
             self.shapes.push(block(header, &lines, separator, "    "));
             return;
@@ -306,13 +311,15 @@ impl Emitter<'_> {
             .iter()
             .map(|(field, member)| format!("{}: {member}", quoted(&field.name)));
         let entries = entries.collect::<Vec<_>>().join(", ");
-        let mut docs: Vec<String> = members
+        let noted = members
             .iter()
-            .filter_map(|(field, _)| Some(format!("    {}: {}", plain(&field.name), facts(field)?)))
-            .collect();
-        if !docs.is_empty() {
-            docs.insert(0, "Attributes:".into());
-        }
+            .filter_map(|(field, _)| Some((plain(&field.name), facts(&field.tags)?)));
+        let noted = section(
+            &["Attributes:"],
+            &noted.collect::<Vec<_>>(),
+            |(name, facts)| format!("    {name}: {facts}"),
+        );
+        let docs = [Vec::from_iter(facts(tags)), noted].concat();
         let doc = docstring(&docs, 0, 4);
         self.shapes.push(format!(
             "{name} = {typed_dict}({}, {{{entries}}}){doc}",
@@ -329,7 +336,7 @@ impl Emitter<'_> {
         let members = self.members(fields, name);
         self.referenced = referenced;
         let name = self.scope.names.unique(name);
-        self.typed_dict(&name, &members);
+        self.typed_dict(&name, &members, &[]);
         self.referenced.insert(name.clone());
         name
     }
@@ -457,8 +464,8 @@ fn own(fields: &[Field]) -> impl Iterator<Item = (&Field, bool)> {
     fields.iter().map(|field| (field, field.required))
 }
 
-fn facts(field: &Field) -> Option<String> {
-    (!field.tags.is_empty()).then(|| field.tags.join(", "))
+fn facts(tags: &[String]) -> Option<String> {
+    (!tags.is_empty()).then(|| tags.join(", "))
 }
 
 fn closed(value: &Type) -> bool {

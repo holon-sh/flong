@@ -936,11 +936,9 @@ fn clients_document_descriptions_and_limits_their_types_cannot_show() {
     codes?: Array<string>;
     /** @default EUR */
     currency?: string;
-    /** @exclusiveMinimum 0 */
     first?: InputCount;
     /** @pattern ^a*\/b$ */
     glob?: string;
-    /** @exclusiveMinimum 0 */
     second?: InputCount;
     /** @default "10" */
     size?: string;
@@ -971,13 +969,11 @@ fn clients_document_descriptions_and_limits_their_types_cannot_show() {
     """default EUR"""
 
     first: NotRequired[InputCount]
-    """exclusiveMinimum 0"""
 
     glob: NotRequired[str]
     """pattern ^a*/b$"""
 
     second: NotRequired[InputCount]
-    """exclusiveMinimum 0"""
 
     size: NotRequired[str]
     """default "10\""""
@@ -1015,6 +1011,86 @@ Attributes:
     ] {
         assert!(client.contains(entry), "{client}");
     }
+}
+
+#[test]
+fn a_types_limits_are_written_where_it_is_declared() {
+    let schema = r##"{"type": "object", "minProperties": 1, "properties": {"again": {"$ref": "#"}, "even": {"$ref": "#/$defs/Even"}, "filter": {"$ref": "#/$defs/Filter"}, "flight": {"$ref": "#/$defs/Flight"}}, "$defs": {
+        "Count": {"type": "integer", "exclusiveMinimum": 0},
+        "Even": {"$ref": "#/$defs/Count", "multipleOf": 2},
+        "Filter": {"type": "object", "maxProperties": 2, "properties": {"q": {}}},
+        "Flight": {"type": "object", "maxProperties": 3, "properties": {"from": {"minLength": 1}}}}}"##;
+    for (target, file, declarations) in [
+        (
+            "typescript",
+            "index.d.mts",
+            "/** @minProperties 1 */
+export type InputValue = {
+  again?: InputValue;
+  /** @multipleOf 2 */
+  even?: InputCount;
+  filter?: InputFilter;
+  flight?: InputFlight;
+};
+/** @exclusiveMinimum 0 */
+export type InputCount = number;
+",
+        ),
+        (
+            "python",
+            "__init__.pyi",
+            r#"InputCount: TypeAlias = int
+"""exclusiveMinimum 0"""
+
+class InputFilter(TypedDict):
+    """maxProperties 2"""
+    q: NotRequired[object]
+
+InputFlight = TypedDict("InputFlight", {"from": NotRequired[object]})
+"""
+maxProperties 3
+Attributes:
+    from: minLength 1
+"""
+
+class InputValue(TypedDict):
+    """minProperties 1"""
+    again: NotRequired["InputValue"]
+
+    even: NotRequired[InputCount]
+    """multipleOf 2"""
+
+    filter: NotRequired[InputFilter]
+
+    flight: NotRequired[InputFlight]
+"#,
+        ),
+    ] {
+        let types = &files(&input(target, schema))[file];
+        assert!(types.contains(declarations), "{types}");
+    }
+}
+
+#[test]
+fn a_field_keeps_its_type_where_the_limits_of_its_definitions_differ() {
+    let object = |defs: &str| {
+        format!(
+            r##"{{"properties": {{"n": {{"type": ["array", "null"], "items": {{"$ref": "#/{defs}/Count"}}}}}}}}"##
+        )
+    };
+    let schema = format!(
+        r#"{{"allOf": [{}, {}], "definitions": {{"Count": {{"type": "integer", "minimum": 0}}}}, "$defs": {{"Count": {{"type": "integer", "minimum": 1}}}}}}"#,
+        object("definitions"),
+        object("$defs")
+    );
+    let types = &files(&input("python", &schema))["__init__.pyi"];
+    let typed = r#"InputCount2: TypeAlias = int
+"""minimum 1"""
+
+class TInput(TypedDict):
+    n: NotRequired[Union[list[InputCount2], None]]
+"#;
+    assert!(types.contains(typed), "{types}");
 }
 
 #[test]

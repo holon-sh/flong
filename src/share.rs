@@ -75,6 +75,7 @@ pub struct DeclarationId(usize);
 
 pub struct Declaration {
     pub value: Type,
+    pub tags: Vec<String>,
     pub cyclic: bool,
     anonymous: bool,
     label: String,
@@ -97,6 +98,20 @@ impl Declarations {
         match value.unwrapped() {
             Type::Declared(id) => self[*id].value.unwrapped(),
             value => value,
+        }
+    }
+
+    /// Whether two types are the same but for the facts of the types they name.
+    fn alike(&self, one: &Type, other: &Type) -> bool {
+        match (one.unwrapped(), other.unwrapped()) {
+            (Type::Array(one), Type::Array(other)) => self.alike(one, other),
+            (Type::Union(one), Type::Union(other)) => {
+                one.len() == other.len() && iter::zip(one, other).all(|(a, b)| self.alike(a, b))
+            }
+            (one, other) => match (one.map_value(), other.map_value()) {
+                (Some(one), Some(other)) => self.alike(one, other),
+                _ => self.expanded(one) == self.expanded(other),
+            },
         }
     }
 
@@ -145,7 +160,7 @@ impl Declarations {
                     .or_insert((field, field.required));
                 *required |= field.required;
                 if field.value != Type::Unknown {
-                    if merged.value != Type::Unknown && merged.value != field.value {
+                    if merged.value != Type::Unknown && !self.alike(&merged.value, &field.value) {
                         return None;
                     }
                     *merged = field;
@@ -422,6 +437,7 @@ impl<'s> Sharing<'s> {
                 };
                 self.declarations.0.push(Declaration {
                     value: Type::Unknown,
+                    tags: source.tags().to_vec(),
                     cyclic,
                     anonymous,
                     label,
