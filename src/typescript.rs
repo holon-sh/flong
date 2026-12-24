@@ -39,7 +39,7 @@ const named = (key, names) => {
 };
 export function client(caller) {
   const call = async (tool, structured, whole, input) => {
-    const result = await send(caller, tool, input);
+    const result = await caller.callTool({ name: tool, arguments: input });
     const content = Array.isArray(result.content);
     if (result.isError) throw new ToolError(tool, result, (content && text(result)) || "the tool failed");
     if (structured) {
@@ -60,16 +60,12 @@ export function client(caller) {
 }
 "#;
 
-// How a client sends a call when no tool must run as a task.
-const SEND: &str =
-    "const send = (caller, name, input) => caller.callTool({ name, arguments: input });\n";
-
 // How a client sends a call when some tool must run as a task. Under
 // [tool-level negotiation](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks#tool-level-negotiation)
 // it makes a task call only to a server that declares tasks.requests.tools.call.
 const SEND_TASKS: &str = r#"const tasked = new Set(tools.filter(tool => tool.execution?.taskSupport === "required").map(tool => tool.name));
-const send = async (caller, name, input) => {
-  const params = { name, arguments: input };
+const send = async (caller, params) => {
+  const { name } = params;
   if (!tasked.has(name)) return caller.callTool(params);
   const refuse = reason => { throw new ToolError(name, undefined, `the server requires it to run as an MCP task (execution.taskSupport "required"), and ${reason}; nothing was sent`); };
   const tasks = caller.experimental?.tasks;
@@ -380,7 +376,11 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         .filter(|(_, tool)| matches!(tool.returns, Returns::Result(_)));
     let whole: Vec<String> = whole.map(|(name, _)| quoted(name)).collect();
     let whole = whole.join(", ");
-    let send = if tasked(tools) { SEND_TASKS } else { SEND };
+    let runtime = if tasked(tools) {
+        SEND_TASKS.to_string() + &CLIENT.replace("caller.callTool(", "send(caller, ")
+    } else {
+        CLIENT.into()
+    };
     let tools = quoted(&encode_tools(tools));
     let server = quoted(name);
     Ok(vec![
@@ -388,7 +388,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         (
             "index.mjs",
             format!(
-                "export const tools = JSON.parse({tools});\nconst noSuchTool = {no_such_tool};\nconst server = {server};\nconst wholeResults = new Set([{whole}]);\n{send}{CLIENT}"
+                "export const tools = JSON.parse({tools});\nconst noSuchTool = {no_such_tool};\nconst server = {server};\nconst wholeResults = new Set([{whole}]);\n{runtime}"
             ),
         ),
         ("index.d.mts", index),
