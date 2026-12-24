@@ -692,7 +692,7 @@ fn unknown(name: &str, required: bool) -> Field<Parsed> {
 
 /// The properties that schemas name, in themselves or in what they apply in place.
 fn property_names<'v>(root: &'v Value, mut pending: Vec<&'v Value>) -> BTreeSet<&'v str> {
-    let (mut names, mut followed) = (BTreeSet::new(), Vec::new());
+    let (mut names, mut followed) = (BTreeSet::new(), BTreeSet::new());
     while let Some(schema) = pending.pop() {
         if let Value::Object(object) = schema {
             names.extend(members(object, "properties").keys().map(String::as_str));
