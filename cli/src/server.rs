@@ -259,7 +259,10 @@ impl Transport<'_, '_> {
                 answer(
                     id,
                     method,
-                    || line(stdout),
+                    || {
+                        let mut line = Vec::new();
+                        Ok((stdout.read_until(b'\n', &mut line)? > 0).then_some(line))
+                    },
                     |message| send(stdin, method, message),
                 )
             }
@@ -363,9 +366,23 @@ fn answer(
     Err(closed(method))
 }
 
+/// Ends at a CR, an LF or [a CR and an LF](https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream).
+/// The next call skips the end: after a CR, to look for an LF is to wait for what the server sends next.
 fn line(reader: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
+    for end in [b"\r", b"\n"] {
+        if reader.fill_buf()?.starts_with(end) {
+            reader.consume(1);
+        }
+    }
     let mut line = Vec::new();
-    Ok((reader.read_until(b'\n', &mut line)? > 0).then_some(line))
+    while let Some(&byte) = reader.fill_buf()?.first() {
+        if matches!(byte, b'\r' | b'\n') {
+            return Ok(Some(line));
+        }
+        line.push(byte);
+        reader.consume(1);
+    }
+    Ok((!line.is_empty()).then_some(line))
 }
 
 /// See [event stream interpretation](https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation).
