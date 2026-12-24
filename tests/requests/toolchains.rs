@@ -575,7 +575,10 @@ asyncio.run(main())
         "go",
         "notes",
         &format!(
-            r#"[{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"note": {nullable}, "kept": {nullable}}}, "required": ["kept"]}}}}]"#
+            r##"[{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"note": {nullable}, "kept": {nullable}}}, "required": ["kept"]}}}},
+  {{"name": "u", "inputSchema": {{"type": "object", "$defs": {{"Tree": {{"type": "array", "items": {{"$ref": "#/$defs/Tree"}}}}}},
+    "properties": {{"again": {{"anyOf": [{{"$ref": "#/$defs/Tree"}}, {{"type": "null"}}]}}, "cells": {{"type": "array", "items": {{"type": ["array", "null"]}}}}, "counts": {{"type": "object"}}, "kept": {{"type": ["array", "null"]}}, "more": {{"type": "array"}}, "tree": {{"$ref": "#/$defs/Tree"}}}},
+    "required": ["cells", "counts", "kept", "tree"]}}}}]"##
         ),
     );
     app.write(
@@ -651,6 +654,14 @@ func main() {
 		again, err := json.Marshal(input)
 		check(err == nil && string(again) == text, string(again))
 	}
+	nils := notes.UInput{Again: notes.Optional[notes.InputTree]{Value: &notes.InputTree{nil}}, Cells: []*[]json.RawMessage{nil}, More: new([]json.RawMessage), Tree: notes.InputTree{nil}}
+	(*nils.Again.Value)[0] = *nils.Again.Value
+	_, err = notes.Client{Caller: caller}.U(ctx, nils)
+	check(err == nil && caller.sent == `u {"cells":[null],"counts":{},"kept":null,"more":[],"tree":[[]]}`, caller.sent)
+	check(nils.Tree[0] == nil, "a call leaves its input as it was")
+	nils.Again.Set = true
+	_, err = notes.Client{Caller: caller}.U(ctx, nils)
+	check(err != nil, "an input that points back at itself fails")
 }
 "#,
     );

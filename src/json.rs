@@ -41,11 +41,17 @@ enum Open {
 pub struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
+    /// Whether an object inside a value read so far has an `$id`, noted here because every other place would have to walk the value.
+    pub embeds: bool,
 }
 
 impl<'a> Reader<'a> {
     pub fn new(bytes: &'a [u8]) -> Self {
-        Reader { bytes, at: 0 }
+        Reader {
+            bytes,
+            at: 0,
+            embeds: false,
+        }
     }
 
     pub fn malformed(&self) -> Malformed {
@@ -171,6 +177,9 @@ impl<'a> Reader<'a> {
                         value = Value::Array(items);
                     }
                     Some(Open::Object(mut object, key)) => {
+                        if key == "$id" && !open.is_empty() {
+                            self.embeds = true;
+                        }
                         object.insert(key, value);
                         if self.eat(b',') {
                             let key = self.key()?;
