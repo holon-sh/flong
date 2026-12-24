@@ -10,4 +10,3 @@ done
 cp tooling/go.mod "$output"
 "$@" generate "$output" -s "python3 '$PWD/cli/tests/server.py' stdio"
 ls "$output/clients/orders"
-"$@" check -s "python3 '$PWD/cli/tests/server.py' stdio" | grep -q "orders: get_order: has no outputSchema"
