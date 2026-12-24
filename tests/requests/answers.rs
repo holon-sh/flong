@@ -597,6 +597,14 @@ fn a_schema_is_all_that_its_keywords_say() {
             r#"{"anyOf": [{"allOf": [{"properties": {"q": {}}}, {"type": "object"}]}, {"type": "null"}]}"#,
         ),
         (
+            r#"{"properties": {"q": {}}, "anyOf": [{"type": ["object", "null"]}, {"type": "string"}]}"#,
+            r#"{"anyOf": [{"allOf": [{"properties": {"q": {}}}, {"type": "object"}]}, {"type": ["null", "string"]}]}"#,
+        ),
+        (
+            r#"{"properties": {"q": {}}, "allOf": [{"const": "a"}, {"enum": ["a", "b"]}]}"#,
+            r#"{"allOf": [{"const": "a"}, {"enum": ["a", "b"]}]}"#,
+        ),
+        (
             r##"{"$ref": "#/$defs/Page", "oneOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}"##,
             r##"{"allOf": [{"$ref": "#/$defs/Page"}, {"oneOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]}]}"##,
         ),
@@ -628,6 +636,26 @@ fn properties_beside_a_reference_join_the_fields_of_all_its_bases() {
     let extending = r##"{"$ref": "#/$defs/Base", "properties": {"q": {}}}"##;
     let listing = r#"{"properties": {"a": {}, "b": {}, "q": {}}}"#;
     assert_eq!(types(extending), types(listing));
+}
+
+#[test]
+fn a_list_stands_for_the_lists_beside_it_only_if_it_takes_their_items() {
+    let types = |p: &str| {
+        let pages = r#"{"type": "array", "items": {"properties": {"cursor": {}}}}"#;
+        let schema = format!(r#"{{"properties": {{"p": {p}}}, "$defs": {{"Pages": {pages}}}}}"#);
+        files(&input("python", &schema)).remove("__init__.pyi")
+    };
+    let pages = r##"{"$ref": "#/$defs/Pages"}"##;
+    let sizes = r#"{"type": "array", "items": {"properties": {"size": {}}}}"#;
+    let names = r#"{"type": "array", "items": {"type": "string"}}"#;
+    for (all_of, kept) in [
+        (pages.to_string(), pages),
+        (format!("{pages}, {sizes}"), "true"),
+        (format!(r#"{{"type": "array"}}, {names}"#), names),
+    ] {
+        let schema = format!(r#"{{"allOf": [{all_of}]}}"#);
+        assert_eq!(types(&schema), types(kept), "{schema}");
+    }
 }
 
 #[test]
