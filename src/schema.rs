@@ -909,19 +909,42 @@ impl<'a> Parser<'a, '_> {
                 },
             });
         }
-        if !fields.is_empty()
-            && let Some(Value::Array(required)) = object.get("required")
-        {
+        let titled = !fields.is_empty();
+        if titled && let Some(Value::Array(required)) = object.get("required") {
             for entry in required {
-                if let Value::String(name) = entry
-                    && let Ok(i) = fields.binary_search_by(|field| field.name.as_str().cmp(name))
-                {
-                    fields[i].required = true;
+                let Value::String(name) = entry else {
+                    continue;
+                };
+                match fields.binary_search_by(|field| field.name.as_str().cmp(name)) {
+                    Ok(i) => fields[i].required = true,
+                    Err(i) => fields.insert(
+                        i,
+                        Field {
+                            name: name.clone(),
+                            value: Parsed::new(Kind::Unknown),
+                            required: true,
+                            tags: Vec::new(),
+                        },
+                    ),
                 }
             }
         }
-        let rest = self.rest(object.get("additionalProperties"), depth)?;
-        let titled = !fields.is_empty();
+        let additional = object.get("additionalProperties");
+        let patterns = match object.get("patternProperties") {
+            Some(Value::Object(patterns)) => patterns,
+            _ => &NO_PROPERTIES,
+        };
+        let allows = |schema: &&Value| !matches!(schema, Value::Bool(false));
+        let rest = if !patterns.values().any(|schema| allows(&schema)) {
+            self.rest(additional, depth)?
+        } else if additional.is_none() {
+            Rest::Open(Parsed::new(Kind::Unknown))
+        } else {
+            // No target can type the keys that match a pattern apart from the others.
+            let schemas = patterns.values().chain(additional).filter(allows);
+            let types = schemas.map(|schema| self.parse(schema, depth + 1));
+            Rest::Open(Parsed::new(Kind::Union(types.collect::<Result<_, _>>()?)))
+        };
         let rest = match rest {
             Rest::Implicit if titled => Rest::Closed,
             rest => rest,

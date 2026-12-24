@@ -266,14 +266,14 @@ fn struct_fields<'t>(
     value: &'t Type,
     declarations: &'t Declarations,
     expand: bool,
-) -> Option<Vec<&'t Field>> {
+) -> Option<Vec<(&'t Field, bool)>> {
     let items = match value {
         Type::Object { .. } => slice::from_ref(value),
         Type::Intersection(items) => items,
         _ => return None,
     };
     let Merged { fields, open } = declarations.merged(items, |base| expand && !base.cyclic)?;
-    go_struct(fields.iter().map(|field| field.name.as_str()), open).then_some(fields)
+    go_struct(fields.iter().map(|(field, _)| field.name.as_str()), open).then_some(fields)
 }
 
 struct Writer<'s> {
@@ -346,13 +346,13 @@ impl Writer<'_> {
         format!("{pointer}{}", self.write_type(value, expand, indent))
     }
 
-    fn write_struct(&mut self, fields: &[&Field], expand: bool, indent: &str) -> String {
+    fn write_struct(&mut self, fields: &[(&Field, bool)], expand: bool, indent: &str) -> String {
         let mut names = Allocator::default();
         let mut rows = Vec::with_capacity(fields.len());
-        for field in fields {
+        for &(field, required) in fields {
             let kind = self.kind(&field.value, expand);
             let text = self.write_type(&field.value, expand, &format!("{indent}\t"));
-            let (text, omitted, nil) = match (kind.form, field.required, kind.nullable) {
+            let (text, omitted, nil) = match (kind.form, required, kind.nullable) {
                 (Form::Raw, false, _) => (text, ",omitempty", ""),
                 (_, false, true) => {
                     self.optional = true;

@@ -479,6 +479,27 @@ fn properties_share_a_declaration_only_when_their_types_are_the_same() {
 }
 
 #[test]
+fn a_field_that_a_subclass_only_requires_has_the_type_its_base_gives_it() {
+    let subclass = r#"{"type": "object", "properties": {"a": {}}, "required": ["id"]}"#;
+    for (target, id, field) in [
+        ("python", r#""string""#, "id: str"),
+        ("go", r#""string""#, "Id string"),
+        (
+            "go",
+            r#"["array", "null"]"#,
+            r#"Id []json.RawMessage "json:\"id\" nil:\"null\"""#,
+        ),
+    ] {
+        let base = format!(r#"{{"type": "object", "properties": {{"id": {{"type": {id}}}}}}}"#);
+        for inherited in [[&base, subclass], [subclass, &base]] {
+            let schema = property(&format!(r#"{{"allOf": [{}]}}"#, inherited.join(", ")));
+            let types = types(target, &schema);
+            assert!(types.contains(field), "{types}");
+        }
+    }
+}
+
+#[test]
 fn types_that_differ_in_one_character_are_not_merged() {
     const LONGEST: usize = 192;
     let one = |length: usize, at: usize| "a".repeat(at) + "b" + &"a".repeat(length - at - 1);
@@ -551,6 +572,31 @@ fn a_type_list_is_the_union_of_the_types_it_names() {
         ),
     ] {
         assert_eq!(types(listed), types(union), "{listed}");
+    }
+}
+
+#[test]
+fn an_object_takes_the_keys_that_required_and_patterns_name() {
+    for (named, listed) in [
+        (
+            r#"{"type": "object", "properties": {"a": {}}, "required": ["b"]}"#,
+            r#"{"type": "object", "properties": {"a": {}, "b": {}}, "required": ["b"]}"#,
+        ),
+        (
+            r#"{"type": "object", "properties": {"a": {}}, "patternProperties": {"^x-": {"$ref": "https://example.com/x"}}}"#,
+            r#"{"type": "object", "properties": {"a": {}}, "additionalProperties": true}"#,
+        ),
+        (
+            r#"{"type": "object", "properties": {"a": {}}, "patternProperties": {"^x-": false}, "additionalProperties": false}"#,
+            r#"{"type": "object", "properties": {"a": {}}}"#,
+        ),
+        (
+            r#"{"type": "object", "patternProperties": {"^x-": {"type": "string"}}, "additionalProperties": {"type": "null"}}"#,
+            r#"{"type": "object", "additionalProperties": {"type": ["string", "null"]}}"#,
+        ),
+    ] {
+        let types = |schema: &str| types("typescript", &property(schema));
+        assert_eq!(types(named), types(listed), "{named}");
     }
 }
 
