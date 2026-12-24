@@ -77,9 +77,9 @@ jobs:
       - name: The library has types
         run: |
           uv run --locked --project tooling --with ./packages/flong-*-manylinux_2_17_x86_64.whl python -m mypy --strict packaging/library_test.py
-          npm install --prefix consumer ./packages/holon-sh-flong-[0-9]*.tgz typescript@7.0.2
+          npm install --prefix consumer ./packages/holon-sh-flong-[0-9]*.tgz
           cp packaging/library_test.mts consumer
-          cd consumer && npx tsc --noEmit --strict --module nodenext library_test.mts
+          tooling/node_modules/.bin/tsc --noEmit --strict --module nodenext consumer/library_test.mts
       - uses: actions/upload-artifact@v7
         with:
           name: packages
