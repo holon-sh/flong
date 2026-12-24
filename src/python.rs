@@ -655,17 +655,17 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     };
     let alias = format!("{}TypeAlias", spelling.typing);
     let mut exports: [Vec<String>; 4] = Default::default();
-    let (called, uncalled): (Vec<_>, Vec<_>) = catalog
-        .tools
-        .keys()
-        .zip(&methods)
-        .partition(|(tool, _)| tools.contains_key(*tool));
-    let mut no_such_tool = catalog.no_such_tool(called.iter().copied(), "**");
+    let (called, uncalled): (Vec<_>, Vec<_>) = methods
+        .iter()
+        .zip(&catalog.tools)
+        .partition(|(_, (tool, _))| tools.contains_key(*tool));
+    let named = called.iter().map(|&(method, (_, tool))| (method, tool));
+    let mut no_such_tool = catalog.no_such_tool(named, "**");
     let (mut names, mut unknown) = ("_METHODS", "tool is None");
     if !uncalled.is_empty() {
         // A name for a tool the client cannot call must not find another tool.
         (names, unknown) = ("_SHAPES", "tool not in _METHODS");
-        let uncalled: Vec<&str> = uncalled.iter().map(|(_, method)| method.as_str()).collect();
+        let uncalled: Vec<&str> = uncalled.iter().map(|(method, _)| method.as_str()).collect();
         no_such_tool += &format!(
             "; this client cannot call a tool that must run as an MCP task (execution.taskSupport \"required\"): {}",
             uncalled.join(", ")
@@ -738,11 +738,11 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     let listed = format!("TOOLS: {tools_type} = _json.loads({listed})");
     let entries: Vec<String> = called
         .iter()
-        .map(|(tool, method)| format!("{}: {}", quoted(tool), quoted(method)))
+        .map(|(method, (tool, _))| format!("{}: {}", quoted(tool), quoted(method)))
         .collect();
     let uncalled = uncalled
         .iter()
-        .map(|(tool, _)| format!("\n\n_SHAPES[{}] = {{}}", quoted(tool)));
+        .map(|(_, (tool, _))| format!("\n\n_SHAPES[{}] = {{}}", quoted(tool)));
     let methods = format!(
         "_SERVER = {}\n_METHODS: _builtins.dict[_builtins.str, _builtins.str] = {{{}}}\n\n{NAMED}{}",
         quoted(name),

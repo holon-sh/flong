@@ -201,16 +201,14 @@ impl Catalog {
         methods
     }
 
-    /// What a client says of a name that is none of its `methods`, each the
-    /// tool it calls and its name.
     pub fn no_such_tool<'n>(
         &self,
-        methods: impl IntoIterator<Item = (&'n String, &'n String)>,
+        methods: impl IntoIterator<Item = (&'n String, &'n Tool)>,
         unpack: &str,
     ) -> String {
         let declarations = &self.declarations;
-        let signatures = methods.into_iter().map(|(tool, name)| {
-            let alternatives = match declarations.expanded(&self.tools[tool].input.value) {
+        let signatures = methods.into_iter().map(|(name, tool)| {
+            let alternatives = match declarations.expanded(&tool.input.value) {
                 Type::Union(items) => items.as_slice(),
                 value => std::slice::from_ref(value),
             };

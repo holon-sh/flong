@@ -373,8 +373,7 @@ fn tasked(tools: &Tools) -> bool {
 pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
     let scope = Scope::new(catalog, Allocator::reserving(&EXPORT_NAMES));
     let [client, index] = write_types(catalog, tools, &scope);
-    let no_such_tool =
-        quoted(&catalog.no_such_tool(catalog.tools.keys().zip(catalog.tools.keys()), ""));
+    let no_such_tool = quoted(&catalog.no_such_tool(&catalog.tools, ""));
     let whole = catalog
         .tools
         .iter()
