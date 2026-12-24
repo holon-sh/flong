@@ -262,47 +262,26 @@ impl<'a> Reader<'a> {
             b'r' => '\r',
             b't' => '\t',
             b'u' => {
-                let first = self.hex4(self.at).ok_or(self.malformed())?;
-                self.at += 4;
-                if !(0xD800..0xE000).contains(&first) {
-                    char::from_u32(first).ok_or(self.malformed())?
-                } else {
-                    match self.low_surrogate(first) {
-                        Some(rune) => {
-                            self.at += 6;
-                            rune
-                        }
-                        None => char::REPLACEMENT_CHARACTER,
-                    }
-                }
+                let (escapes, _) = self.bytes[self.at - 2..].as_chunks();
+                let units = escapes.iter().map_while(unit);
+                let rune = char::decode_utf16(units).next();
+                let rune = rune.ok_or(self.malformed())?;
+                let rune = rune.unwrap_or(char::REPLACEMENT_CHARACTER);
+                self.at += 6 * rune.len_utf16() - 2;
+                rune
             }
             _ => return Err(self.malformed()),
         };
         out.push(rune);
         Ok(())
     }
+}
 
-    fn low_surrogate(&self, high: u32) -> Option<char> {
-        if !(0xD800..0xDC00).contains(&high)
-            || self.bytes.get(self.at..self.at + 2) != Some(&b"\\u"[..])
-        {
-            return None;
-        }
-        let low = self.hex4(self.at + 2)?;
-        if !(0xDC00..0xE000).contains(&low) {
-            return None;
-        }
-        char::from_u32(0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00))
-    }
-
-    fn hex4(&self, at: usize) -> Option<u32> {
-        self.bytes
-            .get(at..at + 4)?
-            .iter()
-            .try_fold(0, |value, &byte| {
-                Some((value << 4) | char::from(byte).to_digit(16)?)
-            })
-    }
+fn unit(escape: &[u8; 6]) -> Option<u16> {
+    let digits = escape.strip_prefix(b"\\u")?;
+    digits.iter().try_fold(0, |value, &byte| {
+        Some((value << 4) | char::from(byte).to_digit(16)? as u16)
+    })
 }
 
 fn write_string(out: &mut String, text: &str) {
