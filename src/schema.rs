@@ -487,7 +487,7 @@ pub fn follow<'a>(root: &'a Value, name: &str) -> Option<(&'a Value, String)> {
     locate(root, name.strip_prefix('#')?)
 }
 
-/// Each `$ref` in a value, in document order.
+/// Each `$ref` in a value, in the order of its keys.
 fn references(root: &Value) -> Vec<&str> {
     let (mut found, mut pending) = (Vec::new(), vec![root]);
     while let Some(value) = pending.pop() {
@@ -505,9 +505,7 @@ fn references(root: &Value) -> Vec<&str> {
     found
 }
 
-/// Each reference in a schema that points at nothing within it, once, in
-/// document order. Parsing the schema leaves them out, so a value is as loose
-/// as the keywords beside its reference say.
+/// Each reference in a schema that points at nothing within it, once.
 pub fn unresolved(root: &Value) -> Vec<&str> {
     let mut found = Vec::new();
     for name in references(root) {

@@ -38,7 +38,6 @@ pub fn check(listed: Vec<wire::Tool>) -> Result<String, Refusal> {
     Ok(encode(&Value::Array(found)))
 }
 
-/// The findings of the tools as listed, tool by tool.
 pub fn findings(tools: &[(String, Tool)]) -> Vec<Finding> {
     let [distinct_name, resolved_reference] = DEGRADING;
     let mut found = Vec::new();
