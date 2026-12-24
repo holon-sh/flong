@@ -260,6 +260,12 @@ pub fn check(dir: &Path) -> Result<String, Failure> {
     let root = dir.canonicalize().map_err(|error| described(dir, error))?;
     let mut passed = true;
     for language in languages {
+        // tsc looks [up the parent directories](https://www.typescriptlang.org/docs/handbook/tsconfig-json.html#using-tsconfigjson-or-jsconfigjson).
+        let configured = |above: &Path| above.join("tsconfig.json").is_file();
+        if language.checker == "tsc" && !root.ancestors().any(configured) {
+            let missing = "has no tsconfig.json for tsc to check";
+            return Err(described(dir, missing).into());
+        }
         let installed = language.checker_directory.and_then(|directory| {
             let mut paths = root
                 .ancestors()

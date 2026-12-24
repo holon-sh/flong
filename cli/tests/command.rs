@@ -399,6 +399,7 @@ fn a_run_that_cannot_write_a_file_changes_none() {
 #[test]
 fn check_runs_the_projects_own_checker_of_each_language() {
     let files = [
+        ("tsconfig.json", "{}"),
         ("app/package.json", PACKAGE_JSON),
         ("app/pyproject.toml", PYPROJECT_TOML),
         ("app/go.mod", GO_MOD),
@@ -430,4 +431,6 @@ fn check_runs_the_projects_own_checker_of_each_language() {
     project.write("app/fail-tsc", b"");
     checks(1);
     check("").exits(2);
+    std::fs::remove_file(project.0.join("tsconfig.json")).unwrap();
+    check(&path).exits(2).names("tsconfig.json");
 }
