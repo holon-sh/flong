@@ -65,8 +65,7 @@ export function client(caller) {
 // How a client sends a call when some tool must run as a task. Under
 // [tool-level negotiation](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks#tool-level-negotiation)
 // it makes a task call only to a server that declares tasks.requests.tools.call.
-const SEND_TASKS: &str = r#"const tasked = new Set(tools.filter(tool => tool.execution?.taskSupport === "required").map(tool => tool.name));
-const send = async (caller, params) => {
+const SEND_TASKS: &str = r#"const send = async (caller, params) => {
   const { name } = params;
   if (!tasked.has(name)) return caller.callTool(params);
   const refuse = reason => { throw new ToolError(name, undefined, `the server requires it to run as an MCP task (execution.taskSupport "required"), and ${reason}; nothing was sent`); };
@@ -86,7 +85,7 @@ const send = async (caller, params) => {
 // What an index says once of the tag on a tool that must run as a task.
 const TASK_LEGEND: &str = "// A tool tagged @taskSupport required runs as an MCP task: its method calls it through caller.experimental.tasks.callToolStream and resolves when the task completes. It throws ToolError, sending nothing, if the caller has no such method or the server declares no tasks.requests.tools.call.\n";
 
-const CLIENT_TYPES: &str = "export interface Tool { readonly name: string; readonly inputSchema: { readonly [key: string]: unknown }; readonly outputSchema?: { readonly [key: string]: unknown }; readonly execution?: { readonly taskSupport?: \"forbidden\" | \"optional\" | \"required\" } }
+const CLIENT_TYPES: &str = "export interface Tool { readonly name: string; readonly inputSchema: { readonly [key: string]: unknown }; readonly outputSchema?: { readonly [key: string]: unknown } }
 export declare const tools: readonly Tool[];
 export interface Result { readonly [key: string]: unknown }
 /** The MCP content blocks of a tool's result: what a tool without an output schema resolves to. The tool declares no format for their text, so text(result) joins it for you to parse. */
@@ -409,10 +408,14 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         .filter(|(_, tool)| matches!(tool.returns, Returns::Result(_)));
     let whole: Vec<String> = whole.map(|(name, _)| quoted(name)).collect();
     let whole = whole.join(", ");
-    let runtime = if tasked(tools) {
-        SEND_TASKS.to_string() + &CLIENT.replace("caller.callTool(", "send(caller, ")
-    } else {
+    let tasked = tools.iter().filter(|(_, tool)| tool.task);
+    let tasked: Vec<String> = tasked.map(|(name, _)| quoted(name)).collect();
+    let runtime = if tasked.is_empty() {
         CLIENT.into()
+    } else {
+        let client = CLIENT.replace("caller.callTool(", "send(caller, ");
+        let tasked = tasked.join(", ");
+        format!("const tasked = new Set([{tasked}]);\n{SEND_TASKS}{client}")
     };
     let tools = quoted(&encode_tools(tools));
     let server = quoted(name);

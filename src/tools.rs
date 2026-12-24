@@ -88,17 +88,12 @@ pub fn decode_tools(listed: Vec<wire::Tool>) -> Result<Tools, Refusal> {
 pub fn encode_tools(tools: &Tools) -> String {
     let tools: Vec<String> = tools
         .iter()
-        .map(|(name, tool)| {
-            let execution = if tool.task {
-                "\"execution\":{\"taskSupport\":\"required\"},"
-            } else {
-                ""
-            };
-            let output = tool.output.iter().map(encode);
+        .map(|(name, Tool { input, output, .. })| {
+            let output = output.iter().map(encode);
             let output = output.map(|output| format!(",\"outputSchema\":{output}"));
             format!(
-                "{{{execution}\"inputSchema\":{},\"name\":{}{}}}",
-                encode(&tool.input),
+                "{{\"inputSchema\":{},\"name\":{}{}}}",
+                encode(input),
                 quoted(name),
                 output.collect::<String>()
             )
