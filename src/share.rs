@@ -101,8 +101,7 @@ impl Declarations {
 
     /// The part that stands for an intersection that is not an object type.
     pub fn part<'t>(&self, items: &'t [Type]) -> Option<&'t Type> {
-        let mut parts = items.iter();
-        let part = parts.find(|item| self.expanded(item).whole())?;
+        let part = items.iter().find(|item| self.expanded(item).whole())?;
         self.merged(items, |_| true).is_none().then_some(part)
     }
 
