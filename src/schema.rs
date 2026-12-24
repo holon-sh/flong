@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ptr;
 use std::rc::Rc;
 
-use crate::json::{Object, Value, encode};
+use crate::json::{Object, Reader, Value, encode};
 use crate::names::Map;
 use crate::sha256;
 use crate::tools::{Refusal, refuse, tags};
@@ -375,9 +375,12 @@ impl Kind {
 
 pub fn parse_shape(
     root: &Value,
+    embeds: bool,
     cyclic: &mut Vec<Cyclic>,
     tagged: bool,
 ) -> Result<ParsedShape, Refusal> {
+    let rebased = embeds.then(|| rebased(root));
+    let root = rebased.as_ref().unwrap_or(root);
     let base = cyclic.len();
     let mut parser = Parser {
         root,
@@ -447,6 +450,48 @@ fn unescape_pointer_token(token: &str) -> Cow<'_, str> {
     token.replace("~1", "/").replace("~0", "~").into()
 }
 
+/// A copy of a schema in which every reference resolves from the root. One in a subschema with [an `$id`](https://json-schema.org/draft/2020-12/json-schema-core#section-8.2.1) resolves from there, but some servers list one there that only resolves from the root, so that one stays as it is.
+pub fn rebased(root: &Value) -> Value {
+    // In draft 7 an `$id` that is only a fragment names a place, as `$anchor` does now.
+    let identified = |object: &Object| matches!(object.get("$id"), Some(Value::String(id)) if !id.starts_with('#'));
+    let mut copy = Reader::new(encode(root).as_bytes()).value().unwrap();
+    let mut place = String::new();
+    let mut pending = vec![(&mut copy, 0, String::new(), 0)];
+    while let Some((value, parent, token, mut base)) = pending.pop() {
+        place.truncate(parent);
+        place.push_str(&token);
+        let parent = place.len();
+        match value {
+            Value::Object(object) => {
+                if identified(object) {
+                    base = parent;
+                }
+                if let Some(Value::String(reference)) = object.get_mut("$ref")
+                    && let Some(fragment) = reference.strip_prefix('#')
+                {
+                    let own = &place[..base];
+                    let resolves = |(schema, _)| locate(schema, fragment).is_some();
+                    if locate(root, own).is_some_and(resolves) {
+                        *reference = format!("#{own}{fragment}");
+                    }
+                }
+                for (name, value) in object {
+                    let name = name.replace('~', "~0").replace('/', "~1");
+                    let token = format!("/{}", name.replace('%', "%25"));
+                    pending.push((value, parent, token, base));
+                }
+            }
+            Value::Array(items) => {
+                for (i, item) in items.iter_mut().enumerate() {
+                    pending.push((item, parent, format!("/{i}"), base));
+                }
+            }
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+        }
+    }
+    copy
+}
+
 fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)> {
     let path = decode_fragment(fragment)?;
     let (mut target, mut pointer) = (root, String::with_capacity(path.len() + 1));
@@ -506,11 +551,13 @@ fn references(root: &Value) -> Vec<&str> {
 }
 
 /// Each reference in a schema that points at nothing within it, once.
-pub fn unresolved(root: &Value) -> Vec<&str> {
+pub fn unresolved(root: &Value, embeds: bool) -> Vec<String> {
+    let rebased = embeds.then(|| rebased(root));
+    let root = rebased.as_ref().unwrap_or(root);
     let mut found = Vec::new();
     for name in references(root) {
-        if follow(root, name).is_none() && !found.contains(&name) {
-            found.push(name);
+        if follow(root, name).is_none() && !found.iter().any(|known| known == name) {
+            found.push(name.into());
         }
     }
     found
@@ -539,32 +586,6 @@ fn transparent_references(parser: &Parser, schema: &Value) -> Vec<usize> {
         }
     }
     places
-}
-
-fn count(text: &str) -> i64 {
-    let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((text, "0"));
-    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let digits = format!("{whole}{fraction}");
-    let digits = digits.trim_start_matches('0');
-    let shift = match exponent.parse::<i64>() {
-        Ok(exponent) => exponent.saturating_sub(fraction.len() as i64),
-        Err(_) if exponent.starts_with('-') => i64::MIN,
-        Err(_) => i64::MAX,
-    };
-    let kept = (digits.len() as i64).saturating_add(shift);
-    if text.starts_with('-') || digits.is_empty() || kept <= 0 {
-        return 0;
-    }
-    if kept > 19 {
-        return i64::MAX;
-    }
-    let kept = kept as usize;
-    if digits.bytes().skip(kept).any(|b| b != b'0') {
-        return 0;
-    }
-    format!("{:0<kept$}", &digits[..kept.min(digits.len())])
-        .parse()
-        .unwrap_or(i64::MAX)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -879,9 +900,14 @@ impl<'a> Parser<'a, '_> {
                 object.get(if declared { "items" } else { "additionalItems" }),
                 depth,
             )?;
-            let min = match object.get("minItems") {
-                Some(Value::Number(text)) => count(text),
-                _ => 0,
+            let min: f64 = match object.get("minItems") {
+                Some(Value::Number(text)) => text.parse().unwrap_or(0.0),
+                _ => 0.0,
+            };
+            let min = if min.fract() > 0.0 {
+                0
+            } else {
+                min.max(0.0) as i64
             };
             return Ok(Parsed::new(Kind::Tuple { prefix, min, rest }));
         }

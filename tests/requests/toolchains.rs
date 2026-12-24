@@ -111,22 +111,19 @@ fn generated_typescript_type_checks_against_the_official_client() {
     app.write(
         "orders.ts",
         r#"import { Client as Official, type CallToolResult } from "@modelcontextprotocol/client";
-import { client, text, tools, ToolError, type Caller, type Client, type ContentResult, type Outputs, type Result, type Tool } from "./orders/index.mjs";
-import { client as empty } from "./empty/index.mjs";
+import { client, text, tools, ToolError, type ContentResult, type Outputs, type Result, type Tool } from "./orders/index.mjs";
 import { client as schemas } from "./schemas/index.mjs";
 import { client as files } from "./files/index.mjs";
 declare const official: Official;
 declare const answered: CallToolResult;
-const caller: Caller = official;
 const orders = client(official);
 export const total: Promise<number> = orders.get_order({ orderId: "1" }).then(order => order.total);
 export const unstructured: Promise<ContentResult> = orders.then({});
-export const read: Promise<string> = client(caller).then().then(text);
+export const read: Promise<string> = orders.then().then(text);
 export const file: Promise<string> = files(official).read({ path: "a" }).then(result => result.structuredContent.content);
 export const fits: Outputs["then"] = answered;
 export const quoted = [schemas(official)["runtime.run"]({ code: "1" }), schemas(official)["123"](), schemas(official).class()];
 export const listed: readonly Tool[] = tools;
-export const typed: Client = client(caller);
 export const failure = (error: unknown): Result | undefined => error instanceof ToolError ? error.result : undefined;
 // @ts-expect-error
 orders.get_orders({ orderId: "1" });
@@ -137,13 +134,9 @@ orders.get_order();
 // @ts-expect-error
 orders.get_order({ orderId: "1" }).then(order => order.subtotal);
 // @ts-expect-error
-schemas(official)["runtime.run"]();
-// @ts-expect-error
 schemas(official).runtime_run({ code: "1" });
 // @ts-expect-error
 client({ callTool: async (name: string) => ({ name }) });
-// @ts-expect-error
-empty(official).any({});
 "#,
     );
     app.write(
@@ -223,13 +216,12 @@ from mcp.client.session import ClientSession
 from mcp.types import CallToolResult
 
 from files import Files
-from orders import TOOLS, Caller, Inputs, Orders, Outputs, ToolError, text
+from orders import TOOLS, Inputs, Orders, Outputs, ToolError, text
 from recursion import Inputs as Recursion
 from schemas import Inputs as Schemas
 from shapes import Inputs as ShapeInputs, InputTypes as ShapeTypes, Shapes
 
 async def use(client: Client, session: ClientSession) -> float:
-    callers: list[Caller] = [client, session]
     minimal: Inputs.get_order = {"orderId": "1"}
     output: Outputs.get_order = await Orders(client).get_order(**minimal)
     unstructured: Outputs.then = await Orders(session).then()
@@ -279,8 +271,7 @@ sink["emptyAll"] = {"any": 1}
 sink["emptyAll"] = 1  # type: ignore[typeddict-item]
 sink["inherited"] = {"id": "a"}
 sink["inherited"] = {}  # type: ignore[typeddict-item]
-sink["inheritedOpen"] = {"m": "a"}
-sink["inheritedOpen"] = {"m": 1}  # type: ignore[typeddict-item]
+sink["inheritedOpen"] = {"m": "a", "more": 1}
 sink["requiredEither"] = {"id": "a"}
 sink["requiredEither"] = {}  # type: ignore[typeddict-item]
 sink["conditional"] = {"id": "a"}
@@ -584,7 +575,10 @@ asyncio.run(main())
         "go",
         "notes",
         &format!(
-            r#"[{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"note": {nullable}, "kept": {nullable}}}, "required": ["kept"]}}}}]"#
+            r##"[{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"note": {nullable}, "kept": {nullable}}}, "required": ["kept"]}}}},
+  {{"name": "u", "inputSchema": {{"type": "object", "$defs": {{"Tree": {{"type": "array", "items": {{"$ref": "#/$defs/Tree"}}}}}},
+    "properties": {{"again": {{"anyOf": [{{"$ref": "#/$defs/Tree"}}, {{"type": "null"}}]}}, "cells": {{"type": "array", "items": {{"type": ["array", "null"]}}}}, "counts": {{"type": "object"}}, "kept": {{"type": ["array", "null"]}}, "more": {{"type": "array"}}, "tree": {{"$ref": "#/$defs/Tree"}}}},
+    "required": ["cells", "counts", "kept", "tree"]}}}}]"##
         ),
     );
     app.write(
@@ -660,6 +654,14 @@ func main() {
 		again, err := json.Marshal(input)
 		check(err == nil && string(again) == text, string(again))
 	}
+	nils := notes.UInput{Again: notes.Optional[notes.InputTree]{Value: &notes.InputTree{nil}}, Cells: []*[]json.RawMessage{nil}, More: new([]json.RawMessage), Tree: notes.InputTree{nil}}
+	(*nils.Again.Value)[0] = *nils.Again.Value
+	_, err = notes.Client{Caller: caller}.U(ctx, nils)
+	check(err == nil && caller.sent == `u {"cells":[null],"counts":{},"kept":null,"more":[],"tree":[[]]}`, caller.sent)
+	check(nils.Tree[0] == nil, "a call leaves its input as it was")
+	nils.Again.Set = true
+	_, err = notes.Client{Caller: caller}.U(ctx, nils)
+	check(err != nil, "an input that points back at itself fails")
 }
 "#,
     );

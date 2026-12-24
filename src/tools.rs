@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use crate::findings::{DEGRADING, findings};
 use crate::hints::Hints;
 use crate::json::{Object, Reader, Value, encode, quoted};
-use crate::schema::{DEPTH_LIMIT, follow};
+use crate::schema::{DEPTH_LIMIT, follow, rebased};
 use crate::wire;
 
 pub struct Refusal(pub String);
@@ -19,6 +19,8 @@ pub struct Tool {
     pub description: Option<String>,
     pub input: Value,
     pub output: Option<Value>,
+    /// Whether a subschema may have an `$id`.
+    pub embeds: bool,
     pub hints: Hints,
 }
 
@@ -49,6 +51,7 @@ fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
             description: listed.description,
             input,
             output: listed.output,
+            embeds: listed.embeds,
             hints: listed.hints,
         },
     ))
@@ -159,6 +162,7 @@ pub fn summary(tool: &Tool) -> Option<String> {
 }
 
 pub fn doc(tool: &Tool) -> Doc {
+    let notes = |schema| notes(schema, tool.embeds);
     Doc {
         description: description_lines(tool),
         hints: tool.hints.held(),
@@ -191,7 +195,9 @@ pub fn plain(line: &str) -> String {
     line.replace(unsafe_in_source, " ").trim_end().into()
 }
 
-fn notes(schema: &Value) -> Notes {
+fn notes(schema: &Value, embeds: bool) -> Notes {
+    let rebased = embeds.then(|| rebased(schema));
+    let schema = rebased.as_ref().unwrap_or(schema);
     let mut notes = Notes::new();
     walk(schema, schema, "", 0, &mut Vec::new(), &mut notes);
     notes

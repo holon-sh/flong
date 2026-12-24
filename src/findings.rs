@@ -67,7 +67,8 @@ pub fn findings(tools: &[(String, Tool)]) -> Vec<Finding> {
                 tool.output.as_ref(),
             ),
         ] {
-            for reference in schema.map(unresolved).unwrap_or_default() {
+            let missing = schema.map(|schema| unresolved(schema, tool.embeds));
+            for reference in missing.unwrap_or_default() {
                 finding(
                     resolved_reference,
                     section,
