@@ -86,6 +86,13 @@ fn a_request_that_breaks_a_rule_is_refused() {
         ),
         ("unresolved reference", property(r##"{"$ref": "#/nope"}"##)),
         (
+            "reference to an anchor, which a sibling's name ends in",
+            input(
+                "go",
+                r##"{"type": "object", "$defs": {"A": {"$id": "https://example.com/a", "$ref": "#B", "$defs": {"C": {"$anchor": "B"}}}, "AB": {}}}"##,
+            ),
+        ),
+        (
             "external reference in a cycle",
             input(
                 "go",
@@ -452,11 +459,19 @@ fn properties_share_a_declaration_only_when_their_types_are_the_same() {
 
 #[test]
 fn a_field_that_a_subclass_only_requires_has_the_type_its_base_gives_it() {
-    let base = r#"{"type": "object", "properties": {"id": {"type": "string"}}}"#;
     let subclass = r#"{"type": "object", "properties": {"a": {}}, "required": ["id"]}"#;
-    for inherited in [[base, subclass], [subclass, base]] {
-        let schema = property(&format!(r#"{{"allOf": [{}]}}"#, inherited.join(", ")));
-        for (target, field) in [("python", "id: str"), ("go", "Id string")] {
+    for (target, id, field) in [
+        ("python", r#""string""#, "id: str"),
+        ("go", r#""string""#, "Id string"),
+        (
+            "go",
+            r#"["array", "null"]"#,
+            r#"Id []json.RawMessage "json:\"id\" nil:\"null\"""#,
+        ),
+    ] {
+        let base = format!(r#"{{"type": "object", "properties": {{"id": {{"type": {id}}}}}}}"#);
+        for inherited in [[&base, subclass], [subclass, &base]] {
+            let schema = property(&format!(r#"{{"allOf": [{}]}}"#, inherited.join(", ")));
             let types = types(target, &schema);
             assert!(types.contains(field), "{types}");
         }
@@ -704,6 +719,37 @@ fn a_value_a_reference_names_is_declared_under_the_name_of_its_place() {
         let names = names.into_iter().collect();
         assert_eq!(declared(&types, TYPESCRIPT_INPUT), names, "{schema}");
     }
+}
+
+#[test]
+fn a_reference_in_a_subschema_with_an_id_resolves_there_and_then_from_the_root() {
+    const NAME: &str = "a~/%41";
+    const TOKEN: &str = "a~0~1%2541";
+    let generated = |id: &str, own: &str| {
+        let schema = format!(
+            r##"{{"type": "object", "properties": {{"p": {{"$ref": "#/$defs/{TOKEN}"}}, "q": {{"$ref": "#/$defs/{TOKEN}/properties/value"}}}}, "$defs": {{
+                "Value": {{"type": "string", "maxLength": 3}},
+                "Currency": {{"type": "string"}},
+                "{NAME}": {{{id} "type": "object", "properties": {{"value": {{"$ref": "#{own}/$defs/Value"}}, "change": {{"$ref": "#{own}"}}, "currency": {{"$ref": "#/$defs/Currency"}}}}, "$defs": {{"Value": {{"type": "integer", "maximum": 5}}}}}}}}}}"##
+        );
+        let mut files = files(&input("typescript", &schema));
+        files.remove("index.mjs");
+        files
+    };
+    assert_eq!(
+        generated(r#""$id": "https://example.com/money","#, ""),
+        generated("", &format!("/$defs/{TOKEN}"))
+    );
+}
+
+#[test]
+fn a_client_lists_a_subschema_with_an_id_as_the_server_does() {
+    let schema = r##"{"type": "object", "$defs": {"Money": {"$id": "https://example.com/money", "$ref": "#/$defs/Value", "$defs": {"Value": {}}}}}"##;
+    let client = &files(&input("go", schema))["client.go"];
+    assert!(
+        client.contains(r##"\"$ref\":\"#/$defs/Value\""##),
+        "{client}"
+    );
 }
 
 #[test]
