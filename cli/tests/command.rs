@@ -432,6 +432,25 @@ fn a_command_has_time_to_finish_once_its_tools_are_listed() {
 }
 
 #[test]
+fn a_server_that_ended_is_not_waited_for_where_sigchld_is_ignored() {
+    const IGNORES: &str = "import os, signal, sys
+signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+os.execv(sys.argv[1], sys.argv[1:])";
+    let started = Instant::now();
+    let listed = Command::new("python3")
+        .args(["-c", IGNORES, env!("CARGO_BIN_EXE_flong"), "check", "-s"])
+        .arg(command("orders", ""))
+        .output()
+        .unwrap();
+    let ended = started.elapsed();
+    // Three steps end a server, and each waits 3 seconds for one that it cannot see end.
+    assert!(
+        listed.status.success() && ended.as_secs() < 9,
+        "{listed:?} after {ended:?}"
+    );
+}
+
+#[test]
 fn a_name_that_any_language_cannot_use_is_refused() {
     let project = Project::new("names", &[("pyproject.toml", PYPROJECT_TOML)]);
     for name in ["Orders", "my_orders"] {
