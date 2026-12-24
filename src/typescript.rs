@@ -67,23 +67,27 @@ export function client(caller) {
 // it makes a task call only to a server that declares tasks.requests.tools.call.
 const SEND_TASKS: &str = r#"const send = async (caller, params) => {
   const { name } = params;
-  if (!tasked.has(name)) return caller.callTool(params);
-  const refuse = reason => { throw new ToolError(name, undefined, `the server requires it to run as an MCP task (execution.taskSupport "required"), and ${reason}; nothing was sent`); };
+  const declared = caller.getServerCapabilities?.();
+  if (!tasked.has(name) || (declared && !declared.tasks?.requests?.tools?.call)) return caller.callTool(params);
   const tasks = caller.experimental?.tasks;
-  if (typeof tasks?.callToolStream !== "function") refuse("the caller has no experimental.tasks.callToolStream");
-  if (!caller.getServerCapabilities?.()?.tasks?.requests?.tools?.call) refuse("the server declares no tasks.requests.tools.call");
-  let reason;
+  if (typeof tasks?.callToolStream !== "function") throw new ToolError(name, undefined, `the server requires it to run as an MCP task (execution.taskSupport "required"), and the caller has no experimental.tasks.callToolStream; nothing was sent`);
+  let task = {};
   for await (const message of tasks.callToolStream(params, undefined, { task: {} })) {
-    if (message.type === "taskStatus" && ["failed", "cancelled"].includes(message.task.status)) reason = message.task.statusMessage;
+    if (message.type === "taskStatus") task = message.task;
     if (message.type === "result") return message.result;
-    if (message.type === "error") throw new ToolError(name, undefined, reason || message.error.message);
+    if (message.type === "error") {
+      if (task.statusMessage && ["failed", "cancelled"].includes(task.status)) throw new ToolError(name, undefined, task.statusMessage);
+      // The stream leaves out the result of a tool that failed.
+      if (task.status === "failed") return tasks.getTaskResult(task.taskId, { safeParse: data => ({ success: true, data }) });
+      throw message.error;
+    }
   }
   throw new ToolError(name, undefined, "the task ended without a result");
 };
 "#;
 
 // What an index says once of the tag on a tool that must run as a task.
-const TASK_LEGEND: &str = "// A tool tagged @taskSupport required runs as an MCP task: its method calls it through caller.experimental.tasks.callToolStream and resolves when the task completes. It throws ToolError, sending nothing, if the caller has no such method or the server declares no tasks.requests.tools.call.\n";
+const TASK_LEGEND: &str = "// A tool tagged @taskSupport required runs as an MCP task: its method calls it through caller.experimental.tasks.callToolStream and resolves when the task completes. It throws ToolError, sending nothing, if the caller has no such method.\n";
 
 const CLIENT_TYPES: &str = "export interface Tool { readonly name: string; readonly inputSchema: { readonly [key: string]: unknown }; readonly outputSchema?: { readonly [key: string]: unknown } }
 export declare const tools: readonly Tool[];

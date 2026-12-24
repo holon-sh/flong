@@ -899,10 +899,10 @@ import { client, ToolError } from "./jobs/index.mjs";
 const sent = [];
 const file = { url: "https://jobs.example/1.csv", rows: 1 };
 const capable = { tasks: { requests: { tools: { call: {} } } } };
-const connect = (messages, capabilities) => client({
+const connect = (messages, capabilities, stored) => client({
   callTool: async params => (sent.push([params]), { content: [] }),
   getServerCapabilities: () => capabilities,
-  experimental: { tasks: { async *callToolStream(params, _, options) { sent.push([params, options]); yield* messages; } } },
+  experimental: { tasks: { async *callToolStream(params, _, options) { sent.push([params, options]); yield* messages; }, getTaskResult: async () => stored } },
 });
 
 const jobs = connect([{ type: "result", result: { content: [], structuredContent: file } }], capable);
@@ -911,17 +911,20 @@ assert.deepEqual(await jobs.export_jobs({ format: "csv" }), file);
 const calls = [[{ name: "export", arguments: { id: "1" } }], [{ name: "export_jobs", arguments: { format: "csv" } }, { task: {} }]];
 assert.deepEqual(sent, calls);
 
-for (const [status, reason] of [["failed", /the disk is full/], ["cancelled", /the disk is full/], ["working", /connection closed/]]) {
-  const failing = connect([{ type: "taskStatus", task: { status, statusMessage: "the disk is full" } }, { type: "error", error: new Error("connection closed") }], capable);
-  await assert.rejects(failing.export_jobs({ format: "csv" }), error => error instanceof ToolError && reason.test(error.message), status);
-}
+const failing = (task, stored) => connect([{ type: "taskStatus", task }, { type: "error", error: new Error("connection closed") }], capable, stored);
+const fails = async (caller, tool, reason) => assert.rejects(caller.export_jobs({ format: "csv" }), error => error instanceof ToolError === tool && reason.test(error.message));
+await fails(failing({ status: "failed", statusMessage: "the disk is full" }), true, /the disk is full/);
+await fails(failing({ status: "failed" }, { isError: true, content: [{ type: "text", text: "no such format" }] }), true, /no such format/);
+await fails(failing({ status: "working", statusMessage: "10 of 50 exported" }), false, /connection closed/);
 
 sent.length = 0;
-const refused = error => error instanceof ToolError && error.tool === "export_jobs";
-await assert.rejects(connect([], {}).export_jobs({ format: "csv" }), refused);
 const taskless = { callTool: async params => sent.push([params]), getServerCapabilities: () => capable };
-await assert.rejects(client(taskless).export_jobs({ format: "csv" }), refused);
+await fails(client(taskless), true, /callToolStream/);
 assert.deepEqual(sent, []);
+
+// To a server that does not declare tasks, a call is a plain one whatever the tool says.
+await connect([], {}).export_jobs({ format: "csv" }).catch(() => {});
+assert.deepEqual(sent, [[{ name: "export_jobs", arguments: { format: "csv" } }]]);
 "#,
     );
     app.run("node", &["tasks.mjs"]);
