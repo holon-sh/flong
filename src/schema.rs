@@ -636,6 +636,15 @@ fn required(object: &Object) -> impl Iterator<Item = &str> {
     })
 }
 
+fn unknown(name: &str, required: bool) -> Field<Parsed> {
+    Field {
+        name: name.into(),
+        value: Parsed::new(Kind::Unknown),
+        required,
+        tags: Vec::new(),
+    }
+}
+
 /// The properties that schemas name, in themselves or in what they apply in place.
 fn property_names<'v>(root: &'v Value, mut pending: Vec<&'v Value>) -> BTreeSet<&'v str> {
     let (mut names, mut followed) = (BTreeSet::new(), Vec::new());
@@ -957,11 +966,8 @@ impl<'a> Parser<'a, '_> {
         });
         all.extend(further);
         // Python types the fields of an open object only where allOf merges it.
-        let merges = |only: &Parsed| {
-            !only.definition.is_empty() && !matches!(only.kind(), Kind::Declared(_))
-        };
         let value = match all.as_slice() {
-            [only] if !inherits || !merges(only) => all.remove(0),
+            [only] if !inherits || only.definition.is_empty() => all.remove(0),
             _ => Parsed::new(Kind::Intersection(all)),
         };
         Ok(match others {
@@ -1004,12 +1010,7 @@ impl<'a> Parser<'a, '_> {
         let fields: Vec<Field<Parsed>> = names
             .into_iter()
             .filter(|name| !own.contains_key(*name) && !known.contains(name))
-            .map(|name| Field {
-                name: name.into(),
-                value: Parsed::new(Kind::Unknown),
-                required: false,
-                tags: Vec::new(),
-            })
+            .map(|name| unknown(name, false))
             .collect();
         let rest = Rest::Closed;
         (!fields.is_empty()).then(|| Parsed::new(Kind::Object { fields, rest }))
@@ -1106,30 +1107,16 @@ impl<'a> Parser<'a, '_> {
             });
         }
         let titled = !fields.is_empty();
-        if titled && let Some(Value::Array(required)) = object.get("required") {
-            for entry in required {
-                let Value::String(name) = entry else {
-                    continue;
-                };
+        if titled {
+            for name in required(object) {
                 match fields.binary_search_by(|field| field.name.as_str().cmp(name)) {
                     Ok(i) => fields[i].required = true,
-                    Err(i) => fields.insert(
-                        i,
-                        Field {
-                            name: name.clone(),
-                            value: Parsed::new(Kind::Unknown),
-                            required: true,
-                            tags: Vec::new(),
-                        },
-                    ),
+                    Err(i) => fields.insert(i, unknown(name, true)),
                 }
             }
         }
         let additional = object.get("additionalProperties");
-        let patterns = match object.get("patternProperties") {
-            Some(Value::Object(patterns)) => patterns,
-            _ => &NO_PROPERTIES,
-        };
+        let patterns = members(object, "patternProperties");
         let allows = |schema: &&Value| !matches!(schema, Value::Bool(false));
         let rest = if !patterns.values().any(|schema| allows(&schema)) {
             self.rest(additional, depth)?
@@ -1174,8 +1161,14 @@ fn besides_objects<'p>(parts: impl Iterator<Item = &'p Parsed> + Clone) -> Optio
     if types == json_type::ANY || others == 0 || !parts.clone().any(implied) {
         return None;
     }
-    let others = parts.map(|part| part.narrowed(others));
-    let others = others.max_by_key(|part| part.node.detail)?;
+    let narrowed = parts.map(|part| part.narrowed(others));
+    let (mut full, bare): (Vec<Parsed>, Vec<Parsed>) =
+        narrowed.partition(|part| part.node.detail == Detail::Contents);
+    let others = match full.as_slice() {
+        [] => bare.into_iter().max_by_key(|part| part.node.detail)?,
+        [_] => full.remove(0),
+        _ => Parsed::new(Kind::Intersection(full)),
+    };
     Some((others, types & json_type::OBJECT != 0))
 }
 
