@@ -237,11 +237,13 @@ pub fn generate(dir: &Path, servers: &[Server]) -> Result<String, Failure> {
 
 fn write(files: &[(PathBuf, String)]) -> Result<(), String> {
     for (path, text) in files {
-        if let Some(written) = read(path)?
-            && written.lines().next() != text.lines().next()
-        {
-            let kept = "flong did not write this file; move it, or choose another name";
-            return Err(described(path, kept));
+        if let Some(written) = read(path)? {
+            if written.lines().next() != text.lines().next() {
+                let kept = "flong did not write this file; move it, or choose another name";
+                return Err(described(path, kept));
+            }
+            let writable = std::fs::File::options().write(true).open(path);
+            writable.map_err(|error| described(path, error))?;
         }
     }
     for (path, text) in files {
@@ -258,6 +260,12 @@ pub fn check(dir: &Path) -> Result<String, Failure> {
     let root = dir.canonicalize().map_err(|error| described(dir, error))?;
     let mut passed = true;
     for language in languages {
+        // tsc looks [up the parent directories](https://www.typescriptlang.org/docs/handbook/tsconfig-json.html#using-tsconfigjson-or-jsconfigjson).
+        let configured = |above: &Path| above.join("tsconfig.json").is_file();
+        if language.checker == "tsc" && !root.ancestors().any(configured) {
+            let missing = "has no tsconfig.json for tsc to check";
+            return Err(described(dir, missing).into());
+        }
         let installed = language.checker_directory.and_then(|directory| {
             let mut paths = root
                 .ancestors()
