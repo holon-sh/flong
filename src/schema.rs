@@ -958,11 +958,8 @@ impl<'a> Parser<'a, '_> {
         });
         all.extend(further);
         // Python types the fields of an open object only where allOf merges it.
-        let merges = |only: &Parsed| {
-            !only.definition.is_empty() && !matches!(only.kind(), Kind::Declared(_))
-        };
         let value = match all.as_slice() {
-            [only] if !inherits || !merges(only) => all.remove(0),
+            [only] if !inherits || only.definition.is_empty() => all.remove(0),
             _ => Parsed::new(Kind::Intersection(all)),
         };
         Ok(match others {
