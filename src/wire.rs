@@ -10,6 +10,7 @@ pub struct Tool {
     pub description: Option<String>,
     pub input: Option<Value>,
     pub output: Option<Value>,
+    pub embeds: bool,
     pub hints: Hints,
     pub execution: Option<Value>,
 }
@@ -89,6 +90,7 @@ fn tool(reader: &mut Reader) -> Read<Tool> {
         }
         Ok(())
     })?;
+    tool.embeds = std::mem::take(&mut reader.embeds);
     Ok(tool)
 }
 

@@ -1,8 +1,8 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::hints::Hints;
 use crate::json::{Object, Reader, Value, encode, quoted};
-use crate::schema::{DEPTH_LIMIT, locate};
+use crate::schema::{DEPTH_LIMIT, locate, rebased};
 use crate::wire;
 
 pub struct Refusal(pub String);
@@ -18,6 +18,8 @@ pub struct Tool {
     pub description: Option<String>,
     pub input: Value,
     pub output: Option<Value>,
+    /// Whether a subschema may have an `$id`.
+    pub embeds: bool,
     pub hints: Hints,
     /// Whether the server requires a client to call the tool as an MCP task.
     pub task: bool,
@@ -64,6 +66,7 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
             description: listed.description,
             input,
             output: listed.output,
+            embeds: listed.embeds,
             hints: listed.hints,
             task,
         },
@@ -170,6 +173,7 @@ pub fn summary(tool: &Tool) -> Option<String> {
 }
 
 pub fn doc(tool: &Tool) -> Doc {
+    let notes = |schema| notes(schema, tool.embeds);
     Doc {
         description: description_lines(tool),
         arguments: notes(&tool.input),
@@ -201,9 +205,11 @@ pub fn plain(line: &str) -> String {
     line.replace(unsafe_in_source, " ").trim_end().into()
 }
 
-fn notes(schema: &Value) -> Notes {
+fn notes(schema: &Value, embeds: bool) -> Notes {
+    let rebased = embeds.then(|| rebased(schema));
+    let schema = rebased.as_ref().unwrap_or(schema);
     let mut notes = Notes::new();
-    walk(schema, schema, "", 0, &mut Vec::new(), &mut notes);
+    walk(schema, schema, "", 0, &mut BTreeSet::new(), &mut notes);
     notes
 }
 
@@ -212,7 +218,7 @@ fn walk<'v>(
     schema: &'v Value,
     path: &str,
     depth: usize,
-    followed: &mut Vec<&'v str>,
+    followed: &mut BTreeSet<&'v str>,
     notes: &mut Notes,
 ) {
     let Value::Object(schema) = schema else {
@@ -272,18 +278,28 @@ const IMPLIED: [&str; 3] = [
     "minimum -9007199254740991",
 ];
 
-pub fn tags(root: &Value, schema: &Value) -> Vec<String> {
+/// The facts of a schema, without those of a reference to a schema that `carried` holds for.
+pub fn tags(root: &Value, schema: &Value, carried: &dyn Fn(&Value) -> bool) -> Vec<String> {
     let mut tags = Vec::new();
-    collect_tags(root, schema, "", 0, &mut Vec::new(), &mut tags);
+    collect_tags(
+        root,
+        schema,
+        carried,
+        "",
+        0,
+        &mut BTreeSet::new(),
+        &mut tags,
+    );
     tags
 }
 
 fn collect_tags<'v>(
     root: &'v Value,
     schema: &'v Value,
+    carried: &dyn Fn(&Value) -> bool,
     items: &str,
     depth: usize,
-    followed: &mut Vec<&'v str>,
+    followed: &mut BTreeSet<&'v str>,
     tags: &mut Vec<String>,
 ) {
     let Value::Object(schema) = schema else {
@@ -298,15 +314,17 @@ fn collect_tags<'v>(
             tags.push(tag);
         }
     }
-    if let Some(target) = referenced(root, schema, followed) {
-        collect_tags(root, target, items, depth + 1, followed, tags);
+    if let Some(target) = referenced(root, schema, followed)
+        && !carried(target)
+    {
+        collect_tags(root, target, carried, items, depth + 1, followed, tags);
     }
     for branch in branches(schema) {
-        collect_tags(root, branch, items, depth + 1, followed, tags);
+        collect_tags(root, branch, carried, items, depth + 1, followed, tags);
     }
     if let Some(value) = schema.get("items") {
         let items = format!("{items}items.");
-        collect_tags(root, value, &items, depth + 1, followed, tags);
+        collect_tags(root, value, carried, &items, depth + 1, followed, tags);
     }
 }
 
@@ -326,10 +344,10 @@ fn json(text: &str) -> bool {
     reader.value().and_then(|_| reader.end()).is_ok()
 }
 
-fn referenced<'v>(
+pub fn referenced<'v>(
     root: &'v Value,
     schema: &'v Object,
-    followed: &mut Vec<&'v str>,
+    followed: &mut BTreeSet<&'v str>,
 ) -> Option<&'v Value> {
     let Some(Value::String(pointer)) = schema.get("$ref") else {
         return None;
@@ -338,11 +356,11 @@ fn referenced<'v>(
         return None;
     }
     let (target, _) = pointer.strip_prefix('#').and_then(|at| locate(root, at))?;
-    followed.push(pointer);
+    followed.insert(pointer);
     Some(target)
 }
 
-fn branches(schema: &Object) -> impl Iterator<Item = &Value> {
+pub fn branches(schema: &Object) -> impl Iterator<Item = &Value> {
     let branches = ["allOf", "anyOf", "oneOf"].map(|key| match schema.get(key) {
         Some(Value::Array(branches)) => branches.as_slice(),
         _ => &[],
