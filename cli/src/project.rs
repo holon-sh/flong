@@ -159,16 +159,15 @@ fn client(
     ))
 }
 
-fn findings(Listed { name, tools }: &Listed) -> Result<Vec<BTreeMap<String, String>>, Failure> {
+fn findings(name: &str, tools: impl Display) -> Result<Vec<BTreeMap<String, String>>, Failure> {
     run_flong(format!(r#"{{"check":{tools}}}"#)).map_err(|failure| failure.within(name))
 }
 
 pub fn check_servers(servers: &[Server]) -> Result<String, Failure> {
     let mut count = 0;
     for server in servers {
-        let listed = server.list()?;
-        let found = findings(&listed)?;
-        let Listed { name, tools } = listed;
+        let Listed { name, tools } = server.list()?;
+        let found = findings(&name, &tools)?;
         let mut stdout = std::io::stdout().lock();
         for finding in &found {
             let line = shell::finding(&name, &finding["message"], &finding["spec"]);
@@ -229,10 +228,10 @@ pub fn generate(dir: &Path, servers: &[Server], strict: bool) -> Result<String, 
         files.push((package, String::new()));
     }
     write(&files)?;
-    for server in &listed {
-        for finding in findings(server)? {
+    for Listed { name, tools } in &listed {
+        for finding in findings(name, tools)? {
             if flong::DEGRADING.contains(&finding["rule"].as_str()) {
-                shell::warning(&server.name, &finding["message"], &finding["spec"]);
+                shell::warning(name, &finding["message"], &finding["spec"]);
             }
         }
     }
