@@ -9,7 +9,7 @@ use crate::names::{
 };
 use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
 use crate::share::{
-    Catalog, DeclarationId, EXPORT_NAMES, Field, Merged, Rest, Returns, Scope, Type,
+    Catalog, DeclarationId, Declarations, EXPORT_NAMES, Field, Merged, Rest, Returns, Scope, Type,
 };
 use crate::tools::{
     Refusal, Tool, Tools, description_lines, encode_tools, paragraphs, plain, section, summary,
@@ -227,7 +227,7 @@ impl Emitter<'_> {
     }
 
     fn emit(&mut self, id: DeclarationId) {
-        let value = &self.scope.declarations[id].value;
+        let declaration = &self.scope.declarations[id];
         self.emitted.insert(id);
         let merging = mem::replace(&mut self.merging, false);
         let referenced = mem::take(&mut self.referenced);
@@ -235,14 +235,16 @@ impl Emitter<'_> {
         if let Type::Object {
             fields,
             rest: Rest::Closed,
-        } = value
+        } = &declaration.value
         {
-            let members = self.members(fields, &name);
-            self.typed_dict(&name, &members);
+            let members = self.members(own(fields), &name);
+            self.typed_dict(&name, &members, &declaration.tags);
         } else {
-            let rendered = self.render(value, &name);
+            let rendered = self.render(&declaration.value, &name);
             let alias = self.typing("TypeAlias");
-            self.shapes.push(format!("{name}: {alias} = {rendered}"));
+            let doc = docstring(facts(&declaration.tags).as_slice(), 0, 0);
+            self.shapes
+                .push(format!("{name}: {alias} = {rendered}{doc}"));
         }
         self.merging = merging;
         self.referenced = referenced;
@@ -257,22 +259,24 @@ impl Emitter<'_> {
 
     fn members<'t>(
         &mut self,
-        fields: impl IntoIterator<Item = &'t Field>,
+        fields: impl IntoIterator<Item = (&'t Field, bool)>,
         name: &str,
     ) -> Vec<(&'t Field, String)> {
-        let members = fields.into_iter().map(|field| {
+        let members = fields.into_iter().map(|(field, required)| {
             let written = ptr::from_ref(field);
-            if let Some(member) = self.members.get(&written) {
-                return (field, member.clone());
-            }
-            let name = format!("{name}{}", type_identifier(&field.name));
-            let rendered = self.render(&field.value, &name);
-            let member = if field.required {
+            let rendered = if let Some(rendered) = self.members.get(&written) {
+                rendered.clone()
+            } else {
+                let name = format!("{name}{}", type_identifier(&field.name));
+                let rendered = self.render(&field.value, &name);
+                self.members.insert(written, rendered.clone());
+                rendered
+            };
+            let member = if required {
                 rendered
             } else {
                 format!("{}[{rendered}]", self.typing("NotRequired"))
             };
-            self.members.insert(written, member.clone());
             (field, member)
         });
         members.collect()
@@ -281,11 +285,13 @@ impl Emitter<'_> {
     // Each field's facts follow it, unless a key cannot be written as a class
     // attribute. Then the facts follow the functional form, under Attributes.
     // Fields with facts are set apart by blank lines.
-    fn typed_dict(&mut self, name: &str, members: &[(&Field, String)]) {
+    fn typed_dict(&mut self, name: &str, members: &[(&Field, String)], tags: &[String]) {
         let typed_dict = self.typing("TypedDict");
         if members.iter().all(|(field, _)| identifier(&field.name)) {
-            let notes: Vec<Option<String>> =
-                members.iter().map(|(field, _)| facts(field)).collect();
+            let notes: Vec<Option<String>> = members
+                .iter()
+                .map(|(field, _)| facts(&field.tags))
+                .collect();
             let separator = if notes.iter().any(Option::is_some) {
                 "\n\n"
             } else {
@@ -295,7 +301,8 @@ impl Emitter<'_> {
                 let doc = docstring(note.as_slice(), 4, 0);
                 format!("    {}: {member}{doc}", field.name)
             });
-            let header = format!("class {name}({typed_dict}):");
+            let doc = docstring(facts(tags).as_slice(), 4, 0);
+            let header = format!("class {name}({typed_dict}):{doc}");
             let lines = lines.collect::<Vec<_>>();
             self.shapes.push(block(header, &lines, separator, "    "));
             return;
@@ -304,13 +311,15 @@ impl Emitter<'_> {
             .iter()
             .map(|(field, member)| format!("{}: {member}", quoted(&field.name)));
         let entries = entries.collect::<Vec<_>>().join(", ");
-        let mut docs: Vec<String> = members
+        let noted = members
             .iter()
-            .filter_map(|(field, _)| Some(format!("    {}: {}", plain(&field.name), facts(field)?)))
-            .collect();
-        if !docs.is_empty() {
-            docs.insert(0, "Attributes:".into());
-        }
+            .filter_map(|(field, _)| Some((plain(&field.name), facts(&field.tags)?)));
+        let noted = section(
+            &["Attributes:"],
+            &noted.collect::<Vec<_>>(),
+            |(name, facts)| format!("    {name}: {facts}"),
+        );
+        let docs = [Vec::from_iter(facts(tags)), noted].concat();
         let doc = docstring(&docs, 0, 4);
         self.shapes.push(format!(
             "{name} = {typed_dict}({}, {{{entries}}}){doc}",
@@ -318,12 +327,16 @@ impl Emitter<'_> {
         ));
     }
 
-    fn inline<'t>(&mut self, fields: impl IntoIterator<Item = &'t Field>, name: &str) -> String {
+    fn inline<'t>(
+        &mut self,
+        fields: impl IntoIterator<Item = (&'t Field, bool)>,
+        name: &str,
+    ) -> String {
         let referenced = mem::take(&mut self.referenced);
         let members = self.members(fields, name);
         self.referenced = referenced;
         let name = self.scope.names.unique(name);
-        self.typed_dict(&name, &members);
+        self.typed_dict(&name, &members, &[]);
         self.referenced.insert(name.clone());
         name
     }
@@ -382,7 +395,7 @@ impl Emitter<'_> {
                 let Some(Merged { fields, open }) =
                     declarations.merged(items, |base| !merging || !base.cyclic)
                 else {
-                    return self.builtin("object");
+                    return self.render(declarations.part(items).unwrap_or(&Type::Unknown), name);
                 };
                 if open || fields.is_empty() {
                     return self.map(&self.builtin("object"));
@@ -400,7 +413,7 @@ impl Emitter<'_> {
             Type::Object {
                 fields,
                 rest: Rest::Closed,
-            } => self.inline(fields, name),
+            } => self.inline(own(fields), name),
             Type::Object { .. } => {
                 let item = value.map_value().unwrap_or(&Type::Unknown);
                 let item = self.render(item, &format!("{name}Value"));
@@ -447,8 +460,12 @@ impl Emitter<'_> {
     }
 }
 
-fn facts(field: &Field) -> Option<String> {
-    (!field.tags.is_empty()).then(|| field.tags.join(", "))
+fn own(fields: &[Field]) -> impl Iterator<Item = (&Field, bool)> {
+    fields.iter().map(|field| (field, field.required))
+}
+
+fn facts(tags: &[String]) -> Option<String> {
+    (!tags.is_empty()).then(|| tags.join(", "))
 }
 
 fn closed(value: &Type) -> bool {
@@ -459,6 +476,24 @@ fn closed(value: &Type) -> bool {
             ..
         }
     )
+}
+
+// A declaration is read once: where each names the one before twice, the work would double at every step.
+fn never(value: &Type, declarations: &Declarations, read: &mut Map<DeclarationId, bool>) -> bool {
+    match value {
+        Type::Never => true,
+        Type::Union(items) => items.iter().all(|item| never(item, declarations, read)),
+        Type::Intersection(items) => items.iter().any(|item| never(item, declarations, read)),
+        Type::Declared(id) => {
+            if let Some(&never) = read.get(id) {
+                return never;
+            }
+            let never = never(&declarations[*id].value, declarations, read);
+            read.insert(*id, never);
+            never
+        }
+        _ => false,
+    }
 }
 
 const WIDTH: usize = 80;
@@ -538,11 +573,17 @@ fn write_method(
     method: &str,
     arguments: &[String],
     returns: &Returns<String>,
+    never: bool,
 ) -> (String, String) {
     let name = quoted(name);
     let call = format!("await self._caller.call_tool({name}, {{**arguments}})");
     let output = format!("Outputs.{method}");
     let (declared, returned, result) = match returns {
+        Returns::Structured(declared) if never => {
+            let reason = quoted("no result satisfies the tool's output schema");
+            let error = format!("ToolError({name}, _complete({name}, {call}), {reason})");
+            (declared.as_str(), output.as_str(), error)
+        }
         Returns::Structured(declared) => {
             let cast = quoted(&output);
             let result = format!("_typing.cast({cast}, _structured({name}, {call}))");
@@ -551,6 +592,7 @@ fn write_method(
         Returns::Result(_) => (RESULT, RESULT, format!("_whole({name}, {call})")),
         Returns::Content => (RESULT, RESULT, format!("_complete({name}, {call})")),
     };
+    let verb = if never { "raise" } else { "return" };
     let signature = |argument: &str, returned: &str| {
         format!("    async def {method}(self, /, **arguments: {argument}) -> {returned}:")
     };
@@ -583,7 +625,7 @@ fn write_method(
     };
     let docstring = docstring(&paragraphs([description_lines(tool), hints]), 8, 0);
     let defined = format!(
-        "{overloads}{}{docstring}\n        return {result}",
+        "{overloads}{}{docstring}\n        {verb} {result}",
         signature(&argument, returned)
     );
     (defined, stub)
@@ -671,7 +713,11 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
             .returns
             .map(|shape| emitter.render(&shape.value, &output));
         let listed = &tools[name];
-        let (defined, stub) = write_method(spelling, name, listed, method, &arguments, &returns);
+        let output = tool.returns.output();
+        let never = output
+            .is_some_and(|shape| never(&shape.value, &catalog.declarations, &mut Map::default()));
+        let (defined, stub) =
+            write_method(spelling, name, listed, method, &arguments, &returns, never);
         body.push(defined);
         declared.push(stub);
         let whole = matches!(returns, Returns::Result(_));
