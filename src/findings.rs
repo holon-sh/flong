@@ -9,7 +9,7 @@ use crate::wire;
 /// Each finding links to a section of the specification, in most cases of the [MCP schema](https://modelcontextprotocol.io/specification/2025-11-25/schema).
 const SPEC: &str = "https://modelcontextprotocol.io/specification/2025-11-25";
 
-/// The rules of the findings `generate` reads past: it keeps the first tool
+/// The rules of the findings `generate` reads past: it keeps the last tool
 /// of a name, and types a reference to nothing as loosely as the keywords
 /// beside it allow.
 pub const DEGRADING: [&str; 2] = ["distinct-name", "resolved-reference"];

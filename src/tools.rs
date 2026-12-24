@@ -61,8 +61,9 @@ pub fn decode_listed(listed: Vec<wire::Tool>) -> Result<Vec<(String, Tool)>, Ref
     listed.into_iter().map(decode_tool).collect()
 }
 
-/// The first tool of each name, refused in `strict` mode for any finding
-/// `generate` would read past.
+/// The last tool of each name, which the official TypeScript and Python SDKs
+/// check a result against, refused in `strict` mode for any finding `generate`
+/// would read past.
 pub fn decode_tools(listed: Vec<wire::Tool>, strict: bool) -> Result<Tools, Refusal> {
     let listed = decode_listed(listed)?;
     if strict {
@@ -71,11 +72,7 @@ pub fn decode_tools(listed: Vec<wire::Tool>, strict: bool) -> Result<Tools, Refu
             refuse!("{}", finding.message);
         }
     }
-    let mut tools = Tools::new();
-    for (name, tool) in listed {
-        tools.entry(name).or_insert(tool);
-    }
-    Ok(tools)
+    Ok(listed.into_iter().collect())
 }
 
 pub fn encode_tools(tools: &Tools) -> String {

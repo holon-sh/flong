@@ -671,16 +671,12 @@ fn references(root: &Value) -> Vec<&str> {
 }
 
 /// Each reference in a schema that points at nothing within it, once.
-pub fn unresolved(root: &Value, embeds: bool) -> Vec<String> {
+pub fn unresolved(root: &Value, embeds: bool) -> BTreeSet<String> {
     let rebased = embeds.then(|| rebased(root));
     let root = rebased.as_ref().unwrap_or(root);
-    let mut found = Vec::new();
-    for name in references(root) {
-        if follow(root, name).is_none() && !found.iter().any(|known| known == name) {
-            found.push(name.into());
-        }
-    }
-    found
+    let missing = |name: &&str| follow(root, name).is_none();
+    let missing = references(root).into_iter().filter(missing);
+    missing.map(String::from).collect()
 }
 
 fn members<'v>(object: &'v Object, key: &str) -> &'v Object {

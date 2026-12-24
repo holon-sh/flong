@@ -115,7 +115,7 @@ huggingface: hf_fs: parameter operations has no description; see https://modelco
 
 ### A server whose tools are broken
 
-Some servers list a tool twice, or give a schema a `$ref` to a definition it leaves out. `generate` still writes a client: it keeps the first tool of each name, and types a reference to nothing as loosely as the keywords beside it allow, so `{"$ref": "#/$defs/Event"}` is `unknown` and `{"$ref": "#/$defs/Settings", "type": "object"}` is `{ [key: string]: unknown }`. It warns of each one, naming the tool:
+Some servers list a tool twice, or give a schema a `$ref` to a definition it leaves out. `generate` still writes a client: it keeps the last tool of each name, and types a reference to nothing as loosely as the keywords beside it allow, so `{"$ref": "#/$defs/Event"}` is `unknown` and `{"$ref": "#/$defs/Settings", "type": "object"}` is `{ [key: string]: unknown }`. It warns of each one, naming the tool:
 
 ```
 warning: onesignal: create_custom_events: inputSchema refers to #/$defs/CustomEventInput, which it does not define; see https://modelcontextprotocol.io/specification/2025-11-25/schema#tool-inputschema

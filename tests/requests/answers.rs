@@ -124,13 +124,13 @@ fn strict_generate_refuses_the_tools_it_would_read_past() {
 }
 
 #[test]
-fn generate_keeps_the_first_tool_of_a_name() {
+fn generate_keeps_the_last_tool_of_a_name() {
     let [first, second] = ["first", "second"].map(|description| {
         format!(r#"{{"name": "t", "description": "{description}", "inputSchema": {{}}}}"#)
     });
     let generated = |tools: String| files(&generate("go", "x", &tools));
     let repeated = generated(format!("[{first}, {second}]"));
-    assert_eq!(repeated, generated(format!("[{first}]")));
+    assert_eq!(repeated, generated(format!("[{second}]")));
 }
 
 #[test]
