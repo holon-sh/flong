@@ -425,25 +425,20 @@ fn event(events: &mut Events, http: &Http) -> io::Result<Option<Vec<u8>>> {
     loop {
         let (mut data, mut id) = (Vec::new(), None);
         while let Some(line) = line(&mut events.stream)? {
-            match line.trim_ascii_end() {
-                b"" => {
-                    events.last = id.take().or(events.last.take());
-                    if !data.is_empty() {
-                        return Ok(Some(data));
-                    }
+            let field = line.trim_ascii_end();
+            if field.is_empty() {
+                events.last = id.take().or(events.last.take());
+                if !data.is_empty() {
+                    return Ok(Some(data));
                 }
-                field => {
-                    if let Some(value) = field.strip_prefix(b"data:") {
-                        data.extend_from_slice(value);
-                        data.push(b'\n');
-                    } else if let Some(value) = field.strip_prefix(b"id:") {
-                        id = HeaderValue::from_bytes(value.trim_ascii_start()).ok();
-                    } else if let Some(Ok(wait)) =
-                        field.strip_prefix(b"retry:").map(serde_json::from_slice)
-                    {
-                        events.retry = Duration::from_millis(wait);
-                    }
-                }
+            } else if let Some(value) = field.strip_prefix(b"data:") {
+                data.extend_from_slice(value);
+                data.push(b'\n');
+            } else if let Some(value) = field.strip_prefix(b"id:") {
+                id = HeaderValue::from_bytes(value.trim_ascii_start()).ok();
+            } else if let Some(Ok(wait)) = field.strip_prefix(b"retry:").map(serde_json::from_slice)
+            {
+                events.retry = Duration::from_millis(wait);
             }
         }
         let Some(response) = events.resumed(http) else {
