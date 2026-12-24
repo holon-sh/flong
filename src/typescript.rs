@@ -258,7 +258,6 @@ fn write_doc(out: &mut String, name: &str, tool: &Tool, whole: bool) {
         description,
         arguments,
         returns,
-        ..
     } = doc(tool);
     let arguments = section(
         &["@param input - The tool's arguments."],

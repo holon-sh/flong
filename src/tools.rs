@@ -143,7 +143,6 @@ pub type Notes = Vec<Note>;
 
 pub struct Doc {
     pub description: Vec<String>,
-    pub hints: Vec<&'static str>,
     pub arguments: Notes,
     pub returns: Notes,
 }
@@ -173,7 +172,6 @@ pub fn summary(tool: &Tool) -> Option<String> {
 pub fn doc(tool: &Tool) -> Doc {
     Doc {
         description: description_lines(tool),
-        hints: tool.hints.held(),
         arguments: notes(&tool.input),
         returns: tool.output.as_ref().map(notes).unwrap_or_default(),
     }

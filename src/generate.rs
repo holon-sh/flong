@@ -19,7 +19,7 @@ pub fn documentation(tool: &Tool, arguments: &str, bullet: &str, within: &str) -
         doc.description,
         section(&[arguments], &doc.arguments, |note| line("", note)),
         section(&["Returns:"], &doc.returns, |note| line(within, note)),
-        section(&["Hints:"], &doc.hints, |hint| [bullet, hint].concat()),
+        section(&["Hints:"], &tool.hints.held(), |h| [bullet, h].concat()),
     ])
 }
 
