@@ -8,7 +8,7 @@ use crate::{TARGETS, files, generate, named, strings};
 const ORDERS: &str = include_str!("../../testdata/orders.json");
 
 // read's output is a single string field, so it resolves to its whole result.
-const FILES: &str = r#"[{"name": "read", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}, "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}}]"#;
+const FILES: &str = r##"[{"name": "watch", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "$ref": "#/$defs/Nothing", "$defs": {"Nothing": {"anyOf": [false]}}}}, {"name": "poll", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "anyOf": [false, {"allOf": [false, {}]}]}}, {"name": "read", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}, "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}}]"##;
 
 const LISTS: [(&str, &str); 8] = [
     ("orders", ORDERS),
@@ -132,6 +132,10 @@ orders.get_order({ count: 1 });
 // @ts-expect-error
 orders.get_order();
 // @ts-expect-error
+orders.then({ any: 1 } as Record<string, any>);
+// @ts-expect-error
+schemas(official)["order.list"]().then(order => order.id);
+// @ts-expect-error
 orders.get_order({ orderId: "1" }).then(order => order.subtotal);
 // @ts-expect-error
 schemas(official).runtime_run({ code: "1" });
@@ -169,6 +173,9 @@ export const inheritedWithoutBase: Sink["inherited"] = {};
 export const required: Sink["requiredEither"] = { id: "a" };
 // @ts-expect-error
 export const requiredWithoutId: Sink["requiredEither"] = {};
+export const noObjectMembers: Sink["objectMembers"] = {};
+// @ts-expect-error
+export const numberConstructor: Sink["objectMembers"] = { constructor: 1 };
 export const conditional: Sink["conditional"] = { id: "a" };
 // @ts-expect-error
 export const conditionalWithoutId: Sink["conditional"] = {};
@@ -181,6 +188,18 @@ export const stringValue: Sink["nullable"] = "1";
 export const described: Sink["files"] = [{ id: "1", mimeType: "image/png", size: 1 }];
 // @ts-expect-error
 export const fileNames: Sink["files"] = ["a.png"];
+"#,
+    );
+    app.write_client(
+        "typescript",
+        "all",
+        r#"[{"name": "t", "inputSchema": {"type": "object", "properties": {"p": {"allOf": [{"type": "string"}, {"type": ["string", "integer"]}, {"enum": ["a", 5]}]}}}}]"#,
+    );
+    app.write(
+        "all.ts",
+        r#"import type { Inputs } from "./all/index.mjs";
+// @ts-expect-error
+export const numberBesideString: Inputs["t"] = { p: 5 };
 "#,
     );
     app.write(
@@ -543,6 +562,7 @@ async def main():
     read = CallToolResult(content=[], structured_content={"content": "notes"})
     assert await Files(Answering(read)).read(path="a") is read
     await raises_async(FileError, lambda: Files(Answering(CallToolResult(content=[]))).read(path="a"))
+    await raises_async(FileError, lambda: Files(Answering(read)).poll())
     error = raises(AttributeError, lambda: orders.get_paper)
     assert str(error) == "get_paper: no such tool; the tools are get_order(**{count?, orderId}), then(**{})"
     assert [(tool["name"], sorted(tool)) for tool in TOOLS] == [("get_order", ["inputSchema", "name", "outputSchema"]), ("then", ["inputSchema", "name"])]

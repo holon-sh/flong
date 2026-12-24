@@ -267,11 +267,13 @@ fn generate_warns_of_a_tool_it_reads_past_and_strict_refuses_it() {
 #[test]
 fn a_url_that_answers_in_a_session_with_events_is_listed() {
     let project = Project::new("events", &[("go.mod", GO_MOD)]);
-    let server = HttpServer::start("events");
-    let named = format!("orders={}", server.1);
-    project
-        .generate_with(&[&named], &[("ORDERS_MCP_TOKEN", "right")])
-        .exits(0);
+    for mode in ["events", "events+\r", "events+\r\n"] {
+        let server = HttpServer::start(mode);
+        let named = format!("orders={}", server.1);
+        project
+            .generate_with(&[&named], &[("ORDERS_MCP_TOKEN", "right")])
+            .exits(0);
+    }
 }
 
 #[test]
@@ -397,8 +399,21 @@ fn a_file_flong_did_not_write_is_kept() {
 }
 
 #[test]
+fn a_run_that_cannot_write_a_file_changes_none() {
+    let project = Project::new("read-only", &[("go.mod", GO_MOD)]);
+    let (client, types) = ("clients/orders/client.go", "clients/orders/types.go");
+    project.generate(&[&command("orders", "")]).exits(0);
+    let before = project.read(client);
+    std::fs::set_permissions(project.0.join(types), PermissionsExt::from_mode(0o444)).unwrap();
+    let failed = project.generate(&[&command("orders", "cancel_order")]);
+    failed.exits(2).names(types);
+    assert_eq!(project.read(client), before);
+}
+
+#[test]
 fn check_runs_the_projects_own_checker_of_each_language() {
     let files = [
+        ("tsconfig.json", "{}"),
         ("app/package.json", PACKAGE_JSON),
         ("app/pyproject.toml", PYPROJECT_TOML),
         ("app/go.mod", GO_MOD),
@@ -430,4 +445,6 @@ fn check_runs_the_projects_own_checker_of_each_language() {
     project.write("app/fail-tsc", b"");
     checks(1);
     check("").exits(2);
+    std::fs::remove_file(project.0.join("tsconfig.json")).unwrap();
+    check(&path).exits(2).names("tsconfig.json");
 }
