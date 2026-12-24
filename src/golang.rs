@@ -1,7 +1,7 @@
 use std::fmt::Write;
 use std::slice;
 
-use crate::generate::{Files, documentation, withheld};
+use crate::generate::{Files, documentation};
 use crate::hints::legend;
 use crate::json::{Value, encode, quoted};
 use crate::names::{
@@ -446,15 +446,9 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> St
         client.push_str(STRUCTURED);
     }
     let mut listed = String::new();
-    for ((name, shared), [method, input, output]) in catalog.tools.iter().zip(symbols) {
-        let Some(tool) = tools.get(name) else {
-            let typed = match shared.returns.output() {
-                Some(_) => format!("{input} and {output} type"),
-                None => format!("{input} types"),
-            };
-            let _ = write!(client, "\n// {}\n", withheld(name, &typed));
-            continue;
-        };
+    for (((name, tool), [method, input, output]), shared) in
+        tools.iter().zip(symbols).zip(catalog.tools.values())
+    {
         let called = quoted(name);
         let structured = format!("structured[{output}](ctx, c.Caller, {called}, input)");
         let (returned, body, within) = match shared.returns {

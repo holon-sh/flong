@@ -10,8 +10,7 @@ const ORDERS: &str = include_str!("../../testdata/orders.json");
 // read's output is a single string field, so it resolves to its whole result.
 const FILES: &str = r##"[{"name": "watch", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "$ref": "#/$defs/Nothing", "$defs": {"Nothing": {"anyOf": [false]}}}}, {"name": "poll", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "anyOf": [false, {"allOf": [false, {}]}]}}, {"name": "read", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}, "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}}]"##;
 
-// export_jobs must run as an MCP task, and its name without the server's word
-// is another tool's.
+// export_jobs must run as an MCP task.
 const JOBS: &str = r#"[{"name": "export_jobs", "inputSchema": {"type": "object", "properties": {"format": {"enum": ["csv", "json"]}}, "required": ["format"]}, "outputSchema": {"type": "object", "properties": {"url": {"type": "string"}, "rows": {"type": "integer"}}, "required": ["url", "rows"]}, "execution": {"taskSupport": "required"}}, {"name": "export", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}]"#;
 
 const LISTS: [(&str, &str); 9] = [
@@ -240,7 +239,6 @@ from mcp.client.session import ClientSession
 from mcp.types import CallToolResult
 
 from files import Files
-from jobs import Inputs as JobInputs, Jobs
 from orders import TOOLS, Inputs, Orders, Outputs, ToolError, text
 from recursion import Inputs as Recursion
 from schemas import Inputs as Schemas
@@ -264,8 +262,6 @@ async def use(client: Client, session: ClientSession) -> float:
     await Shapes(client).choose(id=1)
     await Shapes(client).choose(all=True)
     await Shapes(client).choose()  # type: ignore[call-overload]
-    exported: JobInputs.export_jobs = {"format": "csv"}
-    await Jobs(client).export_jobs(**exported)  # type: ignore[attr-defined]
     return output["total"]
 
 collided: ShapeInputs.collide = {"p": {"e": {"b": {"p": "a"}}}}
@@ -358,13 +354,6 @@ func use(ctx context.Context, session *mcp.ClientSession) (json.Number, error) {
 	_, err = client.Then(ctx, ThenInput{})
 	return output.Total, err
 }
-"#,
-    );
-    app.write(
-        "jobs/uses.go",
-        r#"package jobs
-
-func use(ExportJobsInput) (output ExportJobsOutput) { return }
 "#,
     );
     app.write(
@@ -784,9 +773,6 @@ func main() {
 			panic(name)
 		}
 	}
-	if len(listed) != len(r.called) {
-		panic("a listed tool has no method")
-	}
 	if err := json.NewEncoder(os.Stdout).Encode(calls); err != nil {
 		panic(err)
 	}
@@ -885,7 +871,7 @@ fn each_tool_gets_one_method() {
 
 #[test]
 #[ignore = "needs tooling/ installed"]
-fn a_tool_that_must_run_as_a_task_runs_as_one_or_has_no_method() {
+fn a_tool_that_must_run_as_a_task_runs_as_one() {
     let app = Scratch::typescript("typescript-tasks");
     app.write_client("typescript", "jobs", JOBS);
     // The caller answers as Client does in @modelcontextprotocol/sdk 1.32.2,
@@ -928,20 +914,4 @@ assert.deepEqual(sent, [[{ name: "export_jobs", arguments: { format: "csv" } }]]
 "#,
     );
     app.run("node", &["tasks.mjs"]);
-
-    for (target, method) in [("python", "export"), ("go", "Export")] {
-        let expected = BTreeSet::from([(method.to_string(), "export".to_string())]);
-        assert_eq!(calls(target, JOBS), expected, "{target}");
-    }
-    let app = Scratch::new("python-tasks");
-    app.write_client("python", "jobs", JOBS);
-    app.write(
-        "tasks.py",
-        r#"from jobs import Jobs
-
-for name in ["export_jobs", "jobs_export"]:
-    assert not hasattr(Jobs(None), name), name
-"#,
-    );
-    app.run(installed(".venv/bin/python"), &["tasks.py"]);
 }

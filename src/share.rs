@@ -247,11 +247,11 @@ impl Catalog {
 
     pub fn no_such_tool<'n>(
         &self,
-        methods: impl IntoIterator<Item = (&'n String, &'n Tool)>,
+        names: impl IntoIterator<Item = &'n str>,
         unpack: &str,
     ) -> String {
         let declarations = &self.declarations;
-        let signatures = methods.into_iter().map(|(name, tool)| {
+        let signatures = self.tools.values().zip(names).map(|(tool, name)| {
             let alternatives = match declarations.expanded(&tool.input.value) {
                 Type::Union(items) => items.as_slice(),
                 value => std::slice::from_ref(value),
