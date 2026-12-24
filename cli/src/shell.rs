@@ -21,7 +21,7 @@ use anstyle::{AnsiColor, Style};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use indicatif::{ProgressBar, ProgressStyle};
-use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+use signal_hook::consts::{SIGCHLD, SIGHUP, SIGINT, SIGQUIT, SIGTERM};
 use signal_hook::iterator::Signals;
 use signal_hook::low_level::emulate_default_handler;
 
@@ -104,9 +104,11 @@ fn verb(style: Style, verb: &str) -> String {
 /// Runs a command, telling the terminal what it is doing. A signal that ends
 /// flong first ends the server it is listing.
 pub fn session(work: impl FnOnce() -> Result<String, Failure>) -> Result<(), Failure> {
-    if let Ok(mut signals) = Signals::new([SIGHUP, SIGINT, SIGQUIT, SIGTERM]) {
+    // A parent may leave SIGCHLD ignored across [exec](https://pubs.opengroup.org/onlinepubs/9799919799/functions/exec.html),
+    // and then a child that ends cannot be waited for. A handler for it undoes that.
+    if let Ok(mut signals) = Signals::new([SIGCHLD, SIGHUP, SIGINT, SIGQUIT, SIGTERM]) {
         thread::spawn(move || {
-            if let Some(signal) = signals.forever().next() {
+            if let Some(signal) = signals.forever().find(|&signal| signal != SIGCHLD) {
                 let _stopped = server::stop(&["TERM", "KILL"]);
                 if streams().live {
                     let _ = io::stderr().write_all(b"\r\x1b[2K");
