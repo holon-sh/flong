@@ -136,6 +136,17 @@ fn write_type(out: &mut String, value: &Type, scope: &Scope) {
     }
 }
 
+// The members of Object: https://github.com/microsoft/TypeScript/blob/v4.9.5/doc/spec-ARCHIVED.md#3.11.1
+const INHERITED: [&str; 7] = [
+    "constructor",
+    "hasOwnProperty",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+    "toLocaleString",
+    "toString",
+    "valueOf",
+];
+
 fn key(name: &str) -> String {
     let mut runes = name.chars();
     let start = |rune: char| rune.is_ascii_alphabetic() || matches!(rune, '_' | '$');
@@ -156,6 +167,9 @@ fn write_object(out: &mut String, fields: &[Field], item: Option<&Type>, scope: 
         }
         entry.push_str(": ");
         write_type(&mut entry, &field.value, scope);
+        if !field.required && INHERITED.contains(&field.name.as_str()) {
+            let _ = write!(entry, " | Object[{}]", quoted(&field.name));
+        }
         entries.push(entry + ";");
     }
     if let Some(item) = item {
