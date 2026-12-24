@@ -1,4 +1,7 @@
 use std::collections::BTreeSet;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 use crate::{TARGETS, files, generate, named, quoted, run};
 
@@ -326,6 +329,24 @@ fn a_schema_within_the_limits_generates() {
         arrays(64, r##"{"$ref": "#/$defs/Node"}"##)
     );
     assert_eq!(run(&input("typescript", &schema)).err(), None);
+}
+
+#[test]
+fn output_definitions_that_each_name_the_one_before_twice_do_not_double_the_work() {
+    let definitions: String = (0..48)
+        .map(|i| {
+            let one = format!(r##"{{"$ref": "#/$defs/D{i}"}}"##);
+            format!(r#", "D{}": {{"anyOf": [{one}, {one}]}}"#, i + 1)
+        })
+        .collect();
+    let output = format!(
+        r##"{{"type": "object", "$ref": "#/$defs/D48", "$defs": {{"D0": {{"anyOf": [false]}}{definitions}}}}}"##
+    );
+    let tools = format!(r#"[{{"name": "t", "inputSchema": {{}}, "outputSchema": {output}}}]"#);
+    let (done, answer) = mpsc::channel();
+    thread::spawn(move || done.send(run(&generate("python", "x", &tools))));
+    let answer = answer.recv_timeout(Duration::from_secs(20));
+    assert!(matches!(answer, Ok(Ok(_))), "{answer:?}");
 }
 
 #[test]
