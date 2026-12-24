@@ -665,32 +665,6 @@ fn transparent_references(schema: &Value) -> Vec<&str> {
     names
 }
 
-fn count(text: &str) -> i64 {
-    let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((text, "0"));
-    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let digits = format!("{whole}{fraction}");
-    let digits = digits.trim_start_matches('0');
-    let shift = match exponent.parse::<i64>() {
-        Ok(exponent) => exponent.saturating_sub(fraction.len() as i64),
-        Err(_) if exponent.starts_with('-') => i64::MIN,
-        Err(_) => i64::MAX,
-    };
-    let kept = (digits.len() as i64).saturating_add(shift);
-    if text.starts_with('-') || digits.is_empty() || kept <= 0 {
-        return 0;
-    }
-    if kept > 19 {
-        return i64::MAX;
-    }
-    let kept = kept as usize;
-    if digits.bytes().skip(kept).any(|b| b != b'0') {
-        return 0;
-    }
-    format!("{:0<kept$}", &digits[..kept.min(digits.len())])
-        .parse()
-        .unwrap_or(i64::MAX)
-}
-
 #[derive(Clone, Copy, PartialEq)]
 enum Role {
     Target,
@@ -1118,9 +1092,14 @@ impl<'a> Parser<'a, '_> {
                 object.get(if declared { "items" } else { "additionalItems" }),
                 depth,
             )?;
-            let min = match object.get("minItems") {
-                Some(Value::Number(text)) => count(text),
-                _ => 0,
+            let min: f64 = match object.get("minItems") {
+                Some(Value::Number(text)) => text.parse().unwrap_or(0.0),
+                _ => 0.0,
+            };
+            let min = if min.fract() > 0.0 {
+                0
+            } else {
+                min.max(0.0) as i64
             };
             return Ok(Parsed::new(Kind::Tuple { prefix, min, rest }));
         }

@@ -1,6 +1,5 @@
 import json
 import os
-import signal
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -11,6 +10,8 @@ else:
     names = arguments or ["get_order"]
     pages = ['[{"name":' + json.dumps(name) + ',"inputSchema":{"type":"object"}}]' for name in names]
 negotiated = "2025-06-18"
+PING = '{"jsonrpc":"2.0","id":"ping","method":"ping"}'
+PONG = {"jsonrpc": "2.0", "id": "ping", "result": {}}
 
 
 def answer(request):
@@ -18,12 +19,6 @@ def answer(request):
         version = negotiated if mode == "events" else request["params"]["protocolVersion"]
         result = json.dumps({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": os.environ.get("SERVER_NAME", "orders"), "version": "1"}})
     else:
-        if mode == "pinging":
-            print('{"jsonrpc":"2.0","id":"ping","method":"ping"}', flush=True)
-            signal.alarm(5)
-            if json.loads(sys.stdin.readline()) != {"jsonrpc": "2.0", "id": "ping", "result": {}}:
-                sys.exit("the ping was not answered")
-            signal.alarm(0)
         page = int((request.get("params") or {}).get("cursor", 0))
         more = ',"nextCursor":"' + str(page + 1) + '"' if page + 1 < len(pages) else ""
         result = '{"tools":' + pages[page] + more + "}"
@@ -31,10 +26,15 @@ def answer(request):
 
 
 class Handler(BaseHTTPRequestHandler):
+    ponged = False
+
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        if request == PONG:
+            Handler.ponged = True
+            return self.reply(202, "text/plain", "")
         initializing = request["method"] == "initialize"
-        in_session = self.headers["mcp-session-id"] == "session" and self.headers["mcp-protocol-version"] == negotiated
+        in_session = Handler.ponged and self.headers["mcp-session-id"] == "session" and self.headers["mcp-protocol-version"] == negotiated
         if self.headers["authorization"] != "Bearer right":
             self.reply(401 if mode == "unauthorized" else 403, "text/plain", "", {"www-authenticate": 'Bearer scope="read", error="insufficient_scope"'})
         elif mode == "events" and not initializing and not in_session:
@@ -43,7 +43,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(202, "text/plain", "")
         elif mode == "events":
             log = '{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"listing"}}'
-            events = ["id: 1\ndata:", "data: " + log, "event: message\ndata: " + answer(request).replace(",", ",\ndata: ", 1)]
+            events = ["id: 1\ndata:", "data: " + PING, "data: " + log, "event: message\ndata: " + answer(request).replace(",", ",\ndata: ", 1)]
             self.reply(200, "text/event-stream", "".join(event + "\n\n" for event in events), {"mcp-session-id": "session"})
         else:
             self.reply(200, "Application/JSON", answer(request))
@@ -61,11 +61,13 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-if mode in ("stdio", "listed", "pinging"):
+if mode in ("stdio", "listed"):
     for line in sys.stdin:
         request = json.loads(line)
         if "id" in request:
-            print(answer(request), flush=True)
+            print(PING, answer(request), sep="\n", flush=True)
+            if json.loads(sys.stdin.readline()) != PONG:
+                sys.exit("the ping was not answered")
 else:
     server = HTTPServer(("127.0.0.1", 0), Handler)
     print(server.server_port, flush=True)
