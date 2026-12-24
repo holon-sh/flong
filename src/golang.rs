@@ -341,11 +341,8 @@ impl Writer<'_> {
 
     fn write_element(&mut self, value: &Type, expand: bool, indent: &str) -> String {
         let kind = self.kind(value, expand);
-        let pointer = match kind.form {
-            Form::Value if kind.nullable => "*",
-            Form::Nilable if kind.nullable && self.input => "*",
-            _ => "",
-        };
+        let pointed = kind.form == Form::Value || kind.form == Form::Nilable && self.input;
+        let pointer = if kind.nullable && pointed { "*" } else { "" };
         format!("{pointer}{}", self.write_type(value, expand, indent))
     }
 
@@ -355,31 +352,24 @@ impl Writer<'_> {
         for field in fields {
             let kind = self.kind(&field.value, expand);
             let text = self.write_type(&field.value, expand, &format!("{indent}\t"));
-            let (text, omitted) = match (kind.form, field.required, kind.nullable) {
-                (Form::Raw, _, _) => (text, "omitempty"),
+            let (text, omitted, nil) = match (kind.form, field.required, kind.nullable) {
+                (Form::Raw, false, _) => (text, ",omitempty", ""),
                 (_, false, true) => {
                     self.optional = true;
-                    (format!("Optional[{text}]"), "omitzero")
+                    (format!("Optional[{text}]"), ",omitzero", "")
                 }
-                (_, false, false) => (format!("*{text}"), "omitempty"),
+                (_, false, false) => (format!("*{text}"), ",omitempty", ""),
                 (Form::Value, true, nullable) if nullable || kind.cyclic => {
-                    (format!("*{text}"), "")
+                    (format!("*{text}"), "", "")
                 }
-                (_, true, _) => (text, ""),
+                (Form::Nilable, true, true) if self.input => (text, "", " nil:\"null\""),
+                (_, true, _) => (text, "", ""),
             };
-            let tag = if field.required {
-                field.name.clone()
-            } else {
-                format!("{},{omitted}", field.name)
-            };
-            let nil = match kind.form {
-                Form::Nilable if self.input && field.required && kind.nullable => " nil:\"null\"",
-                _ => "",
-            };
+            let tag = quoted(&format!("{}{omitted}", field.name));
             rows.push([
                 names.unique(&type_identifier(&field.name)),
                 text,
-                quoted(&format!("json:{}{nil}", quoted(&tag))),
+                quoted(&format!("json:{tag}{nil}")),
             ]);
         }
         let mut out = String::from("struct {\n");
