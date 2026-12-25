@@ -451,10 +451,11 @@ fn stop(mut server: Child) {
     };
     sent("TERM", &format!("{id} {below}"));
     if !within_grace(|| ended() && !sent("0", &below)) {
+        // The shell goes first, so that it starts nothing in place of what ends. `kill` does
+        // nothing once the shell has been waited for, when its id can be another process's.
+        let _ = server.kill();
         sent("KILL", &below);
     }
-    // Once the shell has been waited for, its id can be another process's, which `kill` checks.
-    let _ = server.kill();
     let _ = server.wait();
 }
 
