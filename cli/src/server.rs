@@ -216,7 +216,8 @@ struct Page {
     next_cursor: Option<String>,
 }
 
-/// The most a server can send over a pipe or in one HTTP response, so that it cannot fill flong's memory.
+/// The most a server can send over a pipe or in one HTTP response, and the most that its
+/// pages of tools can come to, so that it cannot fill flong's memory.
 const MEBIBYTES: usize = 64;
 
 struct Limited<R> {
@@ -345,9 +346,14 @@ fn list(transport: &mut Transport) -> Result<(Tools, String), Box<dyn Error>> {
     let initialized: Initialized =
         parse("initialize", &transport.call(0, "initialize", initialize)?)?;
     transport.initialized(initialized.protocol_version)?;
-    let (mut tools, mut params) = (Vec::new(), json!({}));
+    let (mut tools, mut params, mut size) = (Vec::new(), json!({}), 0);
     for id in 1..=PAGES {
-        let page: Page = parse("tools/list", &transport.call(id, "tools/list", params)?)?;
+        let result = transport.call(id, "tools/list", params)?;
+        size += result.get().len();
+        if size > MEBIBYTES << 20 {
+            return Err(format!("listed more than {MEBIBYTES} MiB of tools").into());
+        }
+        let page: Page = parse("tools/list", &result)?;
         tools.extend(page.tools);
         let Some(cursor) = page.next_cursor else {
             return Ok((Tools { listed: tools }, initialized.server_info.name));
@@ -455,6 +461,8 @@ pub fn stop(signals: &[&str]) -> MutexGuard<'static, Option<[Child; 2]>> {
     let Some([mut leader, mut server]) = running.take() else {
         return running;
     };
+    // A signal that suspends the group suspends its leader, which would not see its stdin close.
+    let _ = leader.kill();
     let _ = leader.wait();
     // The server leads its own group once it has called `setsid`.
     let (group, own) = (leader.id(), server.id());
@@ -482,7 +490,7 @@ pub fn stop(signals: &[&str]) -> MutexGuard<'static, Option<[Child; 2]>> {
 fn list_command(command: &str) -> Result<(Tools, String), Box<dyn Error>> {
     let mut running = SERVER.lock().expect("the server is not poisoned");
     // `setsid` fails in a process that leads a group, so the server does not lead its own.
-    // `cat` leads it instead, and ends when waiting for it closes its stdin.
+    // `cat` leads it instead, and ends with flong, which holds its stdin.
     let leader = Command::new("cat")
         .stdin(Stdio::piped())
         .process_group(0)

@@ -304,8 +304,8 @@ fn http_servers_authenticate_default_to_http_for_host_port_and_hint_on_tls_misma
 
 #[test]
 fn a_server_that_sends_more_than_fits_in_memory_is_refused() {
-    let server = HttpServer::start("oversized");
-    for source in ["head -c 70000000 /dev/zero", &server.1] {
+    let (server, paging) = (HttpServer::start("oversized"), HttpServer::start("pages"));
+    for source in ["head -c 70000000 /dev/zero", &server.1, &paging.1] {
         let named = format!("orders={source}");
         flong(&["check", "-s", &named], &[("ORDERS_MCP_TOKEN", "right")])
             .exits(2)
@@ -374,6 +374,33 @@ os.execl("./lingers", "lingers")'"#;
     for mut run in runs {
         assert!(run.wait().unwrap().success(), "{run:?}");
     }
+}
+
+#[test]
+fn a_command_that_reads_from_the_terminal_ends_when_ctrl_c_ends_flong() {
+    // The terminal suspends such a command, and with it all of its process group.
+    const PRESSES_CTRL_C: &str = r#"import os, pty, signal, sys
+flong, terminal = pty.fork()
+if not flong:
+    os.execv(sys.argv[1], sys.argv[1:])
+try:
+    while os.read(terminal, 1024):
+        if "T" in os.popen("ps -o stat= -p $(cat pid)").read():
+            os.write(terminal, b"\x03")
+except OSError:
+    pass
+ended = os.waitpid(flong, 0)[1]
+sys.exit(os.WTERMSIG(ended) != signal.SIGINT or os.system("kill -0 $(cat pid)") == 0)"#;
+    let project = Project::new("suspended", &[]);
+    let server = "orders=echo $$ > pid; read answer < /dev/tty";
+    let pressed = Command::new("python3")
+        .args(["-c", PRESSES_CTRL_C, env!("CARGO_BIN_EXE_flong")])
+        .args(["check", "-s", server])
+        .current_dir(&project.0)
+        .env("TERM", "xterm")
+        .output()
+        .unwrap();
+    assert!(pressed.status.success(), "{pressed:?}");
 }
 
 #[test]
