@@ -71,10 +71,6 @@ fn a_request_that_breaks_a_rule_is_refused() {
             r#"{"generate": {"target": "typescript", "name": "x"}}"#.into(),
         ),
         (
-            "tool listed twice",
-            generate("go", "x", &named(["read", "read"])),
-        ),
-        (
             "output null",
             generate(
                 "go",
@@ -86,21 +82,6 @@ fn a_request_that_breaks_a_rule_is_refused() {
         (
             "input that is an array",
             check(&tool(r#"[{"type": "object"}]"#)),
-        ),
-        ("unresolved reference", property(r##"{"$ref": "#/nope"}"##)),
-        (
-            "reference to an anchor, which a sibling's name ends in",
-            input(
-                "go",
-                r##"{"type": "object", "$defs": {"A": {"$id": "https://example.com/a", "$ref": "#B", "$defs": {"C": {"$anchor": "B"}}}, "AB": {}}}"##,
-            ),
-        ),
-        (
-            "external reference in a cycle",
-            input(
-                "go",
-                r##"{"type": "object", "properties": {"p": {"$ref": "#/$defs/A"}}, "$defs": {"A": {"anyOf": [{"$ref": "/$defs/B"}]}, "B": {"$ref": "#/$defs/A"}}}"##,
-            ),
         ),
         ("schema number", property("5")),
         ("leading zeros", property(r#"{"const": -007}"#)),
@@ -124,6 +105,25 @@ fn a_request_that_breaks_a_rule_is_refused() {
     }
     let not_utf8 = b"{\"check\": [{\"name\": \"\xe9\", \"inputSchema\": {}}]}";
     assert!(flong::run(not_utf8.to_vec()).is_err());
+}
+
+#[test]
+fn generate_keeps_the_last_tool_of_a_name() {
+    let [first, second] = ["first", "second"].map(|description| {
+        format!(r#"{{"name": "t", "description": "{description}", "inputSchema": {{}}}}"#)
+    });
+    let generated = |tools: String| files(&generate("go", "x", &tools));
+    let repeated = generated(format!("[{first}, {second}]"));
+    assert_eq!(repeated, generated(format!("[{second}]")));
+}
+
+#[test]
+fn a_reference_to_nothing_types_as_its_schema_without_it() {
+    let types = |schema: &str| types("typescript", &property(schema));
+    let referring = r##"{"$ref": "#/nope", "type": "object", "properties": {"far": {"$ref": "https://example.com/far"}, "next": {"$ref": "#/properties/p"}}}"##;
+    let plain =
+        r##"{"type": "object", "properties": {"far": {}, "next": {"$ref": "#/properties/p"}}}"##;
+    assert_eq!(types(referring), types(plain));
 }
 
 #[test]
@@ -151,9 +151,9 @@ fn a_tool_is_read_as_tools_list_returns_it() {
 #[test]
 fn check_answers_each_quality_rule_a_tool_breaks_without_refusing() {
     let answered = r#""outputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}"#;
-    let spec = "https://modelcontextprotocol.io/specification/2025-11-25/schema";
+    let spec = "https://modelcontextprotocol.io/specification/2025-11-25";
     let hints = "declares no readOnlyHint, destructiveHint, idempotentHint or openWorldHint";
-    for (rule, tools, anchor, findings) in [
+    for (rule, tools, section, findings) in [
         (
             "none",
             format!(
@@ -168,7 +168,7 @@ fn check_answers_each_quality_rule_a_tool_breaks_without_refusing() {
             format!(
                 r#"[{{"name": "get_order", "inputSchema": {{"properties": {{"orderId": {{"type": "string"}}, "status": {{"description": " "}}, "note": {{"description": "A note"}}, "any": true, "x\ny": {{}}}}}}, {answered}}}]"#
             ),
-            "tool-inputschema",
+            "schema#tool-inputschema",
             vec![
                 ("get_order", "parameter any has no description"),
                 ("get_order", "parameter orderId has no description"),
@@ -180,7 +180,7 @@ fn check_answers_each_quality_rule_a_tool_breaks_without_refusing() {
             "output-schema",
             r#"[{"name": "a", "inputSchema": {}, "annotations": {"readOnlyHint": false}},
                 {"name": "b", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": false}}]"#.into(),
-            "tool-outputschema",
+            "schema#tool-outputschema",
             vec![("a", "has no outputSchema")],
         ),
         (
@@ -195,7 +195,7 @@ fn check_answers_each_quality_rule_a_tool_breaks_without_refusing() {
                 {"name": "h", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": true, "idempotentHint": false}},
                 {"name": "i", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": true, "destructiveHint": true, "idempotentHint": false}},
                 {"name": "j", "inputSchema": {}, "outputSchema": {}, "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true}}]"#.into(),
-            "toolannotations",
+            "schema#toolannotations",
             vec![
                 ("a", hints),
                 ("b", hints),
@@ -217,15 +217,40 @@ fn check_answers_each_quality_rule_a_tool_breaks_without_refusing() {
                 {{"name": "e", "description": " ", "inputSchema": {{}}, {answered}}},
                 {{"name": "f", "inputSchema": {{}}, {answered}}}]"#
             ),
-            "tool-description",
+            "schema#tool-description",
             vec![("b", "has the same description as a")],
+        ),
+        (
+            "distinct-name",
+            format!(
+                r#"[{{"name": "a", "inputSchema": {{}}, {answered}}}, {{"name": "a", "inputSchema": {{}}, {answered}}}]"#
+            ),
+            "server/tools#tool-names",
+            vec![("a", "is listed more than once")],
+        ),
+        (
+            "resolved-reference",
+            format!(
+                r##"[{{"name": "a", "inputSchema": {{"$defs": {{"A": {{"$ref": "#/$defs/B"}}, "C": {{"$id": "c", "$ref": "#/$defs/D", "$defs": {{"D": {{}}}}}}, "E": {{"$id": "e", "$ref": "#F", "$defs": {{"G": {{"$anchor": "F"}}}}}}, "EF": {{}}}}}}, {answered}}}]"##
+            ),
+            "schema#tool-inputschema",
+            vec![
+                ("a", "inputSchema refers to #/$defs/B, which it does not define"),
+                ("a", "inputSchema refers to #F, which flong cannot resolve"),
+            ],
+        ),
+        (
+            "resolved-reference",
+            r##"[{"name": "a", "inputSchema": {}, "outputSchema": {"items": {"$ref": "#/$defs/B"}}, "annotations": {"readOnlyHint": true}}]"##.into(),
+            "schema#tool-outputschema",
+            vec![("a", "outputSchema refers to #/$defs/B, which it does not define")],
         ),
     ] {
         let findings: Vec<String> = findings
             .iter()
             .map(|(tool, missing)| {
                 let message = format!("{tool}: {missing}");
-                format!(r#"{{"message":"{message}","rule":"{rule}","spec":"{spec}#{anchor}","tool":"{tool}"}}"#)
+                format!(r#"{{"message":"{message}","rule":"{rule}","spec":"{spec}/{section}","tool":"{tool}"}}"#)
             })
             .collect();
         let findings = format!("[{}]", findings.join(","));

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::hints::Hints;
 use crate::json::{Object, Reader, Value, encode, quoted};
-use crate::schema::{DEPTH_LIMIT, locate, rebased};
+use crate::schema::{DEPTH_LIMIT, follow, rebased};
 use crate::wire;
 
 pub struct Refusal(pub String);
@@ -59,16 +59,10 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
     ))
 }
 
+/// The last tool of each name, which the official TypeScript and Python SDKs
+/// check a result against.
 pub fn decode_tools(listed: Vec<wire::Tool>) -> Result<Tools, Refusal> {
-    let mut tools = Tools::new();
-    for tool in listed {
-        let (name, tool) = decode_tool(tool)?;
-        if tools.contains_key(&name) {
-            refuse!("tool {name} is listed twice");
-        }
-        tools.insert(name, tool);
-    }
-    Ok(tools)
+    listed.into_iter().map(decode_tool).collect()
 }
 
 pub fn encode_tools(tools: &Tools) -> String {
@@ -336,7 +330,7 @@ pub fn referenced<'v>(
     if followed.contains(&pointer.as_str()) {
         return None;
     }
-    let (target, _) = pointer.strip_prefix('#').and_then(|at| locate(root, at))?;
+    let (target, _) = follow(root, pointer)?;
     followed.insert(pointer);
     Some(target)
 }

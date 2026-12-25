@@ -1,20 +1,27 @@
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::json::{Object, Value, encode};
+use crate::schema::unresolved;
 use crate::tools::{Refusal, Tool, decode_tool, plain};
 use crate::wire;
 
-/// Each finding links to a section of the [MCP schema](https://modelcontextprotocol.io/specification/2025-11-25/schema).
-const SCHEMA: &str = "https://modelcontextprotocol.io/specification/2025-11-25/schema";
+/// Each finding links to a section of the specification, in most cases of the [MCP schema](https://modelcontextprotocol.io/specification/2025-11-25/schema).
+const SPEC: &str = "https://modelcontextprotocol.io/specification/2025-11-25";
+
+/// The rules of the findings `generate` reads past: it keeps the last tool
+/// of a name, and types a reference to nothing as loosely as the keywords
+/// beside it allow.
+pub const DEGRADING: [&str; 2] = ["distinct-name", "resolved-reference"];
 
 pub fn check(listed: Vec<wire::Tool>) -> Result<String, Refusal> {
     let tools: Vec<(String, Tool)> = listed
         .into_iter()
         .map(decode_tool)
         .collect::<Result<_, _>>()?;
+    let [distinct_name, resolved_reference] = DEGRADING;
     let mut found = Vec::new();
-    let mut described = BTreeMap::new();
+    let (mut named, mut described) = (BTreeSet::new(), BTreeMap::new());
     for (name, tool) in &tools {
         let mut finding = |rule: &str, section: &str, missing: String| {
             let text = |text: &str| Value::String(text.into());
@@ -25,15 +32,45 @@ pub fn check(listed: Vec<wire::Tool>) -> Result<String, Refusal> {
                     "message".into(),
                     text(&plain(&format!("{name}: {missing}"))),
                 ),
-                ("spec".into(), text(&format!("{SCHEMA}#{section}"))),
+                ("spec".into(), text(&format!("{SPEC}/{section}"))),
             ])));
         };
+        // [Tool names](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-names) are unique within a server.
+        if !named.insert(name) {
+            finding(
+                distinct_name,
+                "server/tools#tool-names",
+                "is listed more than once".into(),
+            );
+        }
+        for (key, section, schema) in [
+            ("inputSchema", "schema#tool-inputschema", Some(&tool.input)),
+            (
+                "outputSchema",
+                "schema#tool-outputschema",
+                tool.output.as_ref(),
+            ),
+        ] {
+            let missing = schema.map(|schema| unresolved(schema, tool.embeds));
+            for reference in missing.unwrap_or_default() {
+                let problem = if reference.starts_with("#/") {
+                    "it does not define"
+                } else {
+                    "flong cannot resolve"
+                };
+                finding(
+                    resolved_reference,
+                    section,
+                    format!("{key} refers to {reference}, which {problem}"),
+                );
+            }
+        }
         let description = tool.description.as_deref().map(str::trim);
         if let Some(description) = description.filter(|text| !text.is_empty()) {
             match described.entry(description) {
                 Entry::Occupied(earlier) => finding(
                     "distinct-description",
-                    "tool-description",
+                    "schema#tool-description",
                     format!("has the same description as {}", earlier.get()),
                 ),
                 Entry::Vacant(first) => drop(first.insert(name)),
@@ -42,19 +79,19 @@ pub fn check(listed: Vec<wire::Tool>) -> Result<String, Refusal> {
         for parameter in undescribed(&tool.input) {
             finding(
                 "parameter-description",
-                "tool-inputschema",
+                "schema#tool-inputschema",
                 format!("parameter {parameter} has no description"),
             );
         }
         if tool.output.is_none() {
             finding(
                 "output-schema",
-                "tool-outputschema",
+                "schema#tool-outputschema",
                 "has no outputSchema".into(),
             );
         }
         for issue in tool.hints.findings() {
-            finding("behavior-hints", "toolannotations", issue);
+            finding("behavior-hints", "schema#toolannotations", issue);
         }
     }
     Ok(encode(&Value::Array(found)))

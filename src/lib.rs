@@ -12,6 +12,7 @@ mod tools;
 mod typescript;
 mod wire;
 
+pub use findings::DEGRADING;
 pub use python::KEYWORDS as PYTHON_KEYWORDS;
 use tools::Refusal;
 use wire::Request;

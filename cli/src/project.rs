@@ -158,12 +158,15 @@ fn client(
     ))
 }
 
+fn findings(name: &str, tools: impl Display) -> Result<Vec<BTreeMap<String, String>>, Failure> {
+    run_flong(format!(r#"{{"check":{tools}}}"#)).map_err(|failure| failure.within(name))
+}
+
 pub fn check_servers(servers: &[Server]) -> Result<String, Failure> {
     let mut count = 0;
     for server in servers {
         let Listed { name, tools } = server.list()?;
-        let found: Vec<BTreeMap<String, String>> =
-            run_flong(format!(r#"{{"check":{tools}}}"#)).map_err(|f| f.within(&name))?;
+        let found = findings(&name, &tools)?;
         let mut stdout = std::io::stdout().lock();
         for finding in &found {
             let line = shell::finding(&name, &finding["message"], &finding["spec"]);
@@ -196,7 +199,7 @@ pub fn usable(name: &str) -> Result<(), Failure> {
     Ok(())
 }
 
-pub fn generate(dir: &Path, servers: &[Server]) -> Result<String, Failure> {
+pub fn generate(dir: &Path, servers: &[Server], strict: bool) -> Result<String, Failure> {
     let languages = languages(dir)?;
     let listed = servers
         .iter()
@@ -204,9 +207,18 @@ pub fn generate(dir: &Path, servers: &[Server]) -> Result<String, Failure> {
         .collect::<Result<Vec<Listed>, Failure>>()?;
     let clients = dir.join("clients");
     let (mut files, mut generated, mut directories) = (Vec::new(), Vec::new(), BTreeSet::new());
+    let mut read_past = Vec::new();
     for Listed { name, tools } in &listed {
         if !directories.insert(directory(name)) {
             return Err(format!("{name}: named twice").into());
+        }
+        for finding in findings(name, tools)? {
+            if flong::DEGRADING.contains(&finding["rule"].as_str()) {
+                if strict {
+                    return Err(Failure::refused(finding["message"].clone()).within(name));
+                }
+                read_past.push((name, finding));
+            }
         }
         let directory = clients.join(directory(name));
         let shown = directory.strip_prefix(".").unwrap_or(&directory);
@@ -224,6 +236,9 @@ pub fn generate(dir: &Path, servers: &[Server]) -> Result<String, Failure> {
         files.push((package, String::new()));
     }
     write(&files)?;
+    for (name, finding) in &read_past {
+        shell::warning(name, &finding["message"], &finding["spec"]);
+    }
     let targets: Vec<&str> = languages.iter().map(|language| language.target).collect();
     for clients in generated {
         shell::status(

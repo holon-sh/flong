@@ -9,7 +9,7 @@ use std::process::ExitCode;
 
 use server::Server;
 
-const USAGE: &str = "usage: flong generate [DIR] -s [NAME=]SERVER [-s [NAME=]SERVER]...
+const USAGE: &str = "usage: flong generate [DIR] [--strict] -s [NAME=]SERVER [-s [NAME=]SERVER]...
        flong check [DIR]
        flong check -s [NAME=]SERVER [-s [NAME=]SERVER]...
        flong run
@@ -37,19 +37,21 @@ impl From<String> for Failure {
     }
 }
 
-fn parse(words: &[OsString]) -> Option<(Option<&Path>, Vec<&str>)> {
-    let (mut dir, mut servers) = (None, Vec::new());
+fn parse(words: &[OsString]) -> Option<(Option<&Path>, Vec<&str>, bool)> {
+    let (mut dir, mut servers, mut strict) = (None, Vec::new(), false);
     let mut words = words.iter();
     while let Some(word) = words.next() {
         if word == "-s" {
             servers.push(words.next()?.to_str()?);
+        } else if word == "--strict" {
+            strict = true;
         } else if dir.is_none() && !word.as_encoded_bytes().starts_with(b"-") {
             dir = Some(Path::new(word));
         } else {
             return None;
         }
     }
-    Some((dir, servers))
+    Some((dir, servers, strict))
 }
 
 fn servers<'a>(words: &[&'a str]) -> Result<Vec<Server<'a>>, Failure> {
@@ -78,13 +80,17 @@ fn serve() -> Result<ExitCode, Failure> {
 
 fn command(words: &[OsString]) -> Option<Result<ExitCode, Failure>> {
     let (verb, rest) = words.split_first()?;
-    let (dir, words) = parse(rest)?;
+    let (dir, words, strict) = parse(rest)?;
     let here = dir.unwrap_or(Path::new("."));
-    let ended = match (verb.to_str()?, dir, words.is_empty()) {
-        ("run", None, true) => return Some(serve()),
-        ("generate", _, false) => shell::session(|| project::generate(here, &servers(&words)?)),
-        ("check", _, true) => shell::session(|| project::check(here)),
-        ("check", None, false) => shell::session(|| project::check_servers(&servers(&words)?)),
+    let ended = match (verb.to_str()?, dir, words.is_empty(), strict) {
+        ("run", None, true, false) => return Some(serve()),
+        ("generate", _, false, _) => {
+            shell::session(|| project::generate(here, &servers(&words)?, strict))
+        }
+        ("check", _, true, false) => shell::session(|| project::check(here)),
+        ("check", None, false, false) => {
+            shell::session(|| project::check_servers(&servers(&words)?))
+        }
         _ => return None,
     };
     Some(ended.map(|()| ExitCode::SUCCESS))

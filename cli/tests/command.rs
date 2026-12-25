@@ -136,6 +136,7 @@ fn words_outside_the_usage_get_the_usage() {
         "generate . .. -s orders=server",
         "generate --all -s orders=server",
         "check . -s orders=server",
+        "check --strict -s orders=server",
         "run request.json",
     ] {
         let words: Vec<&str> = words.split_whitespace().collect();
@@ -250,6 +251,18 @@ fn a_tool_flong_refuses_is_refused_in_its_servers_name() {
         .listing(r#"[{"name":"get_order","inputSchema":{"type":"object"},"outputSchema":null}]"#);
     project.generate(&[&server]).exits(1).names("stub");
     flong(&["check", "-s", &server], &[]).exits(1).names("stub");
+}
+
+#[test]
+fn generate_warns_of_a_tool_it_reads_past_and_strict_refuses_it() {
+    const TOOL: &str = r#"{"name":"get_order","inputSchema":{"type":"object"}}"#;
+    let project = Project::new("read-past", &[("go.mod", GO_MOD)]);
+    let server = project.listing(&format!("[{TOOL},{TOOL}]"));
+    project.generate(&[&server]).exits(0).names("get_order");
+    let dir = project.0.to_str().unwrap();
+    let strict = |server: &str| flong(&["generate", dir, "--strict", "-s", server], &[]);
+    strict(&server).exits(1).names("get_order");
+    strict(&project.listing(&format!("[{TOOL}]"))).exits(0);
 }
 
 #[test]

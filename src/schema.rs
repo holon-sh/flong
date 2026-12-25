@@ -527,18 +527,8 @@ pub fn parse_shape(
             }
         }
     }
-    let mut pending = vec![root];
-    while let Some(value) = pending.pop() {
-        match value {
-            Value::Object(object) => {
-                if let Some(Value::String(name)) = object.get("$ref") {
-                    let _ = parser.resolve(name);
-                }
-                pending.extend(object.values());
-            }
-            Value::Array(items) => pending.extend(items),
-            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
-        }
+    for name in references(root) {
+        parser.resolve(name);
     }
     parser.assign_roles();
     let value = parser.expand(whole, 0)?;
@@ -622,7 +612,7 @@ pub fn rebased(root: &Value) -> Value {
     copy
 }
 
-pub fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)> {
+fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)> {
     let path = decode_fragment(fragment)?;
     let (mut target, mut pointer) = (root, String::with_capacity(path.len() + 1));
     pointer.push('#');
@@ -654,6 +644,39 @@ pub fn locate<'a>(root: &'a Value, fragment: &str) -> Option<(&'a Value, String)
         pointer.push_str(&step);
     }
     Some((target, pointer))
+}
+
+/// What a [reference](https://json-schema.org/draft/2020-12/json-schema-core#section-8.2.3.1)
+/// points at in a schema, and the pointer to it.
+pub fn follow<'a>(root: &'a Value, name: &str) -> Option<(&'a Value, String)> {
+    locate(root, name.strip_prefix('#')?)
+}
+
+/// Each `$ref` in a value, in the order of its keys.
+fn references(root: &Value) -> Vec<&str> {
+    let (mut found, mut pending) = (Vec::new(), vec![root]);
+    while let Some(value) = pending.pop() {
+        match value {
+            Value::Object(object) => {
+                if let Some(Value::String(name)) = object.get("$ref") {
+                    found.push(name.as_str());
+                }
+                pending.extend(object.values().rev());
+            }
+            Value::Array(items) => pending.extend(items.iter().rev()),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+        }
+    }
+    found
+}
+
+/// Each reference in a schema that points at nothing within it, once.
+pub fn unresolved(root: &Value, embeds: bool) -> BTreeSet<String> {
+    let rebased = embeds.then(|| rebased(root));
+    let root = rebased.as_ref().unwrap_or(root);
+    let missing = |name: &&str| follow(root, name).is_none();
+    let missing = references(root).into_iter().filter(missing);
+    missing.map(String::from).collect()
 }
 
 fn members<'v>(object: &'v Object, key: &str) -> &'v Object {
@@ -763,19 +786,15 @@ impl<'a> Parser<'a, '_> {
         })
     }
 
-    fn resolve(&mut self, name: &str) -> Result<usize, Refusal> {
-        let Some(fragment) = name.strip_prefix('#') else {
-            refuse!("external schema reference is unsupported: {name}");
-        };
-        let Some((target, pointer)) = locate(self.root, fragment) else {
-            refuse!("unresolved schema reference: {name}");
-        };
+    /// The place a reference points at, unless it points at nothing.
+    fn resolve(&mut self, name: &str) -> Option<usize> {
+        let (target, pointer) = follow(self.root, name)?;
         let id = self.place(target, "");
         let found = &mut self.references[id];
         if found.definition.is_empty() {
             found.definition = pointer;
         }
-        Ok(id)
+        Some(id)
     }
 
     /// Whether a schema is only another name for what it refers to.
@@ -796,7 +815,7 @@ impl<'a> Parser<'a, '_> {
             if TYPING.iter().any(|key| object.contains_key(*key)) {
                 return false;
             }
-            let reference = matches!(object.get("$ref"), Some(Value::String(_)));
+            let reference = matches!(object.get("$ref"), Some(Value::String(name)) if follow(self.root, name).is_some());
             let mut branches = branches(object);
             match (reference, branches.next(), branches.next()) {
                 (true, None, _) => return true,
@@ -817,7 +836,7 @@ impl<'a> Parser<'a, '_> {
             .map(|id| {
                 let names = transparent_references(self.references[id].target);
                 let places = names.into_iter().map(|name| self.resolve(name));
-                places.filter_map(Result::ok).collect()
+                places.flatten().collect()
             })
             .collect();
         for scc in sccs(&edges) {
@@ -948,9 +967,10 @@ impl<'a> Parser<'a, '_> {
         for (key, value) in object {
             match (key.as_str(), value) {
                 ("$ref", Value::String(reference)) => {
-                    let place = self.resolve(reference)?;
-                    let target = slice::from_ref(self.references[place].target);
-                    parts.push((target, self.expand(place, depth + 1)?));
+                    if let Some(place) = self.resolve(reference) {
+                        let target = slice::from_ref(self.references[place].target);
+                        parts.push((target, self.expand(place, depth + 1)?));
+                    }
                 }
                 ("allOf", Value::Array(items)) => {
                     inherits = true;
