@@ -390,11 +390,11 @@ impl Writer<'_> {
         out + indent + "}"
     }
 
-    fn write_types(&mut self, catalog: &Catalog, symbols: &[[String; 3]]) -> String {
+    fn write_types(&mut self, catalog: &Catalog, symbols: &[Option<[String; 3]>]) -> String {
         let mut types = String::new();
-        for (tool, [_, input, output]) in catalog.tools.values().zip(symbols) {
-            for (shape, symbol) in tool.shapes().zip([input, output]) {
-                self.input = symbol == input;
+        for (tool, symbols) in catalog.tools.values().zip(symbols) {
+            for (i, shape) in tool.shapes().enumerate() {
+                self.input = i == 0;
                 for &id in &shape.declared {
                     let Declaration { value, cyclic, .. } = &catalog.declarations[id];
                     let recursive = *cyclic && self.declared(id).form != Form::Raw;
@@ -402,8 +402,10 @@ impl Writer<'_> {
                     let text = self.write_type(value, true, "");
                     let _ = write!(types, "\ntype {} {assign}{text}\n", self.scope.name(id));
                 }
-                let text = self.write_type(&shape.value, true, "");
-                let _ = write!(types, "\ntype {symbol} = {text}\n");
+                if let Some(symbols) = symbols {
+                    let text = self.write_type(&shape.value, true, "");
+                    let _ = write!(types, "\ntype {} = {text}\n", symbols[i + 1]);
+                }
             }
         }
         let import = if self.json {
@@ -415,7 +417,7 @@ impl Writer<'_> {
     }
 }
 
-fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> String {
+fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[Option<[String; 3]>]) -> String {
     let structured = tools.values().any(|tool| tool.output.is_some());
     let (mut imports, mut helpers) = (vec!["context", "strings"], String::new());
     if !tools.is_empty() {
@@ -435,10 +437,10 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> St
             .map(|legend| format!(" {legend}"))
             .unwrap_or_default()
     );
-    let mut listed = String::new();
-    for (((name, tool), [method, input, output]), shared) in
-        tools.iter().zip(symbols).zip(catalog.tools.values())
-    {
+    for (((name, tool), symbols), shared) in tools.iter().zip(symbols).zip(catalog.tools.values()) {
+        let Some([method, input, output]) = symbols else {
+            continue;
+        };
         let called = quoted(name);
         let structured = format!("structured[{output}](ctx, c.Caller, {called}, input)");
         let (returned, body, within) = match shared.returns {
@@ -474,9 +476,12 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> St
             client,
             "func (c Client) {method}(ctx context.Context, input {input}) ({returned}, error) {{\n\t{body}\n}}\n"
         );
+    }
+    let mut listed = String::new();
+    for (name, tool) in tools {
         let schema = |schema: &Value| format!("json.RawMessage({})", quoted(&encode(schema)));
         let input = schema(&tool.input);
-        let _ = write!(listed, "\t{{Name: {called}, InputSchema: {input}");
+        let _ = write!(listed, "\t{{Name: {}, InputSchema: {input}", quoted(name));
         if let Some(output) = &tool.output {
             let _ = write!(listed, ", OutputSchema: {}", schema(output));
         }
@@ -495,13 +500,14 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         return Err(unusable(name, &reason));
     }
     let mut scope = Scope::new(catalog, Allocator::default());
-    let symbols: Vec<[String; 3]> = catalog
+    let symbols: Vec<Option<[String; 3]>> = catalog
         .methods(method_identifier)
         .into_iter()
         .map(|method| {
+            let method = method?;
             let input = scope.names.unique(&format!("{method}Input"));
             let output = scope.names.unique(&format!("{method}Output"));
-            [method, input, output]
+            Some([method, input, output])
         })
         .collect();
     let mut writer = Writer {

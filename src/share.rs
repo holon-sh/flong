@@ -232,45 +232,45 @@ impl<T> Returns<T> {
 }
 
 impl Catalog {
-    pub fn methods(&self, name: fn(&str) -> String) -> Vec<String> {
-        let mut names = Allocator::reserving(&["Caller", "Outputs"]);
-        let mut methods: Vec<String> = self.tools.keys().map(|tool| name(tool)).collect();
-        let (own, derived): (Vec<_>, Vec<_>) = methods
-            .iter_mut()
-            .zip(self.tools.keys())
-            .partition(|(method, tool)| method == tool);
-        for (method, _) in own.into_iter().chain(derived) {
-            *method = names.unique(method);
+    /// Each tool's method, named by `name` from the tool's own name. A tool has none where another tool would get
+    /// the same name, or the client uses the name itself: a tool the server adds never changes what a method calls.
+    pub fn methods(&self, name: fn(&str) -> String) -> Vec<Option<String>> {
+        let names: Vec<String> = self.tools.keys().map(|tool| name(tool)).collect();
+        let mut taken: Map<&str, usize> = Map::from_iter([("Caller", 1), ("Outputs", 1)]);
+        for name in &names {
+            *taken.entry(name).or_default() += 1;
         }
-        methods
+        let methods = names
+            .iter()
+            .map(|name| (taken[name.as_str()] == 1).then(|| name.clone()));
+        methods.collect()
     }
 
-    pub fn no_such_tool<'n>(
-        &self,
-        names: impl IntoIterator<Item = &'n str>,
-        unpack: &str,
-    ) -> String {
+    /// The fields of a tool's input as a call gives them, `{count?, orderId}`, each alternative after `unpack`.
+    pub fn arguments(&self, tool: &Tool, unpack: &str) -> String {
         let declarations = &self.declarations;
-        let signatures = self.tools.values().zip(names).map(|(tool, name)| {
-            let alternatives = match declarations.expanded(&tool.input.value) {
-                Type::Union(items) => items.as_slice(),
-                value => std::slice::from_ref(value),
+        let alternatives = match declarations.expanded(&tool.input.value) {
+            Type::Union(items) => items.as_slice(),
+            value => std::slice::from_ref(value),
+        };
+        let alternatives = alternatives.iter().map(|alternative| {
+            let Some(merged) = declarations.object(alternative) else {
+                return "...".to_string();
             };
-            let alternatives = alternatives.iter().map(|alternative| {
-                let Some(merged) = declarations.object(alternative) else {
-                    return "...".to_string();
-                };
-                let fields = merged.fields.iter().map(|(field, required)| {
-                    let optional = if *required { "" } else { "?" };
-                    format!("{}{optional}", field.name)
-                });
-                format!("{unpack}{{{}}}", fields.collect::<Vec<_>>().join(", "))
+            let fields = merged.fields.iter().map(|(field, required)| {
+                let optional = if *required { "" } else { "?" };
+                format!("{}{optional}", field.name)
             });
-            format!("{name}({})", alternatives.collect::<Vec<_>>().join(" | "))
+            format!("{unpack}{{{}}}", fields.collect::<Vec<_>>().join(", "))
         });
-        let signatures = signatures.collect::<Vec<_>>().join(", ");
-        format!("no such tool; the tools are {signatures}")
+        alternatives.collect::<Vec<_>>().join(" | ")
     }
+}
+
+/// What a client answers for a name that calls no tool: each tool's call, as the client's language writes it.
+pub fn no_such_tool(calls: impl IntoIterator<Item = String>) -> String {
+    let calls: Vec<String> = calls.into_iter().collect();
+    format!("no such tool; the tools are {}", calls.join(", "))
 }
 
 pub type Declares = fn(&Parsed) -> bool;
