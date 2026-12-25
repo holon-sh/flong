@@ -211,7 +211,8 @@ struct Page {
     next_cursor: Option<String>,
 }
 
-/// The most a server can send over a pipe or in one HTTP response, so that it cannot fill flong's memory.
+/// The most a server can send over a pipe or in one HTTP response, and the most that its
+/// pages of tools can come to, so that it cannot fill flong's memory.
 const MEBIBYTES: usize = 64;
 
 struct Limited<R> {
@@ -319,9 +320,14 @@ fn list(transport: &mut Transport) -> Result<(Tools, String), Box<dyn Error>> {
     let initialized: Initialized =
         parse("initialize", &transport.call(0, "initialize", initialize)?)?;
     transport.initialized(initialized.protocol_version)?;
-    let (mut tools, mut params) = (Vec::new(), json!({}));
+    let (mut tools, mut params, mut size) = (Vec::new(), json!({}), 0);
     for id in 1..=PAGES {
-        let page: Page = parse("tools/list", &transport.call(id, "tools/list", params)?)?;
+        let result = transport.call(id, "tools/list", params)?;
+        size += result.get().len();
+        if size > MEBIBYTES << 20 {
+            return Err(format!("listed more than {MEBIBYTES} MiB of tools").into());
+        }
+        let page: Page = parse("tools/list", &result)?;
         tools.extend(page.tools);
         let Some(cursor) = page.next_cursor else {
             return Ok((Tools { listed: tools }, initialized.server_info.name));
