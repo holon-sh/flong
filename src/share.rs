@@ -95,7 +95,7 @@ impl Index<DeclarationId> for Declarations {
 }
 
 impl Declarations {
-    pub fn expanded<'t>(&'t self, value: &'t Type) -> &'t Type {
+    fn expanded<'t>(&'t self, value: &'t Type) -> &'t Type {
         match value.unwrapped() {
             Type::Declared(id) => self[*id].value.unwrapped(),
             value => value,
