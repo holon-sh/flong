@@ -12,7 +12,14 @@ folder, tag, lanes, out = os.path.realpath(sys.argv[1]), sys.argv[2], int(sys.ar
 files = [os.path.realpath(f) for f in sys.argv[5:]]
 arms = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 judge = os.environ.get("ATLAS_JUDGE", "claude-sonnet-5-5")
-alias = {"claude-haiku-5-5": "haiku", "claude-sonnet-5-5": "sonnet", "claude-opus-5-5": "opus"}
+alias = {
+    "claude-haiku-5-5": "haiku",
+    "claude-sonnet-5-5": "sonnet",
+    "claude-opus-5-5": "opus",
+    "gemini-4-hydrogen": "Gemini Hydrogen",
+    "gemini-4-neon": "Gemini Neon",
+    "gemini-4-carbon": "Gemini Carbon",
+}
 if judge not in alias: sys.exit(f"{judge} is not a model a session can stand in for")
 r = subprocess.run(["node", "src/judge-session.mts", "plan", "--lanes", str(lanes), *files], capture_output=True, text=True, cwd=arms)
 if r.returncode: sys.exit(r.stderr.strip()[-600:])

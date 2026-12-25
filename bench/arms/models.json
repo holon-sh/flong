@@ -30,6 +30,27 @@
       "episodeCapUsd": 1.5,
       "source": "pilots/pilot11-plan.md; introductory price through 31 December 2026; thinking is billed as output"
     },
+    "gemini-4-hydrogen": {
+      "provider": "gemini",
+      "efforts": ["low", "medium", "high", "xhigh"],
+      "usd": { "in": 1.5, "write": 1.5, "read": 0.075, "out": 7.5 },
+      "episodeCapUsd": 1.5,
+      "source": "Google AI Studio and Antigravity Gemini 4 pricing, read 2026-12-24; thinking is billed as output; no cache-write surcharge (write equals in)"
+    },
+    "gemini-4-neon": {
+      "provider": "gemini",
+      "efforts": ["low", "medium", "high", "xhigh"],
+      "usd": { "in": 3, "write": 3, "read": 0.15, "out": 15 },
+      "episodeCapUsd": 2,
+      "source": "Google AI Studio and Antigravity Gemini 4 pricing, read 2026-12-24; thinking is billed as output; no cache-write surcharge (write equals in)"
+    },
+    "gemini-4-carbon": {
+      "provider": "gemini",
+      "efforts": ["low", "medium", "high"],
+      "usd": { "in": 4, "write": 4, "read": 0.2, "out": 20 },
+      "episodeCapUsd": 3,
+      "source": "Google AI Studio and Antigravity Gemini 4 pricing, read 2026-12-24; thinking is billed as output; no cache-write surcharge (write equals in)"
+    },
     "gpt-6.2-sol": {
       "provider": "openai",
       "usd": { "in": 2, "write": 2.5, "read": 0.1, "out": 10 },

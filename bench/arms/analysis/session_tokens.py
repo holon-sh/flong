@@ -34,7 +34,7 @@ PRICES = {k: v["usd"] for k, v in json.load(open(os.path.join(HERE, "..", "model
 HEAD = re.compile(r"^node \S*session-relay\.mts (ready|turn|brief) (\S+)(?: (\d+))?(?: (\d+))?(?: (?:<<'?(\w+)'?|(\S+)))?$")
 OVER_TOKENS = 8  # "OVER: episode N has ended"
 # Tokens the API adds to a prompt that offers tools, which a session reading the same text does not get.
-PREAMBLE = {"claude-haiku-5-5": 312, "claude-sonnet-5-5": 312, "claude-opus-5-5": 312}
+PREAMBLE = {"claude-haiku-5-5": 312, "claude-sonnet-5-5": 312, "claude-opus-5-5": 312, "gemini-4-hydrogen": 312, "gemini-4-neon": 312, "gemini-4-carbon": 312}
 PRINTED = 7  # "REQUEST n" and "[result of call 1]", less what the API itself puts around a result
 # A request printed in parts: the lines the relay adds, estimated from their length (a part is thousands of tokens).
 MORE_LINE = 6  # "MORE 2 of 3" under part 1
@@ -94,6 +94,9 @@ def measure(path, around=None, around_two=None, command=None, inline=None, write
     """around: the constant around a relay result alone in its call; around_two: when the answer file was written
     in the same call; command: the output tokens of a relay command that names an answer file; inline: of one that
     holds the answer, without the answer; write: of a Write's wrapping. Each defaults to what this session shows."""
+    import agy_session_tokens
+    if agy_session_tokens.is_agy_transcript(path):
+        return agy_session_tokens.measure(path, around, around_two, command, inline, write, ready)
     calls, results = read(path)
     outside, after, relay_dir, episode = [], [], None, None
     # A call after the relay said OVER cannot have touched the episode: it is listed apart.
@@ -206,6 +209,21 @@ def write_wrapping(paths):
 
 def measure_all(paths):
     """Twice: once for each session's own constants, then with the batch's medians where a session has none."""
+    import agy_session_tokens
+    agy_idx = [i for i, p in enumerate(paths) if agy_session_tokens.is_agy_transcript(p)]
+    if len(agy_idx) == len(paths) and paths:
+        return agy_session_tokens.measure_all(paths)
+    if agy_idx:
+        agy_set = set(agy_idx)
+        cc_paths = [p for i, p in enumerate(paths) if i not in agy_set]
+        agy_paths = [paths[i] for i in agy_idx]
+        cc_res, med = measure_all(cc_paths) if cc_paths else ([], {})
+        agy_res, agy_med = agy_session_tokens.measure_all(agy_paths)
+        out, ci, ai = [], 0, 0
+        for i in range(len(paths)):
+            if i in agy_set: out.append(agy_res[ai]); ai += 1
+            else: out.append(cc_res[ci]); ci += 1
+        return out, (med or agy_med)
     first = [measure(p) for p in paths]
     med = {k: (statistics.median(v) if (v := [r["constants"][k] for r in first if r["constants"][k] is not None]) else None) for k in ("around", "around_two", "command", "inline", "ready")}
     med["write"] = write_wrapping(paths)

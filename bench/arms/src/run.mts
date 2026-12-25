@@ -78,8 +78,9 @@ const twice = (name: string, xs: string[]) => {
 twice("models", opt.models!.split(","));
 twice("tasks", opt.tasks ? opt.tasks.split(",") : []);
 const models = opt.models!.split(",").map(modelOf);
+const dryRun = process.env.ANTHROPIC_API_KEY === "dry-run" && Boolean(process.env.ANTHROPIC_BASE_URL);
 for (const m of models) {
-  const key = m.provider === "anthropic" ? undefined : m.provider === "gemini" ? "GEMINI_API_KEY" : keyFor(m.provider);
+  const key = opt.plan || dryRun || m.provider === "anthropic" ? undefined : m.provider === "gemini" ? "GEMINI_API_KEY" : keyFor(m.provider);
   if (key && !process.env[key]) throw new Error(`${key} is not set, and ${m.name} needs it`);
 }
 const arms = opt.arms!.split(",") as Arm[];
@@ -158,7 +159,7 @@ if (arms.some((a) => language(a) === "Python")) await pythonRuntime();  // befor
 // Every model runs behind the Anthropic SDK's one call (src/gemini-agent.mts, src/openai-agent.mts).
 const clients = new Map<string, Anthropic>();
 const clientFor = (model: string) => {
-  const provider = modelOf(model).provider;
+  const provider = dryRun ? "anthropic" : modelOf(model).provider;
   if (!clients.has(provider)) clients.set(provider, provider === "anthropic" ? new Anthropic({ maxRetries: 8, timeout: 600_000 }) : (provider === "gemini" ? geminiClient() : openaiClient()) as unknown as Anthropic);
   return clients.get(provider)!;
 };
