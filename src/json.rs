@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-#[derive(Debug)]
 pub enum Value {
     Null,
     Bool(bool),
@@ -82,7 +81,7 @@ impl<'a> Reader<'a> {
     }
 
     fn literal(&mut self, text: &[u8]) -> bool {
-        let found = self.peek().is_some() && self.bytes[self.at..].starts_with(text);
+        let found = self.bytes[self.at..].starts_with(text);
         if found {
             self.at += text.len();
         }
@@ -324,13 +323,14 @@ enum Pending<'a> {
     Text(&'static str),
 }
 
-fn write_value(out: &mut String, value: &Value) {
+pub fn encode(value: &Value) -> String {
+    let mut out = String::new();
     let mut pending = Vec::new();
-    let mut next = Pending::Value(value);
-    loop {
-        match next {
+    let mut next = Some(Pending::Value(value));
+    while let Some(token) = next {
+        match token {
             Pending::Key(key) => {
-                write_string(out, key);
+                write_string(&mut out, key);
                 out.push(':');
             }
             Pending::Text(text) => out.push_str(text),
@@ -338,7 +338,7 @@ fn write_value(out: &mut String, value: &Value) {
             Pending::Value(Value::Bool(true)) => out.push_str("true"),
             Pending::Value(Value::Bool(false)) => out.push_str("false"),
             Pending::Value(Value::Number(text)) => out.push_str(text),
-            Pending::Value(Value::String(text)) => write_string(out, text),
+            Pending::Value(Value::String(text)) => write_string(&mut out, text),
             Pending::Value(Value::Array(items)) => {
                 out.push('[');
                 pending.push(Pending::Text("]"));
@@ -361,15 +361,7 @@ fn write_value(out: &mut String, value: &Value) {
                 }
             }
         }
-        match pending.pop() {
-            Some(token) => next = token,
-            None => return,
-        }
+        next = pending.pop();
     }
-}
-
-pub fn encode(value: &Value) -> String {
-    let mut out = String::new();
-    write_value(&mut out, value);
     out
 }
