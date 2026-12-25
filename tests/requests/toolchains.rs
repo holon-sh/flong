@@ -732,7 +732,7 @@ fn a_file_argument_takes_the_file_type_of_the_module_a_request_names() {
   "cover": {{"anyOf": [{file}, {{"type": "null"}}]}},
   "logo": {nullable},
   "source": {{"oneOf": [{{"$ref": "#/$defs/Attachment"}}, {{"type": "string"}}]}}
-}}, "required": ["report", "logo"], "$defs": {{"Attachment": {{"anyOf": [{file}, {{"type": "null"}}]}}, "Photo": {{"type": "object", "properties": {{"id": {{"type": "string"}}}}, "required": ["id"]}}}}}}}}], "fileModule": "{module}""##
+}}, "required": ["report", "logo"], "$defs": {{"Attachment": {{"anyOf": [{file}, {{"type": "null"}}]}}, "Photo": {{"type": "object", "properties": {{"id": {{"type": "string"}}}}, "required": ["id"]}}}}}}}}, {{"name": "scan", "inputSchema": {{"type": "object", "anyOf": [{file}, {{"type": "object", "additionalProperties": false}}]}}}}], "fileModule": "{module}""##
         )
     };
 
@@ -833,12 +833,15 @@ func main() {
 			panic(err)
 		}
 	}
+	if _, err := client.Scan(context.Background(), nil); err != nil {
+		panic(err)
+	}
 }
 "#,
     );
     assert_eq!(
         app.run("go", &["run", "main.go"]),
-        r#"{"cover":"q3:text","logo":"q3:text","photos":["q3:text"],"report":"q3:text","source":"q3:text"}{"logo":null,"report":"q3:text","source":"q3"}"#
+        r#"{"cover":"q3:text","logo":"q3:text","photos":["q3:text"],"report":"q3:text","source":"q3:text"}{"logo":null,"report":"q3:text","source":"q3"}{}"#
     );
     assert_eq!(app.run("gofmt", &["-l", "reports"]), "");
 }

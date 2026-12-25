@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::slice;
 
@@ -90,12 +91,12 @@ func call(ctx context.Context, caller Caller, name string, input any) (*mcp.Call
 	if _, err := json.Marshal(input); err != nil {
 		return nil, err
 	}
-	value := filled(reflect.ValueOf(input))
+	value := reflect.ValueOf(input)
 	// A nil json.RawMessage would go out as null, which is not an object.
-	if value.Kind() != reflect.Struct && value.IsZero() {
+	if input == nil || value.Kind() != reflect.Struct && value.IsZero() {
 		value = reflect.ValueOf(struct{}{})
 	}
-	result, err := caller.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: value.Interface()})
+	result, err := caller.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: filled(value).Interface()})
 	if err != nil {
 		return nil, err
 	}
@@ -274,10 +275,16 @@ fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t 
 }
 
 fn takes_file(value: &Type, declarations: &Declarations) -> bool {
-    matches!(value.unwrapped(), Type::Union(items) if items
-        .iter()
-        .map(|item| declarations.expanded(item))
-        .any(|item| matches!(item, Type::File(_)) || takes_file(item, declarations)))
+    let (mut pending, mut seen) = (vec![value], BTreeSet::new());
+    while let Some(value) = pending.pop() {
+        match value.unwrapped() {
+            Type::File(_) => return true,
+            Type::Union(items) => pending.extend(items),
+            Type::Declared(id) if seen.insert(*id) => pending.push(&declarations[*id].value),
+            _ => {}
+        }
+    }
+    false
 }
 
 fn struct_fields<'t>(

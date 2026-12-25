@@ -358,20 +358,30 @@ fn a_schema_within_the_limits_generates() {
 
 #[test]
 fn output_definitions_that_each_name_the_one_before_twice_do_not_double_the_work() {
-    let definitions: String = (0..48)
-        .map(|i| {
-            let one = format!(r##"{{"$ref": "#/$defs/D{i}"}}"##);
-            format!(r#", "D{}": {{"anyOf": [{one}, {one}]}}"#, i + 1)
-        })
-        .collect();
-    let output = format!(
-        r##"{{"type": "object", "$ref": "#/$defs/D48", "$defs": {{"D0": {{"anyOf": [false]}}{definitions}}}}}"##
-    );
-    let tools = format!(r#"[{{"name": "t", "inputSchema": {{}}, "outputSchema": {output}}}]"#);
-    let (done, answer) = mpsc::channel();
-    thread::spawn(move || done.send(run(&generate("python", "x", &tools))));
-    let answer = answer.recv_timeout(Duration::from_secs(20));
-    assert!(matches!(answer, Ok(Ok(_))), "{answer:?}");
+    for (target, root, first, beside) in [
+        ("python", r##""$ref": "#/$defs/D48""##, "false", ""),
+        (
+            "go",
+            r##""properties": {"p": {"$ref": "#/$defs/D48"}}"##,
+            r#"{"type": "string"}"#,
+            r#", {"type": "integer"}"#,
+        ),
+    ] {
+        let definitions: String = (0..48)
+            .map(|i| {
+                let one = format!(r##"{{"$ref": "#/$defs/D{i}"}}"##);
+                format!(r#", "D{}": {{"anyOf": [{one}, {one}{beside}]}}"#, i + 1)
+            })
+            .collect();
+        let output = format!(
+            r##"{{"type": "object", {root}, "$defs": {{"D0": {{"anyOf": [{first}]}}{definitions}}}}}"##
+        );
+        let tools = format!(r#"[{{"name": "t", "inputSchema": {{}}, "outputSchema": {output}}}]"#);
+        let (done, answer) = mpsc::channel();
+        thread::spawn(move || done.send(run(&generate(target, "x", &tools))));
+        let answer = answer.recv_timeout(Duration::from_secs(20));
+        assert!(matches!(answer, Ok(Ok(_))), "{target}: {answer:?}");
+    }
 }
 
 #[test]
