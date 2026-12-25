@@ -387,8 +387,10 @@ func use(sink KitchenSinkInput) {
         "shapes/uses.go",
         r#"package shapes
 
+import "encoding/json"
+
 func use(seek SeekInput) {
-	var _ *float64 = seek.Offset
+	var _ json.RawMessage = seek.Offset
 }
 "#,
     );
@@ -609,7 +611,8 @@ asyncio.run(main())
             r##"[{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"note": {nullable}, "kept": {nullable}}}, "required": ["kept"]}}}},
   {{"name": "u", "inputSchema": {{"type": "object", "$defs": {{"Tree": {{"type": "array", "items": {{"$ref": "#/$defs/Tree"}}}}}},
     "properties": {{"again": {{"anyOf": [{{"$ref": "#/$defs/Tree"}}, {{"type": "null"}}]}}, "cells": {{"type": "array", "items": {{"type": ["array", "null"]}}}}, "counts": {{"type": "object"}}, "kept": {{"type": ["array", "null"]}}, "more": {{"type": "array"}}, "tree": {{"$ref": "#/$defs/Tree"}}}},
-    "required": ["cells", "counts", "kept", "tree"]}}}}]"##
+    "required": ["cells", "counts", "kept", "tree"]}}}},
+  {{"name": "v", "inputSchema": {{"type": "object"}}, "outputSchema": {{"type": "object", "properties": {{"sizes": {{"type": "array", "items": {{"type": "integer"}}}}, "text": {{"type": "string"}}}}, "required": ["sizes", "text"]}}}}]"##
         ),
     );
     app.write(
@@ -620,6 +623,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"app/files"
@@ -699,6 +703,9 @@ func main() {
 	nils.Again = &cycle
 	_, err = notes.Client{Caller: caller}.U(ctx, nils)
 	check(err != nil, "an input that points back at itself fails")
+	whole := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"sizes":[3.0,1e+16,9007199254740993.0],"text":"\"3.0"}`)}
+	sized, err := notes.Client{Caller: answering{whole}}.V(ctx, nil)
+	check(err == nil && slices.Equal(sized.Sizes, []int64{3, 1e16, 9007199254740993}) && sized.Text == `"3.0`, "3.0 is an integer")
 }
 "#,
     );

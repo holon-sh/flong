@@ -153,7 +153,23 @@ func structured[Output any](ctx context.Context, caller Caller, name string, inp
 	if string(data) == "null" {
 		return nil, output, fmt.Errorf("%s: no structured content", name)
 	}
-	return result, output, json.Unmarshal(data, &output)
+	return result, output, json.Unmarshal(integers(data), &output)
+}
+
+var tokens = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|-?[0-9][0-9.eE+-]*`)
+
+// integers writes 3.0 and 3e0 as 3. JSON Schema counts them as integers, but
+// encoding/json does not read them into an int64.
+func integers(data []byte) []byte {
+	return tokens.ReplaceAllFunc(data, func(token []byte) []byte {
+		if whole, fraction, ok := bytes.Cut(token, []byte(".")); ok && len(bytes.Trim(fraction, "0")) == 0 {
+			return whole
+		}
+		if value, err := strconv.ParseFloat(string(token), 64); err == nil && bytes.ContainsAny(token, "eE") {
+			return strconv.AppendFloat(nil, value, 'f', -1, 64)
+		}
+		return token
+	})
 }
 "#;
 
@@ -199,7 +215,9 @@ fn fixed(value: &Type) -> Option<&'static str> {
         Type::Literal(literal) => match literal.kind {
             LiteralKind::String => Some("string"),
             LiteralKind::Number if literal.json.parse::<i64>().is_ok() => Some("int64"),
-            LiteralKind::Number => Some("float64"),
+            LiteralKind::Number if literal.json.contains(['.', 'e', 'E']) => Some("float64"),
+            // Go writes a float64 of 2^63 as 9223372036854776000.
+            LiteralKind::Number => None,
             LiteralKind::Bool(_) => Some("bool"),
             LiteralKind::Null | LiteralKind::Composite => None,
         },
@@ -397,6 +415,9 @@ impl Writer<'_> {
 fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> String {
     let structured = tools.values().any(|tool| tool.output.is_some());
     let mut imports = vec!["\"context\""];
+    if structured {
+        imports.insert(0, "\"bytes\"");
+    }
     if !tools.is_empty() {
         imports.push("\"encoding/json\"");
     }
@@ -405,6 +426,9 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> St
     }
     if !tools.is_empty() {
         imports.push("\"reflect\"");
+    }
+    if structured {
+        imports.extend(["\"regexp\"", "\"strconv\""]);
     }
     imports.push("\"strings\"");
     let legend = legend(tools, "Each method's doc lists under Hints", "");
