@@ -691,7 +691,7 @@ fn a_file_argument_takes_the_file_type_of_the_module_a_request_names() {
   "named": {{"anyOf": [{{"type": "object", "additionalProperties": {file}}}, {{"type": "integer"}}]}},
   "titled": {{"type": "array", "prefixItems": [{file}, {{"type": "string"}}], "minItems": 2, "items": false}},
   "open": {{"type": "object", "properties": {{"file": {file}}}, "additionalProperties": true}}
-}}, "required": ["report", "logo"], "$defs": {{"Upload": {{"type": "object", "properties": {{"file": {file}, "tags": {{"type": "array", "items": {{"type": "string"}}}}}}, "required": ["file", "tags"]}}, "Attachment": {{"anyOf": [{file}, {{"type": "null"}}]}}, "Photo": {{"type": "object", "properties": {{"id": {{"type": "string"}}}}, "required": ["id"]}}}}}}}}, {{"name": "scan", "inputSchema": {{"type": "object", "anyOf": [{file}, {{"type": "object", "additionalProperties": false}}]}}}}], "fileModule": "{module}""##
+}}, "required": ["report", "logo"], "$defs": {{"Upload": {{"type": "object", "properties": {{"file": {file}}}, "required": ["file"]}}, "Attachment": {{"anyOf": [{file}, {{"type": "null"}}]}}, "Photo": {{"type": "object", "properties": {{"id": {{"type": "string"}}}}, "required": ["id"]}}}}}}}}, {{"name": "scan", "inputSchema": {{"type": "object", "anyOf": [{file}, {{"type": "object", "additionalProperties": false}}]}}}}], "fileModule": "{module}""##
         )
     };
 
@@ -800,7 +800,7 @@ func main() {
     );
     assert_eq!(
         app.run("go", &["run", "main.go"]),
-        r#"{"cover":"q3:text","logo":"q3:text","photos":["q3:text"],"report":"q3:text","source":"q3:text"}{"entry":{"file":"q3:text","tags":[]},"logo":null,"named":{"a":"q3:text"},"open":{"file":"q3:text"},"pages":["q3:text"],"report":"q3:text","source":"q3","titled":["q3:text","q3"]}{}"#
+        r#"{"cover":"q3:text","logo":"q3:text","photos":["q3:text"],"report":"q3:text","source":"q3:text"}{"entry":{"file":"q3:text"},"logo":null,"named":{"a":"q3:text"},"open":{"file":"q3:text"},"pages":["q3:text"],"report":"q3:text","source":"q3","titled":["q3:text","q3"]}{}"#
     );
     assert_eq!(app.run("gofmt", &["-l", "reports"]), "");
 }

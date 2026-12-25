@@ -119,10 +119,6 @@ func filled(value reflect.Value) reflect.Value {
 				copied.Field(i).Set(filled(field))
 			}
 		}
-	case reflect.Interface:
-		if !value.IsNil() {
-			copied.Set(filled(value.Elem()))
-		}
 	case reflect.Pointer:
 		if !value.IsNil() {
 			copied.Set(reflect.New(value.Type().Elem()))
