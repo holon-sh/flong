@@ -27,6 +27,8 @@ const LISTS: [(&str, &str); 8] = [
     ),
 ];
 
+const TSCONFIG: &str = r#"{"compilerOptions":{"strict":true,"noEmit":true,"skipLibCheck":false,"allowJs":true,"target":"ES2023","module":"NodeNext","moduleResolution":"NodeNext","types":["node"],"exactOptionalPropertyTypes":true,"noUncheckedIndexedAccess":true}}"#;
+
 fn installed(path: &str) -> PathBuf {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tooling")
@@ -107,10 +109,7 @@ impl Drop for Scratch {
 fn generated_typescript_type_checks_against_the_official_client() {
     let app = Scratch::typescript("typescript");
     app.write_clients("typescript");
-    app.write(
-        "tsconfig.json",
-        r#"{"compilerOptions":{"strict":true,"noEmit":true,"skipLibCheck":false,"allowJs":true,"target":"ES2023","module":"NodeNext","moduleResolution":"NodeNext","types":["node"],"exactOptionalPropertyTypes":true,"noUncheckedIndexedAccess":true}}"#,
-    );
+    app.write("tsconfig.json", TSCONFIG);
     app.write(
         "orders.ts",
         r#"import { Client as Official, type CallToolResult } from "@modelcontextprotocol/client";
@@ -660,6 +659,137 @@ func main() {
 "#,
     );
     app.run("go", &["run", "calls.go"]);
+}
+
+#[test]
+#[ignore = "needs tooling/ installed"]
+fn a_file_argument_takes_the_file_type_of_the_module_a_request_names() {
+    let marked = |kind: &str| {
+        format!(
+            r#"{{"type": {kind}, "x-mcp-file": {{}}, "properties": {{"id": {{"type": "string"}}}}, "required": ["id"]}}"#
+        )
+    };
+    let (file, nullable) = (marked(r#""object""#), marked(r#"["null", "object"]"#));
+    let reports = |module: &str| {
+        format!(
+            r##"[{{"name": "file_report", "inputSchema": {{"type": "object", "properties": {{
+  "report": {file},
+  "photos": {{"type": "array", "items": {{"$ref": "#/$defs/Photo", "x-mcp-file": {{}}}}}},
+  "cover": {{"anyOf": [{file}, {{"type": "null"}}]}},
+  "logo": {nullable},
+  "source": {{"oneOf": [{{"$ref": "#/$defs/Attachment"}}, {{"type": "string"}}]}}
+}}, "required": ["report", "logo"], "$defs": {{"Attachment": {{"anyOf": [{file}, {{"type": "null"}}]}}, "Photo": {{"type": "object", "properties": {{"id": {{"type": "string"}}}}, "required": ["id"]}}}}}}}}, {{"name": "scan", "inputSchema": {{"type": "object", "anyOf": [{file}, {{"type": "object", "additionalProperties": false}}]}}}}], "fileModule": "{module}""##
+        )
+    };
+
+    let app = Scratch::typescript("typescript-files");
+    app.write_client("typescript", "reports", &reports("../uploads.mjs"));
+    app.write("tsconfig.json", TSCONFIG);
+    app.write(
+        "uploads.d.mts",
+        "export interface File { readonly name?: string; readonly size: number; stream(): ReadableStream }\n",
+    );
+    app.write(
+        "uses.ts",
+        r#"import type { Inputs } from "./reports/index.mjs";
+type Input = Inputs["file_report"];
+const file = new Blob(["q3"]);
+export const files: Input[] = [{ report: file, photos: [file], cover: file, logo: file, source: file }, { report: file, cover: null, logo: null, source: "q3" }];
+const record = { id: "1" };
+// @ts-expect-error
+export const report: Input = { report: record, logo: null };
+// @ts-expect-error
+export const photos: Input = { report: file, logo: null, photos: [record] };
+// @ts-expect-error
+export const cover: Input = { report: file, logo: null, cover: record };
+// @ts-expect-error
+export const logo: Input = { report: file, logo: record };
+// @ts-expect-error
+export const source: Input = { report: file, logo: null, source: record };
+"#,
+    );
+    let tsc = installed("node_modules/typescript/bin/tsc");
+    app.run("node", &[tsc.to_str().unwrap(), "-p", "."]);
+
+    let app = Scratch::new("python-files");
+    app.write_client("python", "reports", &reports("uploads"));
+    app.write("uploads.py", "class File: ...\n");
+    app.write(
+        "uses.py",
+        r#"from reports import Reports
+from uploads import File
+
+async def use(reports: Reports, file: File) -> None:
+    await reports.file_report(report=file, photos=[file], cover=file, logo=file, source=file)
+    await reports.file_report(report=file, cover=None, logo=None, source="q3")
+    await reports.file_report(report={"id": "1"}, logo=None)  # type: ignore[arg-type]
+    await reports.file_report(report=file, logo=None, photos=[{"id": "1"}])  # type: ignore[list-item]
+    await reports.file_report(report=file, logo=None, cover={"id": "1"})  # type: ignore[arg-type]
+    await reports.file_report(report=file, logo={"id": "1"})  # type: ignore[arg-type]
+    await reports.file_report(report=file, logo=None, source={"id": "1"})  # type: ignore[arg-type]
+"#,
+    );
+    let python = installed(".venv/bin/python");
+    let mypy = ["-m", "mypy", "--strict", "--cache-dir", "/dev/null"];
+    app.run(&python, &[&mypy[..], &["."]].concat());
+    app.run(&python, &["-c", "import reports"]);
+
+    let app = Scratch::go("go-files");
+    app.write_client("go", "reports", &reports("app/uploads"));
+    app.write(
+        "uploads/uploads.go",
+        r#"package uploads
+
+type File struct {
+	Name string
+	text string
+}
+
+func New(name, text string) File { return File{name, text} }
+
+func (f File) MarshalText() ([]byte, error) { return []byte(f.Name + ":" + f.text), nil }
+"#,
+    );
+    app.write(
+        "main.go",
+        r#"package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"app/reports"
+	"app/uploads"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type caller struct{}
+
+func (caller) CallTool(_ context.Context, params *mcp.CallToolParams) (*mcp.CallToolResult, error) {
+	arguments, err := json.Marshal(params.Arguments)
+	fmt.Print(string(arguments))
+	return &mcp.CallToolResult{}, err
+}
+
+func main() {
+	file, client := uploads.New("q3", "text"), reports.Client{Caller: caller{}}
+	for _, input := range []reports.FileReportInput{{Report: file, Photos: &[]uploads.File{file}, Cover: &file, Logo: &file, Source: file}, {Report: file, Source: "q3"}} {
+		if _, err := client.FileReport(context.Background(), input); err != nil {
+			panic(err)
+		}
+	}
+	if _, err := client.Scan(context.Background(), nil); err != nil {
+		panic(err)
+	}
+}
+"#,
+    );
+    assert_eq!(
+        app.run("go", &["run", "main.go"]),
+        r#"{"cover":"q3:text","logo":"q3:text","photos":["q3:text"],"report":"q3:text","source":"q3:text"}{"logo":null,"report":"q3:text","source":"q3"}{}"#
+    );
+    assert_eq!(app.run("gofmt", &["-l", "reports"]), "");
 }
 
 // The tool that each method calls, and that each of `names` calls if the running client resolves it.

@@ -187,6 +187,7 @@ struct Emitter<'d> {
     spelling: Spelling,
     // The declared names that the expressions rendered at the top level use.
     referenced: BTreeSet<String>,
+    file_module: Option<String>,
 }
 
 impl Emitter<'_> {
@@ -336,6 +337,10 @@ impl Emitter<'_> {
             Type::Number => self.builtin("float"),
             Type::Boolean => self.builtin("bool"),
             Type::Null => "None".into(),
+            Type::File(module) => {
+                self.file_module = Some(module.clone());
+                "_File".into()
+            }
             Type::Literal(Literal { kind, json }) => match kind {
                 LiteralKind::Null => "None".into(),
                 LiteralKind::String => format!("{}[{json}]", self.typing("Literal")),
@@ -662,6 +667,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         merging: false,
         spelling,
         referenced: BTreeSet::new(),
+        file_module: None,
     };
     let alias = format!("{}TypeAlias", spelling.typing);
     let mut exports: [Vec<String>; 4] = Default::default();
@@ -731,6 +737,9 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         }
     }
     let types = emitter.shapes;
+    let file = emitter.file_module.map_or(String::new(), |module| {
+        format!("\nfrom {module} import File as _File")
+    });
     let exports: Vec<String> = EXPORT_NAMES
         .iter()
         .zip(&exports)
@@ -739,8 +748,11 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     let (b, t) = (spelling.builtins, spelling.typing);
     let tools_type = format!("{b}list[{b}dict[{b}str, {t}Any]]");
     let imports = match spelling.typing {
-        "" => format!("{IMPORTS}\n{}\n\n{SDK_IMPORTS}", spelling.imports(&TYPING)),
-        _ => format!("{IMPORTS}\n\n{SDK_IMPORTS}"),
+        "" => format!(
+            "{IMPORTS}\n{}\n\n{SDK_IMPORTS}{file}",
+            spelling.imports(&TYPING)
+        ),
+        _ => format!("{IMPORTS}\n\n{SDK_IMPORTS}{file}"),
     };
     let listed = quoted(&encode_tools(tools));
     let listed = format!("TOOLS: {tools_type} = _json.loads({listed})");
@@ -764,7 +776,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     let exported = exported.map(|name| format!("{name} as {name}"));
     let legend = legend(tools, "Each method's docstring lists under Hints", "");
     let mut stub = vec![format!(
-        "{STUB_IMPORTS}\n{}{}\n\n{sdk}\nfrom .client import {}",
+        "{STUB_IMPORTS}\n{}{}\n\n{sdk}{file}\nfrom .client import {}",
         legend
             .map(|legend| format!("# {legend}\n"))
             .unwrap_or_default(),
@@ -775,7 +787,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     stub.extend(declared);
     let imported = (!docs.is_empty()).then(|| format!("{class} as _Client"));
     let imported: Vec<String> = imported.into_iter().chain(emitter.referenced).collect();
-    let mut header = format!("{}\n\n{sdk}", spelling.imports(&CLIENT_TYPING));
+    let mut header = format!("{}\n\n{sdk}{file}", spelling.imports(&CLIENT_TYPING));
     if !imported.is_empty() {
         header += &format!("\nfrom . import {}", imported.join(", "));
     }

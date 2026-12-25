@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::slice;
 
@@ -90,12 +91,12 @@ func call(ctx context.Context, caller Caller, name string, input any) (*mcp.Call
 	if _, err := json.Marshal(input); err != nil {
 		return nil, err
 	}
-	value := filled(reflect.ValueOf(input))
+	value := reflect.ValueOf(input)
 	// A nil json.RawMessage would go out as null, which is not an object.
-	if value.Kind() != reflect.Struct && value.IsZero() {
+	if input == nil || value.Kind() != reflect.Struct && value.IsZero() {
 		value = reflect.ValueOf(struct{}{})
 	}
-	result, err := caller.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: value.Interface()})
+	result, err := caller.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: filled(value).Interface()})
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +111,11 @@ func filled(value reflect.Value) reflect.Value {
 	switch value.Kind() {
 	case reflect.Struct:
 		for i := range value.NumField() {
-			if field := value.Field(i); !field.IsZero() || value.Type().Field(i).Tag.Get("nil") == "" {
+			member := value.Type().Field(i)
+			if !member.IsExported() {
+				return value
+			}
+			if field := value.Field(i); !field.IsZero() || member.Tag.Get("nil") == "" {
 				copied.Field(i).Set(filled(field))
 			}
 		}
@@ -215,6 +220,7 @@ fn fixed(value: &Type) -> Option<&'static str> {
         Type::Integer => Some("int64"),
         Type::Number => Some("float64"),
         Type::Boolean => Some("bool"),
+        Type::File(_) => Some("files.File"),
         Type::Literal(literal) => match literal.kind {
             LiteralKind::String => Some("string"),
             LiteralKind::Number if literal.json.parse::<i64>().is_ok() => Some("int64"),
@@ -268,6 +274,19 @@ fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t 
     (chosen, nullable)
 }
 
+fn takes_file(value: &Type, declarations: &Declarations) -> bool {
+    let (mut pending, mut seen) = (vec![value], BTreeSet::new());
+    while let Some(value) = pending.pop() {
+        match value.unwrapped() {
+            Type::File(_) => return true,
+            Type::Union(items) => pending.extend(items),
+            Type::Declared(id) if seen.insert(*id) => pending.push(&declarations[*id].value),
+            _ => {}
+        }
+    }
+    false
+}
+
 fn struct_fields<'t>(
     value: &'t Type,
     declarations: &'t Declarations,
@@ -287,6 +306,7 @@ struct Writer<'s> {
     declared: Map<DeclarationId, Kind>,
     input: bool,
     json: bool,
+    file_module: Option<String>,
 }
 
 impl Writer<'_> {
@@ -336,7 +356,11 @@ impl Writer<'_> {
                 let merged = matches!(value, Type::Intersection(_));
                 self.write_struct(&fields, expand && !merged, indent)
             }
+            None if takes_file(value, self.scope.declarations) => "any".into(),
             value => {
+                if let Some(Type::File(module)) = value {
+                    self.file_module = Some(module.clone());
+                }
                 let text = value.and_then(fixed).unwrap_or(RAW_MESSAGE);
                 self.json |= text.contains("json.");
                 text.into()
@@ -413,7 +437,10 @@ impl Writer<'_> {
         } else {
             ""
         };
-        format!("{import}{types}")
+        let files = self.file_module.as_ref().map_or(String::new(), |module| {
+            format!("\nimport files {}\n", quoted(module))
+        });
+        format!("{import}{files}{types}")
     }
 }
 
@@ -515,6 +542,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         declared: Map::default(),
         input: false,
         json: false,
+        file_module: None,
     };
     let client = write_client(catalog, tools, &symbols);
     let types = writer.write_types(catalog, &symbols);

@@ -44,6 +44,7 @@ pub enum Kind {
     Number,
     Boolean,
     Null,
+    File(String),
     Literal(Literal),
     Array(Parsed),
     Tuple {
@@ -414,7 +415,7 @@ impl Kind {
                 LiteralKind::Composite => json_type::ARRAY | json_type::OBJECT,
             },
             Kind::Array(_) | Kind::Tuple { .. } => json_type::ARRAY,
-            Kind::Object { .. } => json_type::OBJECT,
+            Kind::Object { .. } | Kind::File(_) => json_type::OBJECT,
             Kind::Union(items) => items.iter().fold(0, |types, item| types | item.node.types),
             Kind::Intersection(items) => items
                 .iter()
@@ -459,6 +460,7 @@ impl Kind {
             Kind::Union(_) => 11,
             Kind::Intersection(_) => 12,
             Kind::Declared(_) => DECLARED,
+            Kind::File(_) => 14,
         }
     }
 
@@ -475,6 +477,7 @@ impl Kind {
             | Kind::Number
             | Kind::Boolean
             | Kind::Null
+            | Kind::File(_)
             | Kind::Literal(_)
             | Kind::Declared(_) => (&[], &[], None),
         }
@@ -498,6 +501,7 @@ pub fn parse_shape(
     embeds: bool,
     cyclic: &mut Vec<Parsed>,
     tagged: bool,
+    file_module: Option<&str>,
 ) -> Result<ParsedShape, Refusal> {
     let rebased = embeds.then(|| rebased(root));
     let root = rebased.as_ref().unwrap_or(root);
@@ -505,6 +509,7 @@ pub fn parse_shape(
     let mut parser = Parser {
         root,
         tagged,
+        file_module,
         located: Map::default(),
         references: Vec::new(),
         deepest: 0,
@@ -761,6 +766,7 @@ struct Reference<'a> {
 struct Parser<'a, 'c> {
     root: &'a Value,
     tagged: bool,
+    file_module: Option<&'a str>,
     located: Map<*const Value, usize>,
     references: Vec<Reference<'a>>,
     deepest: usize,
@@ -953,6 +959,9 @@ impl<'a> Parser<'a, '_> {
 
     /// A schema's type is all of what its keywords say: its own, [its reference](https://json-schema.org/draft/2020-12/json-schema-core#section-8.2.3.1) and [the subschemas it applies in place](https://json-schema.org/draft/2020-12/json-schema-core#section-10.2).
     fn object(&mut self, object: &Object, depth: usize) -> Result<Parsed, Refusal> {
+        if self.file(object).is_some() {
+            return self.own(object, depth);
+        }
         let (mut parts, mut conditions) = (Vec::new(), Vec::new());
         let mut inherits = false;
         for (key, value) in object {
@@ -1107,6 +1116,11 @@ impl<'a> Parser<'a, '_> {
         Ok(Parsed::new(Kind::Union(types)))
     }
 
+    fn file(&self, object: &Object) -> Option<&'a str> {
+        self.file_module
+            .filter(|_| object.contains_key("x-mcp-file"))
+    }
+
     fn named(
         &mut self,
         object: &Object,
@@ -1114,6 +1128,9 @@ impl<'a> Parser<'a, '_> {
         depth: usize,
     ) -> Result<Parsed, Refusal> {
         Ok(Parsed::new(match name {
+            None | Some("object") if let Some(module) = self.file(object) => {
+                Kind::File(module.into())
+            }
             Some("string") => Kind::String,
             Some("integer") => Kind::Integer,
             Some("number") => Kind::Number,
