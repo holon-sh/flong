@@ -46,26 +46,6 @@ const UNUSABLE_PACKAGES: [&str; 28] = [
     "var",
 ];
 
-const OPTIONAL: &str = "
-type Optional[T any] struct {
-	Set   bool
-	Value *T
-}
-
-func (o Optional[T]) IsZero() bool {
-	return !o.Set
-}
-
-func (o Optional[T]) MarshalJSON() ([]byte, error) {
-	return json.Marshal(o.Value)
-}
-
-func (o *Optional[T]) UnmarshalJSON(data []byte) error {
-	o.Set = true
-	return json.Unmarshal(data, &o.Value)
-}
-";
-
 const CALLER: &str = "type Caller interface {
 	CallTool(context.Context, *mcp.CallToolParams) (*mcp.CallToolResult, error)
 }
@@ -129,9 +109,6 @@ func filled(value reflect.Value) reflect.Value {
 	copied := reflect.New(value.Type()).Elem()
 	switch value.Kind() {
 	case reflect.Struct:
-		if unset, ok := value.Interface().(interface{ IsZero() bool }); ok && unset.IsZero() {
-			return value
-		}
 		for i := range value.NumField() {
 			if field := value.Field(i); !field.IsZero() || value.Type().Field(i).Tag.Get("nil") == "" {
 				copied.Field(i).Set(filled(field))
@@ -176,7 +153,26 @@ func structured[Output any](ctx context.Context, caller Caller, name string, inp
 	if string(data) == "null" {
 		return nil, output, fmt.Errorf("%s: no structured content", name)
 	}
-	return result, output, json.Unmarshal(data, &output)
+	if json.Unmarshal(data, &output) != nil {
+		err = json.Unmarshal(integers(data), &output)
+	}
+	return result, output, err
+}
+
+var tokens = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|-?[0-9][0-9.eE+-]*`)
+
+// integers writes 3.0 and 3e0 as 3. JSON Schema counts them as integers, but
+// encoding/json does not read them into an int64.
+func integers(data []byte) []byte {
+	return tokens.ReplaceAllFunc(data, func(token []byte) []byte {
+		if whole, fraction, ok := bytes.Cut(token, []byte(".")); ok && len(bytes.Trim(fraction, "0")) == 0 {
+			return whole
+		}
+		if value, err := strconv.ParseFloat(string(token), 64); err == nil && value == math.Trunc(value) && bytes.ContainsAny(token, "eE") {
+			return strconv.AppendFloat(nil, value, 'f', -1, 64)
+		}
+		return token
+	})
 }
 "#;
 
@@ -216,11 +212,15 @@ fn go_struct<'n>(mut names: impl ExactSizeIterator<Item = &'n str>, open: bool) 
 fn fixed(value: &Type) -> Option<&'static str> {
     match value {
         Type::String => Some("string"),
-        Type::Integer | Type::Number => Some("json.Number"),
+        Type::Integer => Some("int64"),
+        Type::Number => Some("float64"),
         Type::Boolean => Some("bool"),
         Type::Literal(literal) => match literal.kind {
             LiteralKind::String => Some("string"),
-            LiteralKind::Number => Some("json.Number"),
+            LiteralKind::Number if literal.json.parse::<i64>().is_ok() => Some("int64"),
+            LiteralKind::Number if literal.json.contains(['.', 'e', 'E']) => Some("float64"),
+            // Go writes a float64 of 2^63 as 9223372036854776000.
+            LiteralKind::Number => None,
             LiteralKind::Bool(_) => Some("bool"),
             LiteralKind::Null | LiteralKind::Composite => None,
         },
@@ -252,13 +252,16 @@ fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t 
             let (Some(value), item_nullable) = alternative(item, declarations) else {
                 return (None, false);
             };
-            let same = |chosen: &Type| {
-                chosen == value || fixed(chosen).is_some() && fixed(chosen) == fixed(value)
-            };
-            if !chosen.is_none_or(same) {
-                return (None, false);
-            }
-            chosen = Some(value);
+            chosen = Some(match chosen {
+                None => value,
+                Some(chosen) if chosen == value => chosen,
+                Some(chosen) => match (fixed(chosen), fixed(value)) {
+                    (Some(a), Some(b)) if a == b => chosen,
+                    (Some("float64"), Some("int64")) => chosen,
+                    (Some("int64"), Some("float64")) => value,
+                    _ => return (None, false),
+                },
+            });
             nullable |= item_nullable;
         }
     }
@@ -284,7 +287,6 @@ struct Writer<'s> {
     declared: Map<DeclarationId, Kind>,
     input: bool,
     json: bool,
-    optional: bool,
 }
 
 impl Writer<'_> {
@@ -357,11 +359,7 @@ impl Writer<'_> {
             let text = self.write_type(&field.value, expand, &format!("{indent}\t"));
             let (text, omitted, nil) = match (kind.form, required, kind.nullable) {
                 (Form::Raw, false, _) => (text, ",omitempty", ""),
-                (_, false, true) => {
-                    self.optional = true;
-                    (format!("Optional[{text}]"), ",omitzero", "")
-                }
-                (_, false, false) => (format!("*{text}"), ",omitempty", ""),
+                (_, false, _) => (format!("*{text}"), ",omitempty", ""),
                 (Form::Value, true, nullable) if nullable || kind.cyclic => {
                     (format!("*{text}"), "", "")
                 }
@@ -408,27 +406,32 @@ impl Writer<'_> {
                 let _ = write!(types, "\ntype {symbol} = {text}\n");
             }
         }
-        let optional = if self.optional { OPTIONAL } else { "" };
-        let import = if self.json || self.optional {
+        let import = if self.json {
             "\nimport \"encoding/json\"\n"
         } else {
             ""
         };
-        format!("{import}{optional}{types}")
+        format!("{import}{types}")
     }
 }
 
 fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> String {
     let structured = tools.values().any(|tool| tool.output.is_some());
     let mut imports = vec!["\"context\""];
+    if structured {
+        imports.insert(0, "\"bytes\"");
+    }
     if !tools.is_empty() {
         imports.push("\"encoding/json\"");
     }
     if structured {
-        imports.push("\"fmt\"");
+        imports.extend(["\"fmt\"", "\"math\""]);
     }
     if !tools.is_empty() {
         imports.push("\"reflect\"");
+    }
+    if structured {
+        imports.extend(["\"regexp\"", "\"strconv\""]);
     }
     imports.push("\"strings\"");
     let legend = legend(tools, "Each method's doc lists under Hints", "");
@@ -519,7 +522,6 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         declared: Map::default(),
         input: false,
         json: false,
-        optional: false,
     };
     let client = write_client(catalog, tools, &symbols);
     let types = writer.write_types(catalog, &symbols);

@@ -340,16 +340,16 @@ fn generated_go_builds_against_the_official_client() {
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func use(ctx context.Context, session *mcp.ClientSession) (json.Number, error) {
+func use(ctx context.Context, session *mcp.ClientSession) (float64, error) {
 	client := Client{Caller: session}
-	output, err := client.GetOrder(ctx, GetOrderInput{OrderId: "1", Count: nil})
+	var count int64 = 1
+	output, err := client.GetOrder(ctx, GetOrderInput{OrderId: "1", Count: &count})
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	_, err = client.Then(ctx, ThenInput{})
 	return output.Total, err
@@ -368,11 +368,12 @@ func use(sink KitchenSinkInput) {
 	var _ json.RawMessage = sink.ScalarEnum
 	var _ json.RawMessage = sink.OneOf
 	var _ string = sink.All.A
-	var _ *json.Number = sink.All.B
+	var _ *int64 = sink.All.B
 	var _ json.RawMessage = sink.AllConflict
 	var _ *map[string]string = sink.MapOf
 	var _ *map[string]json.RawMessage = sink.OpenObj
 	for node := sink.Cycle; node != nil; node = node.Next {
+		var _ int64 = node.Value
 	}
 	var _ string = sink.Inherited.Id
 	var _ string = sink.RequiredEither.Id
@@ -380,8 +381,20 @@ func use(sink KitchenSinkInput) {
 	for extended := sink.Extended; extended != nil; extended = extended.Next {
 		var _ string = extended.Id
 	}
-	var _ Optional[json.Number] = sink.Nullable
+	var _ *int64 = sink.Nullable
 	_ = (*sink.Files)[0].Id
+	var _ int64 = (*sink.Files)[0].Size
+}
+"#,
+    );
+    app.write(
+        "shapes/uses.go",
+        r#"package shapes
+
+import "encoding/json"
+
+func use(seek SeekInput) {
+	var _ json.RawMessage = seek.Offset
 }
 "#,
     );
@@ -602,7 +615,8 @@ asyncio.run(main())
             r##"[{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"note": {nullable}, "kept": {nullable}}}, "required": ["kept"]}}}},
   {{"name": "u", "inputSchema": {{"type": "object", "$defs": {{"Tree": {{"type": "array", "items": {{"$ref": "#/$defs/Tree"}}}}}},
     "properties": {{"again": {{"anyOf": [{{"$ref": "#/$defs/Tree"}}, {{"type": "null"}}]}}, "cells": {{"type": "array", "items": {{"type": ["array", "null"]}}}}, "counts": {{"type": "object"}}, "kept": {{"type": ["array", "null"]}}, "more": {{"type": "array"}}, "tree": {{"$ref": "#/$defs/Tree"}}}},
-    "required": ["cells", "counts", "kept", "tree"]}}}}]"##
+    "required": ["cells", "counts", "kept", "tree"]}}}},
+  {{"name": "v", "inputSchema": {{"type": "object"}}, "outputSchema": {{"type": "object", "properties": {{"sizes": {{"type": "array", "items": {{"type": "integer"}}}}, "rate": {{}}, "text": {{"type": "string"}}}}, "required": ["sizes", "rate", "text"]}}}}]"##
         ),
     );
     app.write(
@@ -613,6 +627,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"app/files"
@@ -628,7 +643,7 @@ func (a answering) CallTool(context.Context, *mcp.CallToolParams) (*mcp.CallTool
 }
 
 var results = map[string]*mcp.CallToolResult{
-	"ok":      {StructuredContent: json.RawMessage(`{"total":9007199254740993}`)},
+	"ok":      {StructuredContent: json.RawMessage(`{"total":2.5}`)},
 	"failed":  {IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "no such order"}}},
 	"missing": {Content: []mcp.Content{&mcp.TextContent{Text: "two"}, &mcp.ImageContent{MIMEType: "image/png"}, &mcp.TextContent{Text: "three"}}},
 }
@@ -651,9 +666,10 @@ func check(held bool, rule string) {
 func main() {
 	ctx, caller := context.Background(), &caller{}
 	client := orders.Client{Caller: caller}
-	order, err := client.GetOrder(ctx, orders.GetOrderInput{OrderId: "ok"})
-	check(err == nil && order.Total == "9007199254740993", "the structured content is the output")
-	check(caller.sent == `get_order {"orderId":"ok"}`, caller.sent)
+	var count int64 = 9007199254740993
+	order, err := client.GetOrder(ctx, orders.GetOrderInput{OrderId: "ok", Count: &count})
+	check(err == nil && order.Total == 2.5, "the structured content is the output")
+	check(caller.sent == `get_order {"count":9007199254740993,"orderId":"ok"}`, caller.sent)
 	_, err = client.GetOrder(ctx, orders.GetOrderInput{OrderId: "failed"})
 	var failed *orders.Error
 	check(errors.As(err, &failed) && failed.Tool == "get_order" && failed.Result == results["failed"], "an error result fails")
@@ -672,20 +688,29 @@ func main() {
 	mistyped := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"content":42}`)}
 	_, err = files.Client{Caller: answering{mistyped}}.Read(ctx, files.ReadInput{Path: "a"})
 	check(err != nil, "structured content that is not the declared output fails")
-	for _, text := range []string{`{"kept":null}`, `{"kept":"a","note":null}`, `{"kept":"a","note":"b"}`} {
+	for _, pair := range [][2]string{
+		{`{"kept":null}`, `{"kept":null}`},
+		{`{"kept":"a","note":null}`, `{"kept":"a"}`},
+		{`{"kept":"a","note":"b"}`, `{"kept":"a","note":"b"}`},
+	} {
 		var input notes.TInput
-		check(json.Unmarshal([]byte(text), &input) == nil, text)
+		check(json.Unmarshal([]byte(pair[0]), &input) == nil, pair[0])
 		again, err := json.Marshal(input)
-		check(err == nil && string(again) == text, string(again))
+		check(err == nil && string(again) == pair[1], string(again))
 	}
-	nils := notes.UInput{Again: notes.Optional[notes.InputTree]{Value: &notes.InputTree{nil}}, Cells: []*[]json.RawMessage{nil}, More: new([]json.RawMessage), Tree: notes.InputTree{nil}}
-	(*nils.Again.Value)[0] = *nils.Again.Value
+	nils := notes.UInput{Cells: []*[]json.RawMessage{nil}, More: new([]json.RawMessage), Tree: notes.InputTree{nil}}
 	_, err = notes.Client{Caller: caller}.U(ctx, nils)
 	check(err == nil && caller.sent == `u {"cells":[null],"counts":{},"kept":null,"more":[],"tree":[[]]}`, caller.sent)
 	check(nils.Tree[0] == nil, "a call leaves its input as it was")
-	nils.Again.Set = true
+	cycle := notes.InputTree{nil}
+	cycle[0] = cycle
+	nils.Again = &cycle
 	_, err = notes.Client{Caller: caller}.U(ctx, nils)
 	check(err != nil, "an input that points back at itself fails")
+	whole := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"sizes":[3.0,1e+16,9007199254740993.0],"rate":1.234567890123456789e-3,"text":"\"3.0"}`)}
+	sized, err := notes.Client{Caller: answering{whole}}.V(ctx, nil)
+	check(err == nil && slices.Equal(sized.Sizes, []int64{3, 1e16, 9007199254740993}) && sized.Text == `"3.0`, "3.0 is an integer")
+	check(string(sized.Rate) == "1.234567890123456789e-3", "a decimal keeps its digits")
 }
 "#,
     );
