@@ -4,7 +4,7 @@ use std::iter;
 use std::ops::Index;
 
 use crate::names::{Allocator, Map, type_identifier};
-use crate::schema::{self, Cyclic, Kind, Literal, Parsed, ParsedShape, StructuralKey, parse_shape};
+use crate::schema::{self, Kind, Literal, Parsed, ParsedShape, StructuralKey, parse_shape};
 use crate::tools::{Refusal, Tools};
 
 pub const EXPORT_NAMES: [&str; 4] = ["Inputs", "Outputs", "InputTypes", "OutputTypes"];
@@ -328,19 +328,13 @@ struct SharedType<'s> {
     declaration: DeclarationId,
     source: &'s Parsed,
     shape: usize,
-    values: usize,
-    several: bool,
+    used: bool,
+    repeated: bool,
     built: bool,
 }
 
-impl SharedType<'_> {
-    fn repeated(&self) -> bool {
-        self.values > 1 || self.several
-    }
-}
-
 struct Sharing<'s> {
-    cyclic: &'s [Cyclic],
+    cyclic: &'s [Parsed],
     declares: Declares,
     current: usize,
     types: Map<StructuralKey, usize>,
@@ -353,7 +347,7 @@ struct Sharing<'s> {
 fn share(
     shapes: Vec<ParsedShape>,
     declares: Declares,
-    cyclic: &[Cyclic],
+    cyclic: &[Parsed],
     declarations: &mut Declarations,
 ) -> Vec<Shape> {
     let mut sharing = Sharing {
@@ -405,12 +399,12 @@ impl<'s> Sharing<'s> {
         let cyclic = self.cyclic;
         let mut pending = vec![(value, named)];
         while let Some((value, named)) = pending.pop() {
-            let (source, definition, recursive) = match value.kind() {
-                Kind::Declared(id) => (&cyclic[id.0].value, &cyclic[id.0].definition, true),
-                _ => (value, &value.definition, false),
+            let (source, recursive) = match value.kind() {
+                Kind::Declared(id) => (&cyclic[id.0], true),
+                _ => (value, false),
             };
             if (recursive || candidate(value))
-                && !self.mention(value.key(), source, definition, recursive, named)
+                && !self.mention(value.key(), source, recursive, named)
             {
                 continue;
             }
@@ -422,18 +416,17 @@ impl<'s> Sharing<'s> {
         &mut self,
         key: StructuralKey,
         source: &'s Parsed,
-        definition: &str,
         cyclic: bool,
         named: bool,
     ) -> bool {
         let (index, first) = match self.types.entry(key) {
             hash_map::Entry::Occupied(entry) => (*entry.get(), false),
             hash_map::Entry::Vacant(entry) => {
-                let anonymous = definition.is_empty();
+                let anonymous = source.definition.is_empty();
                 let label = if anonymous {
                     structural_label(source, self.cyclic)
                 } else {
-                    definition.to_string()
+                    source.definition.clone()
                 };
                 self.declarations.0.push(Declaration {
                     value: Type::Unknown,
@@ -447,8 +440,8 @@ impl<'s> Sharing<'s> {
                     declaration: DeclarationId(self.declarations.0.len() - 1),
                     source,
                     shape: self.current,
-                    values: 0,
-                    several: false,
+                    used: false,
+                    repeated: false,
                     built: false,
                 });
                 (*entry.insert(self.shared.len() - 1), true)
@@ -456,10 +449,8 @@ impl<'s> Sharing<'s> {
         };
         let current = self.current;
         let shared = &mut self.shared[index];
-        shared.several = shared.several || shared.shape != current;
-        if !named {
-            shared.values += 1;
-        }
+        shared.repeated |= shared.shape != current;
+        shared.repeated |= !named && std::mem::replace(&mut shared.used, true);
         first
     }
 
@@ -467,7 +458,7 @@ impl<'s> Sharing<'s> {
         let named = !value.definition.is_empty() || matches!(value.kind(), Kind::Declared(_));
         if named || candidate(value) {
             let shared = self.types[&value.key()];
-            if named || self.shared[shared].repeated() && (self.declares)(value) {
+            if named || self.shared[shared].repeated && (self.declares)(value) {
                 return self.reference(shared);
             }
         }
@@ -540,7 +531,7 @@ impl<'s> Sharing<'s> {
     }
 }
 
-fn structural_label(value: &Parsed, cyclic: &[Cyclic]) -> String {
+fn structural_label(value: &Parsed, cyclic: &[Parsed]) -> String {
     let Kind::Object { fields, .. } = value.kind() else {
         return String::new();
     };
