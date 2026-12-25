@@ -417,37 +417,24 @@ impl Writer<'_> {
 
 fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> String {
     let structured = tools.values().any(|tool| tool.output.is_some());
-    let mut imports = vec!["\"context\""];
-    if structured {
-        imports.insert(0, "\"bytes\"");
-    }
+    let (mut imports, mut helpers) = (vec!["context", "strings"], String::new());
     if !tools.is_empty() {
-        imports.push("\"encoding/json\"");
+        imports.extend(["encoding/json", "reflect"]);
+        helpers += CALL;
     }
     if structured {
-        imports.extend(["\"fmt\"", "\"math\""]);
+        imports.extend(["bytes", "fmt", "math", "regexp", "strconv"]);
+        helpers += STRUCTURED;
     }
-    if !tools.is_empty() {
-        imports.push("\"reflect\"");
-    }
-    if structured {
-        imports.extend(["\"regexp\"", "\"strconv\""]);
-    }
-    imports.push("\"strings\"");
+    imports.sort();
     let legend = legend(tools, "Each method's doc lists under Hints", "");
     let mut client = format!(
-        "\nimport (\n\t{}\n\n\t\"github.com/modelcontextprotocol/go-sdk/mcp\"\n)\n\n{CALLER}\n// Client calls the server's tools.{}\n{CLIENT}",
-        imports.join("\n\t"),
+        "\nimport (\n\t\"{}\"\n\n\t\"github.com/modelcontextprotocol/go-sdk/mcp\"\n)\n\n{CALLER}\n// Client calls the server's tools.{}\n{CLIENT}{helpers}",
+        imports.join("\"\n\t\""),
         legend
             .map(|legend| format!(" {legend}"))
             .unwrap_or_default()
     );
-    if !tools.is_empty() {
-        client.push_str(CALL);
-    }
-    if structured {
-        client.push_str(STRUCTURED);
-    }
     let mut listed = String::new();
     for (((name, tool), [method, input, output]), shared) in
         tools.iter().zip(symbols).zip(catalog.tools.values())
