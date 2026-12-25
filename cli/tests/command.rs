@@ -337,70 +337,43 @@ fn a_server_that_cannot_be_listed_is_named_and_nothing_is_written() {
 }
 
 #[test]
-fn what_a_command_started_is_asked_to_stop_and_then_killed_before_flong_exits() {
-    const LINGERS: &str = "trap 'sleep 0.5; touch cleaned-up' TERM
-        echo $$ > pid
-        for tick in $(seq 200); do sleep 0.1; done";
-    const RUN: &str = r#"
-        "$0" check -s "orders=$2" > /dev/null 2>&1 &
-        until test -s pid; do sleep 0.1; done
-        kill -"$1" $!
-        wait $!
-        test -e cleaned-up && ! kill -0 "$(cat pid)""#;
-    // `setsid`, which forks when it leads a group, is not on every system.
-    const LEAVES: &str = r#"exec python3 -c '
-import os
-if os.getpid() == os.getpgrp() and os.fork(): os._exit(0)
-os.setsid()
-os.execl("./lingers", "lingers")'"#;
-    let lists = format!("./lingers & until test -s pid; do :; done; python3 '{SERVER}' stdio");
-    let runs = [
-        ("0", lists.as_str()),
-        ("HUP", "./lingers"),
-        ("INT", "./lingers"),
-        ("QUIT", "./lingers"),
-        ("TERM", LEAVES),
-    ]
-    .map(|(signal, server)| {
-        let project = Project::new(&format!("stopped-{signal}"), &[]);
-        project.program("lingers", LINGERS);
-        Command::new("sh")
-            .args(["-c", RUN, env!("CARGO_BIN_EXE_flong"), signal, server])
-            .current_dir(&project.0)
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap()
-    });
-    for mut run in runs {
-        assert!(run.wait().unwrap().success(), "{run:?}");
-    }
+fn a_command_that_goes_on_after_its_stdin_closed_is_asked_to_stop_and_then_killed() {
+    let project = Project::new("stopped", &[]);
+    project.program(
+        "lingers",
+        "trap 'touch cleaned-up' TERM\necho $$ > pid\nwhile :; do sleep 0.1; done",
+    );
+    let lists = format!("orders=python3 '{SERVER}' stdio; exec ./lingers");
+    let ended = "\"$0\" check -s \"$1\" && test -e cleaned-up && ! kill -0 \"$(cat pid)\"";
+    let ended = Command::new("sh")
+        .args(["-c", ended, env!("CARGO_BIN_EXE_flong"), &lists])
+        .current_dir(&project.0)
+        .output()
+        .unwrap();
+    assert!(ended.status.success(), "{ended:?}");
 }
 
 #[test]
-fn a_command_that_reads_from_the_terminal_ends_when_ctrl_c_ends_flong() {
-    // The terminal suspends such a command, and with it all of its process group.
-    const PRESSES_CTRL_C: &str = r#"import os, pty, signal, sys
+fn a_command_can_read_from_the_terminal() {
+    const ANSWERS: &str = r#"import os, pty, sys
 flong, terminal = pty.fork()
 if not flong:
     os.execv(sys.argv[1], sys.argv[1:])
+os.write(terminal, b"an answer\n")
 try:
     while os.read(terminal, 1024):
-        if "T" in os.popen("ps -o stat= -p $(cat pid)").read():
-            os.write(terminal, b"\x03")
+        pass
 except OSError:
     pass
-ended = os.waitpid(flong, 0)[1]
-sys.exit(os.WTERMSIG(ended) != signal.SIGINT or os.system("kill -0 $(cat pid)") == 0)"#;
-    let project = Project::new("suspended", &[]);
-    let server = "orders=echo $$ > pid; read answer < /dev/tty";
-    let pressed = Command::new("python3")
-        .args(["-c", PRESSES_CTRL_C, env!("CARGO_BIN_EXE_flong")])
-        .args(["check", "-s", server])
-        .current_dir(&project.0)
+sys.exit(os.waitpid(flong, 0)[1] != 0)"#;
+    let asks = format!("orders=read answer < /dev/tty; exec python3 '{SERVER}' stdio");
+    let listed = Command::new("python3")
+        .args(["-c", ANSWERS, env!("CARGO_BIN_EXE_flong")])
+        .args(["check", "-s", &asks])
         .env("TERM", "xterm")
         .output()
         .unwrap();
-    assert!(pressed.status.success(), "{pressed:?}");
+    assert!(listed.status.success(), "{listed:?}");
 }
 
 #[test]

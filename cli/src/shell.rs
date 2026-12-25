@@ -21,11 +21,10 @@ use anstyle::{AnsiColor, Style};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use indicatif::{ProgressBar, ProgressStyle};
-use signal_hook::consts::{SIGCHLD, SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+use signal_hook::consts::SIGINT;
 use signal_hook::iterator::Signals;
-use signal_hook::low_level::emulate_default_handler;
 
-use crate::{Failure, server};
+use crate::Failure;
 
 /// See [limits](https://www.superlogical.com/rex/docs/build/program-status#limits).
 const OSC_MESSAGE: usize = 2048;
@@ -101,29 +100,24 @@ fn verb(style: Style, verb: &str) -> String {
     paint(streams().styled_stderr, style, format!("{verb:>12}"))
 }
 
-/// Runs a command, telling the terminal what it is doing. A signal that ends
-/// flong first ends the server it is listing.
+/// Runs a command, telling the terminal what it is doing.
 pub fn session(work: impl FnOnce() -> Result<String, Failure>) -> Result<(), Failure> {
-    // A parent may leave SIGCHLD ignored across [exec](https://pubs.opengroup.org/onlinepubs/9799919799/functions/exec.html),
-    // and then a child that ends cannot be waited for. A handler for it undoes that.
-    if let Ok(mut signals) = Signals::new([SIGCHLD, SIGHUP, SIGINT, SIGQUIT, SIGTERM]) {
+    if !streams().live {
+        return work().map(drop);
+    }
+    if let Ok(mut signals) = Signals::new([SIGINT]) {
         thread::spawn(move || {
-            if let Some(signal) = signals.forever().find(|&signal| signal != SIGCHLD) {
-                let _stopped = server::stop(&["TERM", "KILL"]);
-                if streams().live {
-                    let _ = io::stderr().write_all(b"\r\x1b[2K");
-                    osc("idle", None);
-                }
-                let _ = emulate_default_handler(signal);
+            if signals.forever().next().is_some() {
+                let _ = io::stderr().write_all(b"\r\x1b[2K");
+                osc("idle", None);
+                std::process::exit(130);
             }
         });
     }
     let outcome = work();
-    if streams().live {
-        match &outcome {
-            Ok(summary) => osc("done", Some(summary)),
-            Err(failure) => osc("error", Some(&failure.message)),
-        }
+    match &outcome {
+        Ok(summary) => osc("done", Some(summary)),
+        Err(failure) => osc("error", Some(&failure.message)),
     }
     outcome.map(drop)
 }
