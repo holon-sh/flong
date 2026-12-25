@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -429,45 +429,12 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
         "search",
         r##"[{"name": "search", "inputSchema": {"type": "object", "$ref": "#/$defs/Query", "$defs": {"Query": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}}}]"##,
     );
-    let museum = named([
-        "search-museum-objects",
-        "search-items",
-        "searchItems",
-        "get_department",
-        "met_museum_get_department",
-        "删除_department",
-        "met-museum",
-        "2fa-verify",
-        "Then",
-    ]);
-    // The twins get_article and wikipedia_get_article differ only in an output schema.
-    let wikipedia = r#"[{"name": "search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "wikipedia_search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "get_article", "inputSchema": {"type": "object"}}, {"name": "wikipedia_get_article", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}}]"#;
-    let names = r#"[
-  ["met_museum", "searchItems", "searchItems"],
-  ["met_museum", "search-items", "search-items"],
-  ["met_museum", "metMuseumGetDepartment", "met_museum_get_department"],
-  ["met_museum", "search_objects", "search-museum-objects"],
-  ["met_museum", "metMuseumSearchObjects", "search-museum-objects"],
-  ["met_museum", "2faVerify", "2fa-verify"],
-  ["wikipedia", "search", "search_wikipedia"],
-  ["met_museum", "SearchItems", null],
-  ["met_museum", "获取_department", null],
-  ["met_museum", "department", null],
-  ["met_museum", "_metMuseum", null],
-  ["wikipedia", "getWikipediaArticle", null]
-]"#;
-    app.write_client("typescript", "met_museum", &museum);
-    app.write_client("typescript", "wikipedia", wikipedia);
-    app.write("names.json", names);
     app.write(
         "calls.mjs",
         r#"import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { inspect } from "node:util";
 import { client, text, tools, ToolError } from "./orders/index.mjs";
 import { client as search } from "./search/index.mjs";
-import { client as metMuseum } from "./met_museum/index.mjs";
-import { client as wikipedia } from "./wikipedia/index.mjs";
 import { client as files, ToolError as FileError } from "./files/index.mjs";
 const sent = [];
 const results = {
@@ -492,24 +459,14 @@ const file = await answering(read).read({ path: "a" });
 assert.equal(file.content, read.content);
 assert.equal(inspect(file), "{ structuredContent: { content: 'notes' } }");
 await assert.rejects(answering({ content: [] }).read({ path: "a" }), FileError);
-const unknown = error => error instanceof ToolError && error.message === "get_paper: no such tool; the tools are get_order({count?, orderId}), then({})";
-assert.throws(() => orders.get_paper(), unknown);
-assert.throws(() => orders.get_paper?.(), unknown);
+for (const name of ["get_paper", "getOrder", "orders_get_order"]) {
+  const unknown = error => error instanceof ToolError && error.message === `${name}: no such tool; the tools are get_order({count?, orderId}), then({})`;
+  assert.throws(() => orders[name](), unknown);
+  assert.throws(() => orders[name]?.(), unknown);
+}
 const papers = search({});
 assert.equal(await papers, papers);
 assert.throws(() => papers.get_paper(), { message: "get_paper: no such tool; the tools are search({query})" });
-const called = [];
-const record = { callTool: async ({ name }) => (called.push(name), { content: [] }) };
-const clients = { met_museum: metMuseum(record), wikipedia: wikipedia(record) };
-for (const [server, key, tool] of JSON.parse(readFileSync("names.json", "utf8"))) {
-  if (tool === null) assert.throws(() => clients[server][key], { message: new RegExp(`^${key}: no such tool;`) });
-  else {
-    await clients[server][key]();
-    assert.equal(called.at(-1), tool, key);
-  }
-}
-assert.throws(() => clients.met_museum.search_items, { message: /^search_items: no such tool;/ });
-assert.equal(await clients.met_museum, clients.met_museum);
 assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["get_order", ["inputSchema", "name", "outputSchema"]], ["then", ["inputSchema", "name"]]]);
 "#,
     );
@@ -518,18 +475,15 @@ assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["ge
     let app = Scratch::new("python-calls");
     app.write_client("python", "orders", ORDERS);
     app.write_client("python", "files", FILES);
-    app.write_client("python", "met_museum", &museum);
-    app.write_client("python", "wikipedia", wikipedia);
-    app.write("names.json", names);
+    let shop = named(["get-order", "get_order", "getOrder", "list-items"]);
+    app.write_client("python", "shop", &shop);
     app.write(
         "calls.py",
         r#"import asyncio
-import json
 from mcp.types import CallToolResult, ImageContent, TextContent
 from files import Files, ToolError as FileError
-from met_museum import MetMuseum
 from orders import TOOLS, Orders, ToolError, text
-from wikipedia import Wikipedia
+from shop import Shop
 
 sent = []
 results = {
@@ -578,24 +532,16 @@ async def main():
     assert await Files(Answering(read)).read(path="a") is read
     await raises_async(FileError, lambda: Files(Answering(CallToolResult(content=[]))).read(path="a"))
     await raises_async(FileError, lambda: Files(Answering(read)).poll())
-    error = raises(AttributeError, lambda: orders.get_paper)
-    assert str(error) == "get_paper: no such tool; the tools are get_order(**{count?, orderId}), then(**{})"
+    for name in ["get_paper", "getOrder", "orders_get_order"]:
+        error = raises(AttributeError, lambda: getattr(orders, name))
+        assert str(error) == name + ": no such tool; the tools are get_order(**{count?, orderId}), then(**{})"
     assert [(tool["name"], sorted(tool)) for tool in TOOLS] == [("get_order", ["inputSchema", "name", "outputSchema"]), ("then", ["inputSchema", "name"])]
-    called = []
-
-    class Recorder:
-        async def call_tool(self, name, arguments=None):
-            called.append(name)
-            return CallToolResult(content=[])
-
-    clients = {"met_museum": MetMuseum(Recorder()), "wikipedia": Wikipedia(Recorder())}
-    for server, key, tool in json.load(open("names.json")):
-        if tool is None:
-            error = raises(AttributeError, lambda: getattr(clients[server], key))
-            assert str(error).startswith(key + ": no such tool;"), error
-        else:
-            await getattr(clients[server], key)()
-            assert called[-1] == tool, key
+    shop = Shop(Caller())
+    await getattr(shop, "list-items")()
+    assert sent[-1] == ("list-items", {})
+    for name in ["get_order", "get-order"]:
+        error = raises(AttributeError, lambda: getattr(shop, name))
+        assert str(error) == name + ': no such tool; the tools are caller.call_tool("get-order", {}), getOrder(**{}), caller.call_tool("get_order", {}), list_items(**{}); a tool with no method is called by its own name on the caller', error
 
 asyncio.run(main())
 "#,
@@ -846,7 +792,9 @@ func main() {
     assert_eq!(app.run("gofmt", &["-l", "reports"]), "");
 }
 
-fn calls(target: &str, tools: &str) -> BTreeSet<(String, String)> {
+// The tool that each method calls, and that each of `names` calls if the running client resolves it.
+// A tool without a method is listed under an empty name.
+fn calls(target: &str, tools: &str, names: &[&str]) -> BTreeSet<(String, String)> {
     let python = installed(".venv/bin/python").to_str().unwrap().to_string();
     let (file, program, command): (_, _, &[&str]) = match target {
         "typescript" => (
@@ -856,9 +804,11 @@ fn calls(target: &str, tools: &str) -> BTreeSet<(String, String)> {
 const called = [];
 const methods = client({ callTool: async ({ name }) => (called.push(name), { content: [] }) });
 const calls = [];
-for (const [method, call] of Object.entries(methods)) {
+for (const name of [...Object.keys(methods), ...process.argv.slice(2)]) {
+  let call;
+  try { call = methods[name]; } catch { continue; }
   await call();
-  calls.push(method, called.at(-1));
+  calls.push(name, called.at(-1));
 }
 console.log(JSON.stringify(calls));
 "#,
@@ -866,7 +816,7 @@ console.log(JSON.stringify(calls));
         ),
         "python" => (
             "main.py",
-            r#"import inspect, json, tools
+            r#"import inspect, json, sys, tools
 
 called = []
 
@@ -876,16 +826,17 @@ class Recorder:
         raise LookupError
 
 client = tools.Tools(Recorder())
-methods = []
-for name, method in vars(tools.Tools).items():
-    if inspect.iscoroutinefunction(method):
-        methods.append(name)
-        try:
-            method(client).send(None)
-        except LookupError:
-            pass
-assert sorted(called) == sorted(tool["name"] for tool in tools.TOOLS)
-print(json.dumps([text for pair in zip(methods, called, strict=True) for text in pair]))
+methods = [name for name, method in vars(tools.Tools).items() if inspect.iscoroutinefunction(method)]
+methods += [name for name in sys.argv[1:] if hasattr(client, name)]
+for name in methods:
+    try:
+        getattr(client, name)().send(None)
+    except LookupError:
+        pass
+listed = [tool["name"] for tool in tools.TOOLS]
+assert set(called) <= set(listed)
+calls = list(zip(methods, called, strict=True)) + [("", name) for name in listed if name not in called]
+print(json.dumps([text for pair in calls for text in pair]))
 "#,
             &[&python, "main.py"],
         ),
@@ -898,6 +849,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"slices"
 
 	"app/tools"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -921,6 +873,9 @@ func main() {
 	listed := map[string]bool{}
 	for _, tool := range tools.Tools {
 		listed[tool.Name] = true
+		if !slices.Contains(r.called, tool.Name) {
+			calls = append(calls, "", tool.Name)
+		}
 	}
 	for _, name := range r.called {
 		if !listed[name] {
@@ -938,7 +893,7 @@ func main() {
     let app = Scratch::go(&format!("calls-{target}-{}", tools.len()));
     app.write_client(target, "tools", tools);
     app.write(file, program);
-    let calls = strings(&app.run(command[0], &command[1..]));
+    let calls = strings(&app.run(command[0], &[&command[1..], names].concat()));
     let pairs = calls
         .chunks(2)
         .map(|pair| (pair[0].clone(), pair[1].clone()));
@@ -956,8 +911,9 @@ fn every_language_reads_back_each_tool_name() {
         .collect::<BTreeSet<String>>();
     let tools = named(names.iter().map(String::as_str));
     for target in TARGETS {
-        let called = calls(target, &tools);
-        let called = called.iter().map(|(_, name)| name.as_str());
+        let called = calls(target, &tools, &[]);
+        let called = called.iter().filter(|(method, _)| !method.is_empty());
+        let called = called.map(|(_, name)| name.as_str());
         let names: BTreeSet<&str> = names.iter().map(String::as_str).collect();
         assert!(
             called.collect::<BTreeSet<_>>() == names,
@@ -968,58 +924,49 @@ fn every_language_reads_back_each_tool_name() {
 
 #[test]
 #[ignore = "needs tooling/ installed"]
-fn each_tool_gets_one_method() {
+fn a_tool_has_a_method_only_under_a_name_no_other_tool_or_the_client_takes() {
     let long = format!("get{}_and_delete", "_page".repeat(40));
-    let tools = [
-        "9",
-        "Caller",
-        "X9",
-        "_hidden",
-        "a-b",
-        "a_b",
-        "class",
-        "runtime.run",
-        "ÅInput",
-        &long,
+    let long_go = format!("Get{}AndDelete", "Page".repeat(40));
+    let methods = [
+        ["9", "x9", ""],
+        ["Caller", "", ""],
+        ["Outputs", "", ""],
+        ["X9", "X9", ""],
+        ["_hidden", "hidden", "Hidden"],
+        ["a-b", "", ""],
+        ["a_b", "", ""],
+        ["class", "class_", "Class"],
+        ["runtime.run", "runtime_run", "RuntimeRun"],
+        ["ÅInput", "u00c5Input", "U00c5Input"],
+        [&long, &long, &long_go],
     ];
-    for (target, methods) in [
-        ("typescript", tools),
-        (
-            "python",
-            [
-                "x9",
-                "Caller2",
-                "X9",
-                "hidden",
-                "a_b2",
-                "a_b",
-                "class_",
-                "runtime_run",
-                "u00c5Input",
-                &long,
-            ],
-        ),
-        (
-            "go",
-            [
-                "X92",
-                "Caller2",
-                "X9",
-                "Hidden",
-                "AB",
-                "AB2",
-                "Class",
-                "RuntimeRun",
-                "U00c5Input",
-                &format!("Get{}AndDelete", "Page".repeat(40)),
-            ],
-        ),
-    ] {
-        let expected = methods
-            .iter()
-            .zip(tools)
-            .map(|(method, tool)| (method.to_string(), tool.to_string()));
-        assert_eq!(calls(target, &named(tools)), expected.collect(), "{target}");
+    let tools = named(methods.map(|[tool, ..]| tool));
+    for (target, column) in TARGETS.into_iter().zip(0..) {
+        let expected = methods.map(|row| (row[column].to_string(), row[0].to_string()));
+        assert_eq!(calls(target, &tools, &[]), expected.into(), "{target}");
+    }
+}
+
+#[test]
+#[ignore = "needs tooling/ installed"]
+fn a_tool_the_server_adds_changes_no_method_of_another_tool() {
+    let listed = ["call_tool", "get-order", "getInvoice", "refund"];
+    let adds = ["CallTool", "get_order", "get_invoice"];
+    let names = [&listed[..], &adds].concat();
+    for target in TARGETS {
+        let before = calls(target, &named(listed), &names);
+        let before: BTreeMap<_, _> = before.into_iter().collect();
+        for added in adds {
+            let tools = named(listed.into_iter().chain([added]));
+            let after = calls(target, &tools, &names);
+            for (method, tool) in after.iter().filter(|(method, _)| !method.is_empty()) {
+                let called = before.get(method).unwrap_or(tool);
+                assert_eq!(
+                    called, tool,
+                    "{target}: {method}, once the server adds {added}"
+                );
+            }
+        }
     }
 }
 
