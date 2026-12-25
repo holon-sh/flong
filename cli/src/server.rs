@@ -1,6 +1,5 @@
 use std::env;
 use std::error::Error;
-use std::fmt::{self, Display, Formatter};
 use std::io::{self, BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Mutex, mpsc};
@@ -27,24 +26,10 @@ pub struct Server<'a> {
 
 pub struct Listed {
     pub name: String,
-    pub tools: Tools,
-}
-
-pub struct Tools {
-    listed: Vec<Box<RawValue>>,
-}
-
-impl Tools {
-    pub fn count(&self) -> String {
-        shell::count(self.listed.len(), "tool")
-    }
-}
-
-impl Display for Tools {
-    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
-        let json = serde_json::to_string(&self.listed).map_err(|_| fmt::Error)?;
-        formatter.write_str(&json)
-    }
+    /// The server's tools, as the JSON it sent.
+    pub tools: String,
+    /// Such as `2 tools`.
+    pub count: String,
 }
 
 /// See [scheme](https://www.rfc-editor.org/rfc/rfc3986#section-3.1).
@@ -126,29 +111,28 @@ impl<'a> Server<'a> {
 
     pub fn list(&self) -> Result<Listed, Failure> {
         let shown = self.given.unwrap_or(self.word);
-        let (tools, calls_itself) =
-            shell::spin("Listing", format_args!("tools from {shown}"), || {
-                self.tools()
-            })?;
+        let listed = shell::spin("Listing", format_args!("tools from {shown}"), || {
+            self.tools()
+        })?;
         let name = match self.given {
             Some(name) => name.to_owned(),
             None => {
-                let name = inferred(&calls_itself);
+                let name = inferred(&listed.name);
                 let word = self.word;
                 named(&name).map_err(|failure| Failure {
                     message: format!(
-                        "{word} calls itself {calls_itself:?}: {} with -s NAME={word}",
-                        failure.message
+                        "{word} calls itself {:?}: {} with -s NAME={word}",
+                        listed.name, failure.message
                     ),
                     ..failure
                 })?;
                 name
             }
         };
-        Ok(Listed { name, tools })
+        Ok(Listed { name, ..listed })
     }
 
-    fn tools(&self) -> Result<(Tools, String), String> {
+    fn tools(&self) -> Result<Listed, String> {
         let Some(url) = &self.url else {
             let command = self.word;
             return within_limit(command, list_command)
@@ -320,8 +304,8 @@ impl Transport<'_, '_> {
 /// Leaves behind the thread that lists: it may be blocked for good.
 fn within_limit(
     source: &str,
-    list: impl FnOnce(&str) -> Result<(Tools, String), Box<dyn Error>> + Send + 'static,
-) -> Result<(Tools, String), String> {
+    list: impl FnOnce(&str) -> Result<Listed, Box<dyn Error>> + Send + 'static,
+) -> Result<Listed, String> {
     let source = source.to_owned();
     let (sender, listed) = mpsc::channel();
     thread::spawn(move || {
@@ -338,7 +322,7 @@ fn within_limit(
     })
 }
 
-fn list(transport: &mut Transport) -> Result<(Tools, String), Box<dyn Error>> {
+fn list(transport: &mut Transport) -> Result<Listed, Box<dyn Error>> {
     let client = json!({"name": "flong", "version": env!("CARGO_PKG_VERSION")});
     let initialize =
         json!({"protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": client});
@@ -355,7 +339,11 @@ fn list(transport: &mut Transport) -> Result<(Tools, String), Box<dyn Error>> {
         let page: Page = parse("tools/list", &result)?;
         tools.extend(page.tools);
         let Some(cursor) = page.next_cursor else {
-            return Ok((Tools { listed: tools }, initialized.server_info.name));
+            return Ok(Listed {
+                name: initialized.server_info.name,
+                tools: serde_json::to_string(&tools)?,
+                count: shell::count(tools.len(), "tool"),
+            });
         };
         params = json!({"cursor": cursor});
     }
@@ -491,7 +479,7 @@ fn stop() {
     let _ = server.wait();
 }
 
-fn list_command(command: &str) -> Result<(Tools, String), Box<dyn Error>> {
+fn list_command(command: &str) -> Result<Listed, Box<dyn Error>> {
     let mut child = Command::new("sh")
         .args(["-c", command])
         .stdin(Stdio::piped())
@@ -561,7 +549,7 @@ impl Http<'_> {
     }
 }
 
-fn list_url(url: &str, token: Option<String>) -> Result<(Tools, String), Box<dyn Error>> {
+fn list_url(url: &str, token: Option<String>) -> Result<Listed, Box<dyn Error>> {
     let client = Client::builder().timeout(None).build()?;
     let mut http = Http {
         client,
