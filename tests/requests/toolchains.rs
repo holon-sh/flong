@@ -13,11 +13,10 @@ const FILES: &str = r##"[{"name": "watch", "inputSchema": {"type": "object"}, "o
 // export_jobs must run as an MCP task.
 const JOBS: &str = r#"[{"name": "export_jobs", "inputSchema": {"type": "object", "properties": {"format": {"enum": ["csv", "json"]}}, "required": ["format"]}, "outputSchema": {"type": "object", "properties": {"url": {"type": "string"}, "rows": {"type": "integer"}}, "required": ["url", "rows"]}, "execution": {"taskSupport": "required"}}, {"name": "export", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}]"#;
 
-const LISTS: [(&str, &str); 9] = [
+const LISTS: [(&str, &str); 8] = [
     ("jobs", JOBS),
     ("orders", ORDERS),
     ("files", FILES),
-    ("mysql", include_str!("../../testdata/nested-types.json")),
     ("schemas", include_str!("../../testdata/kitchen-sink.json")),
     ("shapes", include_str!("../../testdata/shapes.json")),
     ("recursion", include_str!("../../testdata/recursion.json")),

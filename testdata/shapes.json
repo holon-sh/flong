@@ -14,5 +14,11 @@
         "p": {"title": "AB", "type": "object", "properties": {
             "e": {"title": "A", "type": "object", "properties": {
                 "b": {"type": "object", "properties": {"p": {"type": "string"}}}}}}}}}},
-    {"name": "seek", "inputSchema": {"type": "object", "properties": {"offset": {"enum": [0, 9223372036854775808, -9223372036854775808]}}}}
+    {"name": "seek", "inputSchema": {"type": "object", "properties": {"offset": {"enum": [0, 9223372036854775808, -9223372036854775808]}}}},
+    {"name": "select", "inputSchema": {"type": "object", "properties": {"columns": {"anyOf": [
+        {"type": "array", "items": {"type": "string"}}, {"type": "array", "items": {"$ref": "#/$defs/Column"}}, {"type": "null"}]}}, "$defs": {
+        "Column": {"type": "object", "properties": {"label": {"type": "string"}}}}},
+    "outputSchema": {"$ref": "#/$defs/Rows", "$defs": {
+        "Rows": {"type": "object", "properties": {"columns": {"type": "array", "items": {"$ref": "#/$defs/Column"}}}},
+        "Column": {"type": "object", "properties": {"value": {"type": "number"}}}}}}
 ]
