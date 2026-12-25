@@ -377,6 +377,33 @@ os.execl("./lingers", "lingers")'"#;
 }
 
 #[test]
+fn a_command_that_reads_from_the_terminal_ends_when_ctrl_c_ends_flong() {
+    // The terminal suspends such a command, and with it all of its process group.
+    const PRESSES_CTRL_C: &str = r#"import os, pty, signal, sys
+flong, terminal = pty.fork()
+if not flong:
+    os.execv(sys.argv[1], sys.argv[1:])
+try:
+    while os.read(terminal, 1024):
+        if "T" in os.popen("ps -o stat= -p $(cat pid)").read():
+            os.write(terminal, b"\x03")
+except OSError:
+    pass
+ended = os.waitpid(flong, 0)[1]
+sys.exit(os.WTERMSIG(ended) != signal.SIGINT or os.system("kill -0 $(cat pid)") == 0)"#;
+    let project = Project::new("suspended", &[]);
+    let server = "orders=echo $$ > pid; read answer < /dev/tty";
+    let pressed = Command::new("python3")
+        .args(["-c", PRESSES_CTRL_C, env!("CARGO_BIN_EXE_flong")])
+        .args(["check", "-s", server])
+        .current_dir(&project.0)
+        .env("TERM", "xterm")
+        .output()
+        .unwrap();
+    assert!(pressed.status.success(), "{pressed:?}");
+}
+
+#[test]
 fn a_command_has_time_to_finish_once_its_tools_are_listed() {
     let project = Project::new("finish", &[("go.mod", GO_MOD)]);
     let finished = project.0.join("finished");

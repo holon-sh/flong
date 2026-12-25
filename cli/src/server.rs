@@ -431,6 +431,8 @@ pub fn stop(signals: &[&str]) -> MutexGuard<'static, Option<[Child; 2]>> {
     let Some([mut leader, mut server]) = running.take() else {
         return running;
     };
+    // A signal that suspends the group suspends its leader, which would not see its stdin close.
+    let _ = leader.kill();
     let _ = leader.wait();
     // The server leads its own group once it has called `setsid`.
     let (group, own) = (leader.id(), server.id());
@@ -458,7 +460,7 @@ pub fn stop(signals: &[&str]) -> MutexGuard<'static, Option<[Child; 2]>> {
 fn list_command(command: &str) -> Result<(Tools, String), Box<dyn Error>> {
     let mut running = SERVER.lock().expect("the server is not poisoned");
     // `setsid` fails in a process that leads a group, so the server does not lead its own.
-    // `cat` leads it instead, and ends when waiting for it closes its stdin.
+    // `cat` leads it instead, and ends with flong, which holds its stdin.
     let leader = Command::new("cat")
         .stdin(Stdio::piped())
         .process_group(0)
