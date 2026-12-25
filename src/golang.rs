@@ -153,7 +153,10 @@ func structured[Output any](ctx context.Context, caller Caller, name string, inp
 	if string(data) == "null" {
 		return nil, output, fmt.Errorf("%s: no structured content", name)
 	}
-	return result, output, json.Unmarshal(integers(data), &output)
+	if json.Unmarshal(data, &output) != nil {
+		err = json.Unmarshal(integers(data), &output)
+	}
+	return result, output, err
 }
 
 var tokens = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|-?[0-9][0-9.eE+-]*`)
@@ -165,7 +168,7 @@ func integers(data []byte) []byte {
 		if whole, fraction, ok := bytes.Cut(token, []byte(".")); ok && len(bytes.Trim(fraction, "0")) == 0 {
 			return whole
 		}
-		if value, err := strconv.ParseFloat(string(token), 64); err == nil && bytes.ContainsAny(token, "eE") {
+		if value, err := strconv.ParseFloat(string(token), 64); err == nil && value == math.Trunc(value) && bytes.ContainsAny(token, "eE") {
 			return strconv.AppendFloat(nil, value, 'f', -1, 64)
 		}
 		return token
@@ -422,7 +425,7 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[[String; 3]]) -> St
         imports.push("\"encoding/json\"");
     }
     if structured {
-        imports.push("\"fmt\"");
+        imports.extend(["\"fmt\"", "\"math\""]);
     }
     if !tools.is_empty() {
         imports.push("\"reflect\"");
