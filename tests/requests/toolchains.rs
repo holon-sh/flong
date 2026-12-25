@@ -10,7 +10,11 @@ const ORDERS: &str = include_str!("../../testdata/orders.json");
 // read's output is a single string field, so it resolves to its whole result.
 const FILES: &str = r##"[{"name": "watch", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "$ref": "#/$defs/Nothing", "$defs": {"Nothing": {"anyOf": [false]}}}}, {"name": "poll", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "anyOf": [false, {"allOf": [false, {}]}]}}, {"name": "read", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}, "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}}]"##;
 
-const LISTS: [(&str, &str); 8] = [
+// export_jobs must run as an MCP task.
+const JOBS: &str = r#"[{"name": "export_jobs", "inputSchema": {"type": "object", "properties": {"format": {"enum": ["csv", "json"]}}, "required": ["format"]}, "outputSchema": {"type": "object", "properties": {"url": {"type": "string"}, "rows": {"type": "integer"}}, "required": ["url", "rows"]}, "execution": {"taskSupport": "required"}}, {"name": "export", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}]"#;
+
+const LISTS: [(&str, &str); 9] = [
+    ("jobs", JOBS),
     ("orders", ORDERS),
     ("files", FILES),
     ("mysql", include_str!("../../testdata/nested-types.json")),
@@ -863,4 +867,51 @@ fn each_tool_gets_one_method() {
             .map(|(method, tool)| (method.to_string(), tool.to_string()));
         assert_eq!(calls(target, &named(tools)), expected.collect(), "{target}");
     }
+}
+
+#[test]
+#[ignore = "needs tooling/ installed"]
+fn a_tool_that_must_run_as_a_task_runs_as_one() {
+    let app = Scratch::typescript("typescript-tasks");
+    app.write_client("typescript", "jobs", JOBS);
+    // The caller answers as Client does in @modelcontextprotocol/sdk 1.32.2,
+    // whose callToolStream yields the task's statuses, then its result or error.
+    // Client in @modelcontextprotocol/client 2.5.0 has no such method.
+    app.write(
+        "tasks.mjs",
+        r#"import assert from "node:assert/strict";
+import { client, ToolError } from "./jobs/index.mjs";
+
+const sent = [];
+const file = { url: "https://jobs.example/1.csv", rows: 1 };
+const capable = { tasks: { requests: { tools: { call: {} } } } };
+const connect = (messages, capabilities, stored) => client({
+  callTool: async params => (sent.push([params]), { content: [] }),
+  getServerCapabilities: () => capabilities,
+  experimental: { tasks: { async *callToolStream(params, _, options) { sent.push([params, options]); yield* messages; }, getTaskResult: async () => stored } },
+});
+
+const jobs = connect([{ type: "result", result: { content: [], structuredContent: file } }], capable);
+await jobs.export({ id: "1" });
+assert.deepEqual(await jobs.export_jobs({ format: "csv" }), file);
+const calls = [[{ name: "export", arguments: { id: "1" } }], [{ name: "export_jobs", arguments: { format: "csv" } }, { task: {} }]];
+assert.deepEqual(sent, calls);
+
+const failing = (task, stored) => connect([{ type: "taskStatus", task }, { type: "error", error: new Error("connection closed") }], capable, stored);
+const fails = async (caller, tool, reason) => assert.rejects(caller.export_jobs({ format: "csv" }), error => error instanceof ToolError === tool && reason.test(error.message));
+await fails(failing({ status: "failed", statusMessage: "the disk is full" }), true, /the disk is full/);
+await fails(failing({ status: "failed" }, { isError: true, content: [{ type: "text", text: "no such format" }] }), true, /no such format/);
+await fails(failing({ status: "working", statusMessage: "10 of 50 exported" }), false, /connection closed/);
+
+sent.length = 0;
+const taskless = { callTool: async params => sent.push([params]), getServerCapabilities: () => capable };
+await fails(client(taskless), true, /callToolStream/);
+assert.deepEqual(sent, []);
+
+// To a server that does not declare tasks, a call is a plain one whatever the tool says.
+await connect([], {}).export_jobs({ format: "csv" }).catch(() => {});
+assert.deepEqual(sent, [[{ name: "export_jobs", arguments: { format: "csv" } }]]);
+"#,
+    );
+    app.run("node", &["tasks.mjs"]);
 }

@@ -62,6 +62,33 @@ export function client(caller) {
 }
 "#;
 
+// How a client sends a call when some tool must run as a task. Under
+// [tool-level negotiation](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks#tool-level-negotiation)
+// it makes a task call only to a server that declares tasks.requests.tools.call.
+const SEND_TASKS: &str = r#"const send = async (caller, params) => {
+  const { name } = params;
+  const declared = caller.getServerCapabilities?.();
+  if (!tasked.has(name) || (declared && !declared.tasks?.requests?.tools?.call)) return caller.callTool(params);
+  const tasks = caller.experimental?.tasks;
+  if (typeof tasks?.callToolStream !== "function") throw new ToolError(name, undefined, `the server requires it to run as an MCP task (execution.taskSupport "required"), and the caller has no experimental.tasks.callToolStream; nothing was sent`);
+  let task = {};
+  for await (const message of tasks.callToolStream(params, undefined, { task: {} })) {
+    if (message.type === "taskStatus") task = message.task;
+    if (message.type === "result") return message.result;
+    if (message.type === "error") {
+      if (task.statusMessage && ["failed", "cancelled"].includes(task.status)) throw new ToolError(name, undefined, task.statusMessage);
+      // The stream leaves out the result of a tool that failed.
+      if (task.status === "failed") return tasks.getTaskResult(task.taskId, { safeParse: data => ({ success: true, data }) });
+      throw message.error;
+    }
+  }
+  throw new ToolError(name, undefined, "the task ended without a result");
+};
+"#;
+
+// What an index says once of the tag on a tool that must run as a task.
+const TASK_LEGEND: &str = "// A tool tagged @taskSupport required runs as an MCP task: its method calls it through caller.experimental.tasks.callToolStream and resolves when the task completes. It throws ToolError, sending nothing, if the caller has no such method.\n";
+
 const CLIENT_TYPES: &str = "export interface Tool { readonly name: string; readonly inputSchema: { readonly [key: string]: unknown }; readonly outputSchema?: { readonly [key: string]: unknown } }
 export declare const tools: readonly Tool[];
 export interface Result { readonly [key: string]: unknown }
@@ -209,6 +236,13 @@ fn tagged(tags: &[impl AsRef<str>]) -> Vec<String> {
         .collect()
 }
 
+// The TSDoc modifier tags of what the server says of a tool: whether it must
+// run as a task, then each hint that holds.
+fn tool_tags(tool: &Tool) -> Vec<String> {
+    let task = tool.task.then_some("taskSupport required");
+    tagged(&Vec::from_iter(task.into_iter().chain(tool.hints.held())))
+}
+
 // A doc comment on one line if it has one, else with each on a line of its own.
 fn write_comment(out: &mut String, indent: &str, lines: &[String]) {
     match lines {
@@ -251,7 +285,6 @@ fn write_list(out: &mut String, items: &[Type], separator: &str, scope: Side) {
 fn write_doc(out: &mut String, name: &str, tool: &Tool, whole: bool) {
     let Doc {
         description,
-        hints,
         arguments,
         returns,
     } = doc(tool);
@@ -271,7 +304,7 @@ fn write_doc(out: &mut String, name: &str, tool: &Tool, whole: bool) {
     let returns = section(&[lead], &returns, |note| {
         format!("- {within}{}: {}", note.path, note.text())
     });
-    let tags = [arguments, returns, tagged(&hints)].concat();
+    let tags = [arguments, returns, tool_tags(tool)].concat();
     let lines = paragraphs([description, tags]);
     if lines.is_empty() {
         return;
@@ -297,9 +330,7 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
     let (mut listed, mut heritage) = (Vec::new(), None);
     for (name, tool) in &catalog.tools {
         let (key, listing, result) = (key(name), &tools[name], result(tool));
-        // Each hint that holds for the tool is a TSDoc modifier tag.
-        let hints = tagged(&listing.hints.held());
-        let lines = [Vec::from_iter(summary(listing)), hints].concat();
+        let lines = [Vec::from_iter(summary(listing)), tool_tags(listing)].concat();
         write_comment(&mut inputs, "  ", &lines);
         write_doc(&mut docs, name, listing, result.0);
         let mut write_shape = |shape: &Shape, named: &mut String, input: bool| {
@@ -356,14 +387,19 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
     let legend = legend
         .map(|legend| format!("// {legend}\n"))
         .unwrap_or_default();
+    let task_legend = if tasked(tools) { TASK_LEGEND } else { "" };
     [
         format!(
             "import type {{ {imported} }} from \"./index.mjs\";\n{CLIENT_TYPES}export interface InputTypes {{\n{input_types}}}\nexport interface OutputTypes {{\n{output_types}}}\nexport interface Docs {{\n{docs}}}\n"
         ),
         format!(
-            "{INDEX}{content_result}{legend}export interface Inputs {{\n{inputs}}}\nexport interface Outputs{heritage} {{\n{outputs}}}\n{types}"
+            "{INDEX}{content_result}{legend}{task_legend}export interface Inputs {{\n{inputs}}}\nexport interface Outputs{heritage} {{\n{outputs}}}\n{types}"
         ),
     ]
+}
+
+fn tasked(tools: &Tools) -> bool {
+    tools.values().any(|tool| tool.task)
 }
 
 pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
@@ -376,6 +412,15 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         .filter(|(_, tool)| matches!(tool.returns, Returns::Result(_)));
     let whole: Vec<String> = whole.map(|(name, _)| quoted(name)).collect();
     let whole = whole.join(", ");
+    let tasked = tools.iter().filter(|(_, tool)| tool.task);
+    let tasked: Vec<String> = tasked.map(|(name, _)| quoted(name)).collect();
+    let runtime = if tasked.is_empty() {
+        CLIENT.into()
+    } else {
+        let client = CLIENT.replace("caller.callTool(", "send(caller, ");
+        let tasked = tasked.join(", ");
+        format!("const tasked = new Set([{tasked}]);\n{SEND_TASKS}{client}")
+    };
     let tools = quoted(&encode_tools(tools));
     let server = quoted(name);
     Ok(vec![
@@ -383,7 +428,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         (
             "index.mjs",
             format!(
-                "export const tools = JSON.parse({tools});\nconst noSuchTool = {no_such_tool};\nconst server = {server};\nconst wholeResults = new Set([{whole}]);\n{CLIENT}"
+                "export const tools = JSON.parse({tools});\nconst noSuchTool = {no_such_tool};\nconst server = {server};\nconst wholeResults = new Set([{whole}]);\n{runtime}"
             ),
         ),
         ("index.d.mts", index),

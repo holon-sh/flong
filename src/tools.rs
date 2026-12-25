@@ -21,6 +21,8 @@ pub struct Tool {
     /// Whether a subschema may have an `$id`.
     pub embeds: bool,
     pub hints: Hints,
+    /// Whether the server requires a client to call the tool as an MCP task.
+    pub task: bool,
 }
 
 pub type Tools = BTreeMap<String, Tool>;
@@ -52,6 +54,7 @@ pub fn decode_tool(mut listed: wire::Tool) -> Result<(String, Tool), Refusal> {
             output: listed.output,
             embeds: listed.embeds,
             hints: listed.hints,
+            task: listed.task,
         },
     ))
 }
@@ -124,7 +127,6 @@ pub type Notes = Vec<Note>;
 
 pub struct Doc {
     pub description: Vec<String>,
-    pub hints: Vec<&'static str>,
     pub arguments: Notes,
     pub returns: Notes,
 }
@@ -155,7 +157,6 @@ pub fn doc(tool: &Tool) -> Doc {
     let notes = |schema| notes(schema, tool.embeds);
     Doc {
         description: description_lines(tool),
-        hints: tool.hints.held(),
         arguments: notes(&tool.input),
         returns: tool.output.as_ref().map(notes).unwrap_or_default(),
     }

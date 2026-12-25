@@ -130,7 +130,7 @@ fn a_request_that_breaks_a_rule_is_refused() {
 fn a_tool_is_read_as_tools_list_returns_it() {
     let trimmed = r#"{"name": "read", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}"#;
     let listed = format!(
-        r#"{trimmed}, "title": "Read", "icons": [{{"src": "https://example.com/i.png"}}], "_meta": {{"a": [1, {{"b": null}}]}}, "unspecified": "x"}}"#
+        r#"{trimmed}, "title": "Read", "icons": [{{"src": "https://example.com/i.png"}}], "_meta": {{"a": [1, {{"b": null}}]}}, "execution": {{"taskSupport": "optional"}}, "unspecified": "x"}}"#
     );
     let listed = format!("[{listed}]");
     assert_eq!(run(&check(&listed)), Ok("[]".into()));
@@ -1107,6 +1107,10 @@ fn clients_document_what_each_tools_hints_say_it_does() {
         (
             r#", "annotations": {"readOnlyHint": "yes", "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}"#,
             doc("   * @idempotentHint\n   * @openWorldHint\n"),
+        ),
+        (
+            r#", "execution": {"taskSupport": "required"}"#,
+            doc("   * @taskSupport required\n"),
         ),
     ] {
         let tools = format!(
