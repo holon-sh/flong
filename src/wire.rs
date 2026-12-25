@@ -11,6 +11,8 @@ pub struct Generate {
     /// Method names the caller's own client class uses. A tool whose Python or Go method would have one of them has
     /// no method.
     pub reserved: Vec<String>,
+    /// Whether a tool whose output is a single string field resolves to its structured content, as every other does.
+    pub structured: bool,
 }
 
 pub enum Request {
@@ -97,7 +99,7 @@ fn tool(reader: &mut Reader) -> Read<Listed> {
 
 fn generate(reader: &mut Reader) -> Read<Generate> {
     let (mut target, mut name, mut listed, mut file_module) = (None, None, None, None);
-    let mut reserved = Vec::new();
+    let (mut reserved, mut structured) = (Vec::new(), false);
     reader.object(|reader, key| {
         match key.as_str() {
             "target" => target = Some(reader.string()?),
@@ -105,6 +107,10 @@ fn generate(reader: &mut Reader) -> Read<Generate> {
             "tools" => listed = Some(list(reader, tool)?),
             "fileModule" => file_module = Some(reader.string()?),
             "reserved" => reserved = list(reader, Reader::string)?,
+            "structured" => match reader.value()? {
+                Value::Bool(value) => structured = value,
+                _ => return Err(reader.malformed()),
+            },
             _ => return Err(reader.malformed()),
         }
         Ok(())
@@ -119,6 +125,7 @@ fn generate(reader: &mut Reader) -> Read<Generate> {
                 name,
                 tools,
                 reserved,
+                structured,
             })
         }
         _ => Err(reader.malformed()),
