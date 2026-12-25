@@ -40,6 +40,13 @@ jobs:
           uv sync --locked --project tooling
           go -C tooling mod download
       - run: cargo test --locked -- --include-ignored
+  limit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - run: cargo test --locked --manifest-path cli/Cargo.toml -- --ignored
   binary:
     uses: ./.github/workflows/binary.yml
     with:

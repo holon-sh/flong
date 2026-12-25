@@ -3,6 +3,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{self, BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -150,8 +151,8 @@ impl<'a> Server<'a> {
     fn tools(&self) -> Result<(Tools, String), String> {
         let Some(url) = &self.url else {
             let command = self.word;
-            return list_command(command)
-                .map_err(|error| format!("{command}: {}", reason(error.as_ref(), None)));
+            return within_limit(command, list_command)
+                .map_err(|reason| format!("{command}: {reason}"));
         };
         let variable = self
             .given
@@ -163,8 +164,7 @@ impl<'a> Server<'a> {
             Some(_) => "the token came from",
             None => "if it needs a token, set",
         };
-        list_url(url, token).map_err(|error| {
-            let reason = reason(error.as_ref(), Some(url));
+        within_limit(url, |url| list_url(url, token)).map_err(|reason| {
             let unauthorized = reason.starts_with("HTTP 401") || reason.starts_with("HTTP 403");
             match variable {
                 _ if !unauthorized => format!("{url}: {reason}"),
@@ -182,6 +182,10 @@ const PAGES: u64 = 64;
 
 /// See [shutdown](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#stdio).
 const GRACE: Duration = Duration::from_secs(3);
+
+/// See [timeouts](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#timeouts).
+/// A first run may fetch the server with `npx` or `uvx`, or compile it with `go run` or `cargo run`.
+const LIMIT: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Deserialize)]
 struct Message {
@@ -313,6 +317,27 @@ impl Transport<'_, '_> {
     }
 }
 
+/// Leaves behind the thread that lists: it may be blocked for good.
+fn within_limit(
+    source: &str,
+    list: impl FnOnce(&str) -> Result<(Tools, String), Box<dyn Error>> + Send + 'static,
+) -> Result<(Tools, String), String> {
+    let source = source.to_owned();
+    let (sender, listed) = mpsc::channel();
+    thread::spawn(move || {
+        sender.send(list(&source).map_err(|error| reason(error.as_ref(), &source)))
+    });
+    listed.recv_timeout(LIMIT).unwrap_or_else(|_| {
+        stop();
+        // A server that listed its tools in time may still have been ending.
+        if let Ok(Ok(tools)) = listed.recv_timeout(GRACE) {
+            return Ok(tools);
+        }
+        let minutes = LIMIT.as_secs() / 60;
+        Err(format!("did not list its tools within {minutes} minutes"))
+    })
+}
+
 fn list(transport: &mut Transport) -> Result<(Tools, String), Box<dyn Error>> {
     let client = json!({"name": "flong", "version": env!("CARGO_PKG_VERSION")});
     let initialize =
@@ -425,6 +450,9 @@ fn within_grace(mut done: impl FnMut() -> bool) -> bool {
     false
 }
 
+/// The stdio server that is running.
+static SERVER: Mutex<Option<Child>> = Mutex::new(None);
+
 /// Prints the ids of the processes under `$0`. Not every Linux image has `pgrep`.
 const BELOW: &str = r#"
 below() {
@@ -434,7 +462,11 @@ below "$0""#;
 
 /// Waits for the server to end, then sends SIGTERM, then SIGKILL. The shell that
 /// ran the command may still be in front of the server, and passes no signal on.
-fn stop(mut server: Child) {
+fn stop() {
+    let mut running = SERVER.lock().expect("the server is not poisoned");
+    let Some(mut server) = running.take() else {
+        return;
+    };
     let id = server.id().to_string();
     let mut ended = || !matches!(server.try_wait(), Ok(None));
     if within_grace(&mut ended) {
@@ -476,9 +508,10 @@ fn list_command(command: &str) -> Result<(Tools, String), Box<dyn Error>> {
         stdin: child.stdin.take().expect("stdin is piped"),
         stdout: BufReader::new(limited(child.stdout.take().expect("stdout is piped"))),
     };
+    *SERVER.lock().expect("the server is not poisoned") = Some(child);
     let listed = list(&mut transport);
     drop(transport);
-    stop(child);
+    stop();
     if let Some(forwarding) = forwarding {
         within_grace(|| forwarding.is_finished());
     }
@@ -544,13 +577,13 @@ fn list_url(url: &str, token: Option<String>) -> Result<(Tools, String), Box<dyn
     listed
 }
 
-fn reason(mut error: &(dyn Error + 'static), url: Option<&str>) -> String {
+fn reason(mut error: &(dyn Error + 'static), source: &str) -> String {
     loop {
         if let Some(rustls::Error::InvalidMessage(
             InvalidMessage::InvalidContentType | InvalidMessage::UnknownProtocolVersion,
         )) = error.downcast_ref()
         {
-            return match url.and_then(|u| u.strip_prefix("https://")) {
+            return match source.strip_prefix("https://") {
                 Some(rest) => format!("did not speak TLS; if it speaks HTTP, use http://{rest}"),
                 None => "did not speak TLS".into(),
             };
