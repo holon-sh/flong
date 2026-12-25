@@ -211,11 +211,35 @@ struct Page {
     next_cursor: Option<String>,
 }
 
+/// The most a server can send over a pipe or in one HTTP response, and the most that its
+/// pages of tools can come to, so that it cannot fill flong's memory.
+const MEBIBYTES: usize = 64;
+
+struct Limited<R> {
+    from: R,
+    read: usize,
+}
+
+impl<R: io::Read> io::Read for Limited<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let read = self.from.read(buffer)?;
+        self.read += read;
+        if self.read > MEBIBYTES << 20 {
+            return Err(io::Error::other(format!("sent more than {MEBIBYTES} MiB")));
+        }
+        Ok(read)
+    }
+}
+
+fn limited<R>(from: R) -> Limited<R> {
+    Limited { from, read: 0 }
+}
+
 enum Transport<'a, 'b> {
     /// See [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio).
     Process {
         stdin: ChildStdin,
-        stdout: BufReader<ChildStdout>,
+        stdout: BufReader<Limited<ChildStdout>>,
     },
     /// See [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#streamable-http).
     Http(&'b mut Http<'a>),
@@ -244,8 +268,9 @@ impl Transport<'_, '_> {
                 )
             }
             Transport::Http(http) => {
-                let response = http.post(message)?;
+                let response = limited(http.post(message)?);
                 let kind = response
+                    .from
                     .headers()
                     .get(CONTENT_TYPE)
                     .and_then(|value| value.to_str().ok())
@@ -254,7 +279,7 @@ impl Transport<'_, '_> {
                 // See [media type](https://www.rfc-editor.org/rfc/rfc9110#section-8.3.1).
                 match kind.to_ascii_lowercase().split(';').next().map(str::trim) {
                     Some("application/json") => {
-                        let mut body = Some(response.bytes()?.to_vec());
+                        let mut body = Some(io::read_to_string(response)?.into_bytes());
                         answer(id, method, || Ok(body.take()), |_| Ok(()))
                     }
                     Some("text/event-stream") => {
@@ -295,9 +320,14 @@ fn list(transport: &mut Transport) -> Result<(Tools, String), Box<dyn Error>> {
     let initialized: Initialized =
         parse("initialize", &transport.call(0, "initialize", initialize)?)?;
     transport.initialized(initialized.protocol_version)?;
-    let (mut tools, mut params) = (Vec::new(), json!({}));
+    let (mut tools, mut params, mut size) = (Vec::new(), json!({}), 0);
     for id in 1..=PAGES {
-        let page: Page = parse("tools/list", &transport.call(id, "tools/list", params)?)?;
+        let result = transport.call(id, "tools/list", params)?;
+        size += result.get().len();
+        if size > MEBIBYTES << 20 {
+            return Err(format!("listed more than {MEBIBYTES} MiB of tools").into());
+        }
+        let page: Page = parse("tools/list", &result)?;
         tools.extend(page.tools);
         let Some(cursor) = page.next_cursor else {
             return Ok((Tools { listed: tools }, initialized.server_info.name));
@@ -400,7 +430,7 @@ fn list_command(command: &str) -> Result<(Tools, String), Box<dyn Error>> {
     }
     let mut transport = Transport::Process {
         stdin: child.stdin.take().expect("stdin is piped"),
-        stdout: BufReader::new(child.stdout.take().expect("stdout is piped")),
+        stdout: BufReader::new(limited(child.stdout.take().expect("stdout is piped"))),
     };
     let listed = list(&mut transport);
     drop(transport);

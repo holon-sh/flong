@@ -7,6 +7,8 @@ mode, *arguments = sys.argv[1:]
 mode, _, line_end = mode.partition("+")
 if mode == "listed":
     pages = [open(path).read() for path in arguments]
+elif mode == "pages":
+    pages = ['[{"name":"get_order","description":"' + " " * 40000000 + '","inputSchema":{"type":"object"}}]'] * 2
 else:
     names = arguments or ["get_order"]
     pages = ['[{"name":' + json.dumps(name) + ',"inputSchema":{"type":"object"}}]' for name in names]
@@ -40,6 +42,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(401 if mode == "unauthorized" else 403, "text/plain", "", {"www-authenticate": 'Bearer scope="read", error="insufficient_scope"'})
         elif mode == "events" and not initializing and not in_session:
             self.reply(400, "text/plain", "")
+        elif mode == "oversized":
+            self.reply(200, "application/json", " " * 70000000)
         elif "id" not in request:
             self.reply(202, "text/plain", "")
         elif mode == "events":

@@ -312,6 +312,17 @@ fn http_servers_authenticate_default_to_http_for_host_port_and_hint_on_tls_misma
 }
 
 #[test]
+fn a_server_that_sends_more_than_fits_in_memory_is_refused() {
+    let (server, paging) = (HttpServer::start("oversized"), HttpServer::start("pages"));
+    for source in ["head -c 70000000 /dev/zero", &server.1, &paging.1] {
+        let named = format!("orders={source}");
+        flong(&["check", "-s", &named], &[("ORDERS_MCP_TOKEN", "right")])
+            .exits(2)
+            .names("64 MiB");
+    }
+}
+
+#[test]
 fn a_server_that_cannot_be_listed_is_named_and_nothing_is_written() {
     let project = Project::new("failures", &[("go.mod", GO_MOD)]);
     let run = project.0.join("run");
