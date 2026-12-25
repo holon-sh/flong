@@ -8,6 +8,8 @@ mode, *arguments = sys.argv[1:]
 mode, _, line_end = mode.partition("+")
 if mode == "listed":
     pages = [open(path).read() for path in arguments]
+elif mode == "pages":
+    pages = ['[{"name":"get_order","description":"' + " " * 40000000 + '","inputSchema":{"type":"object"}}]'] * 2
 else:
     names = arguments or ["get_order"]
     pages = ['[{"name":' + json.dumps(name) + ',"inputSchema":{"type":"object"}}]' for name in names]
