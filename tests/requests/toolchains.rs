@@ -731,8 +731,8 @@ fn a_file_argument_takes_the_file_type_of_the_module_a_request_names() {
   "photos": {{"type": "array", "items": {{"$ref": "#/$defs/Photo", "x-mcp-file": {{}}}}}},
   "cover": {{"anyOf": [{file}, {{"type": "null"}}]}},
   "logo": {nullable},
-  "source": {{"oneOf": [{file}, {{"type": "string"}}]}}
-}}, "required": ["report", "logo"], "$defs": {{"Photo": {{"type": "object", "properties": {{"id": {{"type": "string"}}}}, "required": ["id"]}}}}}}}}], "fileModule": "{module}""##
+  "source": {{"oneOf": [{{"$ref": "#/$defs/Attachment"}}, {{"type": "string"}}]}}
+}}, "required": ["report", "logo"], "$defs": {{"Attachment": {{"anyOf": [{file}, {{"type": "null"}}]}}, "Photo": {{"type": "object", "properties": {{"id": {{"type": "string"}}}}, "required": ["id"]}}}}}}}}], "fileModule": "{module}""##
         )
     };
 

@@ -276,7 +276,8 @@ fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t 
 fn takes_file(value: &Type, declarations: &Declarations) -> bool {
     matches!(value.unwrapped(), Type::Union(items) if items
         .iter()
-        .any(|item| matches!(declarations.expanded(item), Type::File(_))))
+        .map(|item| declarations.expanded(item))
+        .any(|item| matches!(item, Type::File(_)) || takes_file(item, declarations)))
 }
 
 fn struct_fields<'t>(
