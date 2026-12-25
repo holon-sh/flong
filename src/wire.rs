@@ -8,6 +8,9 @@ pub struct Generate {
     pub target: String,
     pub name: String,
     pub tools: Vec<Listed>,
+    /// Method names the caller's own client class uses. A tool whose Python or Go method would have one of them has
+    /// no method.
+    pub reserved: Vec<String>,
 }
 
 pub enum Request {
@@ -29,7 +32,7 @@ pub fn request(bytes: &[u8]) -> Result<Request, Refusal> {
             return Err(reader.malformed());
         }
         request = Some(match function.as_str() {
-            "check" => Request::Check(tools(reader)?),
+            "check" => Request::Check(list(reader, tool)?),
             "generate" => Request::Generate(generate(reader)?),
             _ => return Err(reader.malformed()),
         });
@@ -39,13 +42,13 @@ pub fn request(bytes: &[u8]) -> Result<Request, Refusal> {
     Ok(request.ok_or(reader.malformed())?)
 }
 
-fn tools(reader: &mut Reader) -> Read<Vec<Listed>> {
-    let mut tools = Vec::new();
+fn list<'a, T>(reader: &mut Reader<'a>, item: fn(&mut Reader<'a>) -> Read<T>) -> Read<Vec<T>> {
+    let mut items = Vec::new();
     reader.array(|reader| {
-        tools.push(tool(reader)?);
+        items.push(item(reader)?);
         Ok(())
     })?;
-    Ok(tools)
+    Ok(items)
 }
 
 /// Reads a [Tool](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool) as `tools/list` returns it.
@@ -94,12 +97,14 @@ fn tool(reader: &mut Reader) -> Read<Listed> {
 
 fn generate(reader: &mut Reader) -> Read<Generate> {
     let (mut target, mut name, mut listed, mut file_module) = (None, None, None, None);
+    let mut reserved = Vec::new();
     reader.object(|reader, key| {
         match key.as_str() {
             "target" => target = Some(reader.string()?),
             "name" => name = Some(reader.string()?),
-            "tools" => listed = Some(tools(reader)?),
+            "tools" => listed = Some(list(reader, tool)?),
             "fileModule" => file_module = Some(reader.string()?),
+            "reserved" => reserved = list(reader, Reader::string)?,
             _ => return Err(reader.malformed()),
         }
         Ok(())
@@ -113,6 +118,7 @@ fn generate(reader: &mut Reader) -> Read<Generate> {
                 target,
                 name,
                 tools,
+                reserved,
             })
         }
         _ => Err(reader.malformed()),

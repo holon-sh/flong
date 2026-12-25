@@ -13,10 +13,16 @@ const FILES: &str = r##"[{"name": "watch", "inputSchema": {"type": "object"}, "o
 // export_jobs must run as an MCP task.
 const JOBS: &str = r#"[{"name": "export_jobs", "inputSchema": {"type": "object", "properties": {"format": {"enum": ["csv", "json"]}}, "required": ["format"]}, "outputSchema": {"type": "object", "properties": {"url": {"type": "string"}, "rows": {"type": "integer"}}, "required": ["url", "rows"]}, "execution": {"taskSupport": "required"}}, {"name": "export", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}]"#;
 
-const LISTS: [(&str, &str); 8] = [
+const TWINS: &str = r##"[{"name": "get-order", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "$ref": "#/$defs/Order", "$defs": {"Order": {"type": "object", "properties": {"id": {"type": "string"}, "total": {"type": "number"}}, "required": ["id", "total"]}}}}, {"name": "get_order", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "$ref": "#/$defs/Order", "$defs": {"Order": {"type": "object", "properties": {"id": {"type": "string"}, "total": {"type": "number"}}, "required": ["id", "total"]}}}}, {"name": "list_orders", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "$ref": "#/$defs/Order", "$defs": {"Order": {"type": "object", "properties": {"id": {"type": "string"}, "total": {"type": "number"}}, "required": ["id", "total"]}}}}]"##;
+
+const NODES: &str = r##"[{"name": "tasks", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "$ref": "#/$defs/Node", "$defs": {"Node": {"type": "object", "properties": {"title": {"type": "string"}, "children": {"type": "array", "items": {"$ref": "#/$defs/Node"}}}, "required": ["title", "children"]}}}}, {"name": "tree", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "$ref": "#/$defs/Node", "$defs": {"Node": {"type": "object", "properties": {"title": {"type": "string"}, "children": {"type": "array", "items": {"$ref": "#/$defs/Node"}}}, "required": ["title", "children"]}}}}], "reserved": ["tasks", "Tasks"]"##;
+
+const LISTS: [(&str, &str); 10] = [
     ("jobs", JOBS),
     ("orders", ORDERS),
     ("files", FILES),
+    ("twins", TWINS),
+    ("nodes", NODES),
     ("schemas", include_str!("../../testdata/kitchen-sink.json")),
     ("shapes", include_str!("../../testdata/shapes.json")),
     ("recursion", include_str!("../../testdata/recursion.json")),
@@ -237,6 +243,7 @@ from mcp.client.session import ClientSession
 from mcp.types import CallToolResult
 
 from files import Files
+from nodes import Nodes
 from orders import TOOLS, Inputs, Orders, Outputs, ToolError, text
 from recursion import Inputs as Recursion
 from schemas import Inputs as Schemas
@@ -251,6 +258,7 @@ async def use(client: Client, session: ClientSession) -> float:
     await Orders(client).get_order(orderId=1)  # type: ignore[arg-type]
     await Orders(client).get_order()  # type: ignore[call-arg]
     await Orders(client).missing()  # type: ignore[attr-defined]
+    await Nodes(client).tasks()  # type: ignore[attr-defined]
     try:
         await Orders(client).then()
     except ToolError as error:
@@ -924,7 +932,7 @@ fn every_language_reads_back_each_tool_name() {
 
 #[test]
 #[ignore = "needs tooling/ installed"]
-fn a_tool_has_a_method_only_under_a_name_no_other_tool_or_the_client_takes() {
+fn a_tool_has_a_method_only_under_a_name_nothing_else_takes() {
     let long = format!("get{}_and_delete", "_page".repeat(40));
     let long_go = format!("Get{}AndDelete", "Page".repeat(40));
     let methods = [
@@ -937,10 +945,13 @@ fn a_tool_has_a_method_only_under_a_name_no_other_tool_or_the_client_takes() {
         ["a_b", "", ""],
         ["class", "class_", "Class"],
         ["runtime.run", "runtime_run", "RuntimeRun"],
+        ["tasks", "", ""],
+        ["tools", "", "Tools"],
         ["ÅInput", "u00c5Input", "U00c5Input"],
         [&long, &long, &long_go],
     ];
     let tools = named(methods.map(|[tool, ..]| tool));
+    let tools = tools + r#", "reserved": ["tasks", "Tasks", "tools"]"#;
     for (target, column) in TARGETS.into_iter().zip(0..) {
         let expected = methods.map(|row| (row[column].to_string(), row[0].to_string()));
         assert_eq!(calls(target, &tools, &[]), expected.into(), "{target}");

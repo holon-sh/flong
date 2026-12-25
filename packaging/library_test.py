@@ -13,6 +13,8 @@ assert flong.check(deque([MappingProxyType(tools[0])])) == found
 files = flong.generate("go", "orders", tools)
 assert "package orders" in files["client.go"]
 assert "é" in "".join(files.values())
+reserving = flong.generate("go", "orders", tools, reserved=["Read"])
+assert [") Read(" in client["client.go"] for client in (files, reserving)] == [True, False]
 
 try:
     flong.generate("rust", "orders", tools)  # type: ignore[arg-type]

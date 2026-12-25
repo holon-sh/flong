@@ -36,7 +36,7 @@ pub fn generate(request: wire::Generate) -> Result<String, Refusal> {
             ),
         };
     let tools = decode_tools(request.tools)?;
-    let catalog = parse_catalog(&tools, declares, tagged)?;
+    let catalog = parse_catalog(&tools, declares, tagged, request.reserved)?;
     let files = package(&request.name, &catalog, &tools)?
         .into_iter()
         .map(|(path, text)| {
