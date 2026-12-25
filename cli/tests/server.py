@@ -54,7 +54,7 @@ class Handler(BaseHTTPRequestHandler):
             while True:
                 self.wfile.write(b": still here\n\n")
                 time.sleep(1)
-        elif mode in ("resumable", "closing") and not initializing:
+        elif mode in ("resumable", "stalling", "closing") and not initializing:
             Handler.streams = ["", "data: " + answer(request) + "\n\n"]
             self.close_stream("id: 1\nretry: 1100\ndata:\n\nid: 2\ndata: cut off")
         elif mode == "events":
@@ -85,6 +85,8 @@ class Handler(BaseHTTPRequestHandler):
         resumes = self.headers["authorization"] == "Bearer right" and self.headers["last-event-id"] == "1"
         if mode == "resumable" and resumes and time.monotonic() >= Handler.reopens:
             self.close_stream(Handler.streams.pop(0))
+        elif mode == "stalling" and resumes:
+            self.reply(200, "text/event-stream", "retry: 0\n\n")
         else:
             self.reply(200, "text/html", "")
 

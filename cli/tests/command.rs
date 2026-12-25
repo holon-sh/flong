@@ -260,9 +260,11 @@ fn an_event_stream_that_the_server_closes_is_resumed_from_its_last_event() {
         flong(&["check", "-s", &named], &[("ORDERS_MCP_TOKEN", "right")])
     };
     check(HttpServer::start("resumable")).exits(0);
-    check(HttpServer::start("closing"))
-        .exits(2)
-        .names("closed the connection during tools/list");
+    for mode in ["stalling", "closing"] {
+        check(HttpServer::start(mode))
+            .exits(2)
+            .names("closed the connection during tools/list");
+    }
 }
 
 #[test]

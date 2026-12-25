@@ -291,6 +291,7 @@ impl Transport<'_, '_> {
                         let mut events = Events {
                             stream: BufReader::new(response),
                             last: None,
+                            stalled: 0,
                             // As long as the official SDKs wait when the server names no time.
                             retry: Duration::from_secs(1),
                         };
@@ -428,6 +429,8 @@ struct Events {
     stream: BufReader<Limited<Response>>,
     last: Option<HeaderValue>,
     retry: Duration,
+    /// How many times in a row the stream was resumed and brought no event with an `id`.
+    stalled: u8,
 }
 
 impl Events {
@@ -450,7 +453,9 @@ fn event(events: &mut Events, http: &Http) -> io::Result<Option<Vec<u8>>> {
         while let Some(line) = line(&mut events.stream)? {
             let field = line.trim_ascii_end();
             if field.is_empty() {
-                events.last = id.take().or(events.last.take());
+                if let Some(id) = id.take() {
+                    (events.last, events.stalled) = (Some(id), 0);
+                }
                 if !data.is_empty() {
                     return Ok(Some(data));
                 }
@@ -464,7 +469,12 @@ fn event(events: &mut Events, http: &Http) -> io::Result<Option<Vec<u8>>> {
                 events.retry = Duration::from_millis(wait);
             }
         }
-        let Some(response) = events.resumed(http) else {
+        // The official Go SDK also gives up after 5 resumptions that brought nothing new.
+        events.stalled += 1;
+        let Some(response) = (events.stalled <= 5)
+            .then(|| events.resumed(http))
+            .flatten()
+        else {
             return Ok(None);
         };
         events.stream = BufReader::new(limited(response));
