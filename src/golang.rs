@@ -119,6 +119,10 @@ func filled(value reflect.Value) reflect.Value {
 				copied.Field(i).Set(filled(field))
 			}
 		}
+	case reflect.Interface:
+		if !value.IsNil() {
+			copied.Set(filled(value.Elem()))
+		}
 	case reflect.Pointer:
 		if !value.IsNil() {
 			copied.Set(reflect.New(value.Type().Elem()))
@@ -274,19 +278,6 @@ fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t 
     (chosen, nullable)
 }
 
-fn takes_file(value: &Type, declarations: &Declarations) -> bool {
-    let (mut pending, mut seen) = (vec![value], BTreeSet::new());
-    while let Some(value) = pending.pop() {
-        match value.unwrapped() {
-            Type::File(_) => return true,
-            Type::Union(items) => pending.extend(items),
-            Type::Declared(id) if seen.insert(*id) => pending.push(&declarations[*id].value),
-            _ => {}
-        }
-    }
-    false
-}
-
 fn struct_fields<'t>(
     value: &'t Type,
     declarations: &'t Declarations,
@@ -304,6 +295,7 @@ fn struct_fields<'t>(
 struct Writer<'s> {
     scope: &'s Scope<'s>,
     declared: Map<DeclarationId, Kind>,
+    fileless: BTreeSet<DeclarationId>,
     input: bool,
     json: bool,
     file_module: Option<String>,
@@ -343,6 +335,32 @@ impl Writer<'_> {
         }
     }
 
+    fn takes_file(&mut self, value: &Type) -> bool {
+        let (mut pending, mut seen) = (vec![value], BTreeSet::new());
+        while let Some(value) = pending.pop() {
+            match value {
+                Type::File(_) => return true,
+                Type::Declared(id) if !self.fileless.contains(id) && seen.insert(*id) => {
+                    pending.push(&self.scope.declarations[*id].value);
+                }
+                Type::Array(item) => pending.push(item),
+                Type::Union(items) | Type::Intersection(items) => pending.extend(items),
+                Type::Tuple { prefix, .. } => pending.extend(prefix),
+                Type::Object { fields, .. } => {
+                    pending.extend(fields.iter().map(|field| &field.value));
+                }
+                _ => {}
+            }
+            if let Type::Tuple { rest, .. } | Type::Object { rest, .. } = value
+                && let Rest::Open(item) = rest
+            {
+                pending.push(item);
+            }
+        }
+        self.fileless.extend(seen);
+        false
+    }
+
     fn write_type(&mut self, value: &Type, expand: bool, indent: &str) -> String {
         match alternative(value, self.scope.declarations).0 {
             Some(Type::Declared(id)) => self.scope.name(*id).into(),
@@ -356,13 +374,16 @@ impl Writer<'_> {
                 let merged = matches!(value, Type::Intersection(_));
                 self.write_struct(&fields, expand && !merged, indent)
             }
-            None if takes_file(value, self.scope.declarations) => "any".into(),
-            value => {
-                if let Some(Type::File(module)) = value {
+            chosen => {
+                if let Some(Type::File(module)) = chosen {
                     self.file_module = Some(module.clone());
                 }
-                let text = value.and_then(fixed).unwrap_or(RAW_MESSAGE);
-                self.json |= text.contains("json.");
+                let text = chosen.and_then(fixed).unwrap_or(RAW_MESSAGE);
+                let raw = text.contains(RAW_MESSAGE);
+                if raw && self.takes_file(value) {
+                    return text.replace(RAW_MESSAGE, "any");
+                }
+                self.json |= raw;
                 text.into()
             }
         }
@@ -540,6 +561,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     let mut writer = Writer {
         scope: &scope,
         declared: Map::default(),
+        fileless: BTreeSet::new(),
         input: false,
         json: false,
         file_module: None,

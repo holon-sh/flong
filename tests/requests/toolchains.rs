@@ -685,8 +685,13 @@ fn a_file_argument_takes_the_file_type_of_the_module_a_request_names() {
   "photos": {{"type": "array", "items": {{"$ref": "#/$defs/Photo", "x-mcp-file": {{}}}}}},
   "cover": {{"anyOf": [{file}, {{"type": "null"}}]}},
   "logo": {nullable},
-  "source": {{"oneOf": [{{"$ref": "#/$defs/Attachment"}}, {{"type": "string"}}]}}
-}}, "required": ["report", "logo"], "$defs": {{"Attachment": {{"anyOf": [{file}, {{"type": "null"}}]}}, "Photo": {{"type": "object", "properties": {{"id": {{"type": "string"}}}}, "required": ["id"]}}}}}}}}, {{"name": "scan", "inputSchema": {{"type": "object", "anyOf": [{file}, {{"type": "object", "additionalProperties": false}}]}}}}], "fileModule": "{module}""##
+  "source": {{"oneOf": [{{"$ref": "#/$defs/Attachment"}}, {{"type": "string"}}]}},
+  "entry": {{"oneOf": [{{"$ref": "#/$defs/Upload"}}, {{"type": "object", "properties": {{"url": {{"type": "string"}}}}, "required": ["url"]}}]}},
+  "pages": {{"anyOf": [{{"type": "array", "items": {file}}}, {{"type": "integer"}}]}},
+  "named": {{"anyOf": [{{"type": "object", "additionalProperties": {file}}}, {{"type": "integer"}}]}},
+  "titled": {{"type": "array", "prefixItems": [{file}, {{"type": "string"}}], "minItems": 2, "items": false}},
+  "open": {{"type": "object", "properties": {{"file": {file}}}, "additionalProperties": true}}
+}}, "required": ["report", "logo"], "$defs": {{"Upload": {{"type": "object", "properties": {{"file": {file}, "tags": {{"type": "array", "items": {{"type": "string"}}}}}}, "required": ["file", "tags"]}}, "Attachment": {{"anyOf": [{file}, {{"type": "null"}}]}}, "Photo": {{"type": "object", "properties": {{"id": {{"type": "string"}}}}, "required": ["id"]}}}}}}}}, {{"name": "scan", "inputSchema": {{"type": "object", "anyOf": [{file}, {{"type": "object", "additionalProperties": false}}]}}}}], "fileModule": "{module}""##
         )
     };
 
@@ -782,7 +787,7 @@ func (caller) CallTool(_ context.Context, params *mcp.CallToolParams) (*mcp.Call
 
 func main() {
 	file, client := uploads.New("q3", "text"), reports.Client{Caller: caller{}}
-	for _, input := range []reports.FileReportInput{{Report: file, Photos: &[]uploads.File{file}, Cover: &file, Logo: &file, Source: file}, {Report: file, Source: "q3"}} {
+	for _, input := range []reports.FileReportInput{{Report: file, Photos: &[]uploads.File{file}, Cover: &file, Logo: &file, Source: file}, {Report: file, Source: "q3", Entry: reports.InputUpload{File: file}, Pages: []any{file}, Named: map[string]any{"a": file}, Titled: []any{file, "q3"}, Open: &map[string]any{"file": file}}} {
 		if _, err := client.FileReport(context.Background(), input); err != nil {
 			panic(err)
 		}
@@ -795,7 +800,7 @@ func main() {
     );
     assert_eq!(
         app.run("go", &["run", "main.go"]),
-        r#"{"cover":"q3:text","logo":"q3:text","photos":["q3:text"],"report":"q3:text","source":"q3:text"}{"logo":null,"report":"q3:text","source":"q3"}{}"#
+        r#"{"cover":"q3:text","logo":"q3:text","photos":["q3:text"],"report":"q3:text","source":"q3:text"}{"entry":{"file":"q3:text","tags":[]},"logo":null,"named":{"a":"q3:text"},"open":{"file":"q3:text"},"pages":["q3:text"],"report":"q3:text","source":"q3","titled":["q3:text","q3"]}{}"#
     );
     assert_eq!(app.run("gofmt", &["-l", "reports"]), "");
 }
