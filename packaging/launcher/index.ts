@@ -28,12 +28,13 @@ export function check(tools: readonly object[]): Finding[] {
   return JSON.parse(answer({ check: tools }));
 }
 
-/** No tool gets a Python or Go method whose name is in `reserved`. */
+/** No tool gets a Python or Go method whose name is in `reserved`. With `structured`, a tool whose output is a single string field answers its structured content too, not its whole result. */
 export function generate(
   target: Target,
   name: string,
   tools: readonly object[],
   reserved: readonly string[] = [],
+  structured = false,
 ): Record<string, string> {
-  return JSON.parse(answer({ generate: { target, name, tools, reserved } }));
+  return JSON.parse(answer({ generate: { target, name, tools, reserved, structured } }));
 }

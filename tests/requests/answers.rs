@@ -63,6 +63,10 @@ fn a_request_that_breaks_a_rule_is_refused() {
             generate("go", "x", r#"[], "reserved": "tools""#),
         ),
         (
+            "structured that is not a boolean",
+            generate("go", "x", r#"[], "structured": null"#),
+        ),
+        (
             "no target",
             r#"{"generate": {"name": "x", "tools": []}}"#.into(),
         ),

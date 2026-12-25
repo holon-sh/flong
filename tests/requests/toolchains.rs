@@ -10,6 +10,9 @@ const ORDERS: &str = include_str!("../../testdata/orders.json");
 // read's output is a single string field, so it resolves to its whole result.
 const FILES: &str = r##"[{"name": "watch", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "$ref": "#/$defs/Nothing", "$defs": {"Nothing": {"anyOf": [false]}}}}, {"name": "poll", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "anyOf": [false, {"allOf": [false, {}]}]}}, {"name": "read", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}, "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}}]"##;
 
+// The request asks for structured content, so read resolves to its output's field.
+const READS: &str = r#"[{"name": "read", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "properties": {"content": {"type": "string"}}, "required": ["content"]}}], "structured": true"#;
+
 // export_jobs must run as an MCP task.
 const JOBS: &str = r#"[{"name": "export_jobs", "inputSchema": {"type": "object", "properties": {"format": {"enum": ["csv", "json"]}}, "required": ["format"]}, "outputSchema": {"type": "object", "properties": {"url": {"type": "string"}, "rows": {"type": "integer"}}, "required": ["url", "rows"]}, "execution": {"taskSupport": "required"}}, {"name": "export", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}]"#;
 
@@ -17,10 +20,11 @@ const TWINS: &str = r##"[{"name": "get-order", "inputSchema": {"type": "object"}
 
 const NODES: &str = r##"[{"name": "tasks", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "$ref": "#/$defs/Node", "$defs": {"Node": {"type": "object", "properties": {"title": {"type": "string"}, "children": {"type": "array", "items": {"$ref": "#/$defs/Node"}}}, "required": ["title", "children"]}}}}, {"name": "tree", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "$ref": "#/$defs/Node", "$defs": {"Node": {"type": "object", "properties": {"title": {"type": "string"}, "children": {"type": "array", "items": {"$ref": "#/$defs/Node"}}}, "required": ["title", "children"]}}}}], "reserved": ["tasks", "Tasks"]"##;
 
-const LISTS: [(&str, &str); 10] = [
+const LISTS: [(&str, &str); 11] = [
     ("jobs", JOBS),
     ("orders", ORDERS),
     ("files", FILES),
+    ("reads", READS),
     ("twins", TWINS),
     ("nodes", NODES),
     ("schemas", include_str!("../../testdata/kitchen-sink.json")),
@@ -432,6 +436,7 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
     let app = Scratch::typescript("typescript-calls");
     app.write_client("typescript", "orders", ORDERS);
     app.write_client("typescript", "files", FILES);
+    app.write_client("typescript", "reads", READS);
     app.write_client(
         "typescript",
         "search",
@@ -444,6 +449,7 @@ import { inspect } from "node:util";
 import { client, text, tools, ToolError } from "./orders/index.mjs";
 import { client as search } from "./search/index.mjs";
 import { client as files, ToolError as FileError } from "./files/index.mjs";
+import { client as reads } from "./reads/index.mjs";
 const sent = [];
 const results = {
   ok: { content: [], structuredContent: { total: 2 } },
@@ -466,6 +472,7 @@ const read = { content: [{ type: "text", text: "notes" }], structuredContent: { 
 const file = await answering(read).read({ path: "a" });
 assert.equal(file.content, read.content);
 assert.equal(inspect(file), "{ structuredContent: { content: 'notes' } }");
+assert.deepEqual(await reads({ callTool: async () => read }).read(), { content: "notes" });
 await assert.rejects(answering({ content: [] }).read({ path: "a" }), FileError);
 for (const name of ["get_paper", "getOrder", "orders_get_order"]) {
   const unknown = error => error instanceof ToolError && error.message === `${name}: no such tool; the tools are get_order({count?, orderId}), then({})`;
@@ -483,6 +490,7 @@ assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["ge
     let app = Scratch::new("python-calls");
     app.write_client("python", "orders", ORDERS);
     app.write_client("python", "files", FILES);
+    app.write_client("python", "reads", READS);
     let shop = named(["get-order", "get_order", "getOrder", "list-items"]);
     app.write_client("python", "shop", &shop);
     app.write(
@@ -491,6 +499,7 @@ assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["ge
 from mcp.types import CallToolResult, ImageContent, TextContent
 from files import Files, ToolError as FileError
 from orders import TOOLS, Orders, ToolError, text
+from reads import Reads
 from shop import Shop
 
 sent = []
@@ -538,6 +547,7 @@ async def main():
 
     read = CallToolResult(content=[], structured_content={"content": "notes"})
     assert await Files(Answering(read)).read(path="a") is read
+    assert await Reads(Answering(read)).read() == {"content": "notes"}
     await raises_async(FileError, lambda: Files(Answering(CallToolResult(content=[]))).read(path="a"))
     await raises_async(FileError, lambda: Files(Answering(read)).poll())
     for name in ["get_paper", "getOrder", "orders_get_order"]:
@@ -560,6 +570,7 @@ asyncio.run(main())
     let nullable = r#"{"type": ["string", "null"]}"#;
     app.write_client("go", "orders", ORDERS);
     app.write_client("go", "files", FILES);
+    app.write_client("go", "reads", READS);
     app.write_client(
         "go",
         "notes",
@@ -585,6 +596,7 @@ import (
 	"app/files"
 	"app/notes"
 	"app/orders"
+	"app/reads"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -637,6 +649,8 @@ func main() {
 	read := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"content":"notes"}`)}
 	file, err := files.Client{Caller: answering{read}}.Read(ctx, files.ReadInput{Path: "a"})
 	check(err == nil && file == read, "a tool whose output is one string answers its whole result")
+	notesRead, err := reads.Client{Caller: answering{read}}.Read(ctx, nil)
+	check(err == nil && notesRead.Content == "notes", "a request can ask for the output itself")
 	mistyped := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"content":42}`)}
 	_, err = files.Client{Caller: answering{mistyped}}.Read(ctx, files.ReadInput{Path: "a"})
 	check(err != nil, "structured content that is not the declared output fails")

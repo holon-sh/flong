@@ -208,8 +208,9 @@ pub enum Returns<T> {
     Structured(T),
     /// The whole [result](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-result), as the
     /// SDK answers it: its content blocks, and its structured content of the output schema. A tool whose output is a
-    /// single string field resolves to this: programs read a result through its content blocks
-    /// (`result.content[0].text`) before its declared type, and a structured `{content: string}` broke them.
+    /// single string field resolves to this, unless the request asks for structured content: programs read a result
+    /// through its content blocks (`result.content[0].text`) before its declared type, and a structured
+    /// `{content: string}` broke them.
     Result(T),
     /// The whole result, its content blocks: the tool declares no output schema.
     Content,
@@ -289,6 +290,7 @@ pub fn parse_catalog(
     declares: Declares,
     tagged_inputs: bool,
     reserved: Vec<String>,
+    structured: bool,
 ) -> Result<Catalog, Refusal> {
     let mut cyclic = Vec::new();
     let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
@@ -317,7 +319,7 @@ pub fn parse_catalog(
         .zip(inputs)
         .map(|((name, tool), input)| {
             let returns = match tool.output.as_ref().and_then(|_| outputs.next()) {
-                Some(output) if one_string(&output) => Returns::Result(output),
+                Some(output) if !structured && one_string(&output) => Returns::Result(output),
                 Some(output) => Returns::Structured(output),
                 None => Returns::Content,
             };
