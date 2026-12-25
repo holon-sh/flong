@@ -109,11 +109,6 @@ pub struct Field<T> {
 #[derive(Clone, Copy)]
 pub struct CyclicId(pub usize);
 
-pub struct Cyclic {
-    pub definition: String,
-    pub value: Parsed,
-}
-
 pub struct ParsedShape {
     pub value: Parsed,
     pub named: BTreeMap<String, Parsed>,
@@ -349,11 +344,11 @@ fn sccs(edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
     out
 }
 
-fn settle_cyclic(cyclic: &[Cyclic], base: usize, mentions: &[Parsed]) {
+fn settle_cyclic(cyclic: &[Parsed], base: usize, mentions: &[Parsed]) {
     let edges: Vec<Vec<usize>> = (base..cyclic.len())
         .map(|id| {
             let (mut seen, mut deps) = (Map::default(), Vec::new());
-            collect_deps(&cyclic[id].value, base, &mut seen, &mut deps);
+            collect_deps(&cyclic[id], base, &mut seen, &mut deps);
             deps
         })
         .collect();
@@ -361,7 +356,7 @@ fn settle_cyclic(cyclic: &[Cyclic], base: usize, mentions: &[Parsed]) {
         let mut cache = Map::default();
         let body_keys: Map<usize, PartialKey> = scc
             .iter()
-            .map(|&m| (base + m, hash_partial(&cyclic[base + m].value, &mut cache)))
+            .map(|&m| (base + m, hash_partial(&cyclic[base + m], &mut cache)))
             .collect();
         for &m in &scc {
             let root = base + m;
@@ -501,7 +496,7 @@ impl Kind {
 pub fn parse_shape(
     root: &Value,
     embeds: bool,
-    cyclic: &mut Vec<Cyclic>,
+    cyclic: &mut Vec<Parsed>,
     tagged: bool,
 ) -> Result<ParsedShape, Refusal> {
     let rebased = embeds.then(|| rebased(root));
@@ -770,7 +765,7 @@ struct Parser<'a, 'c> {
     references: Vec<Reference<'a>>,
     deepest: usize,
     mentions: Vec<Parsed>,
-    cyclic: &'c mut Vec<Cyclic>,
+    cyclic: &'c mut Vec<Parsed>,
 }
 
 impl<'a> Parser<'a, '_> {
@@ -860,10 +855,7 @@ impl<'a> Parser<'a, '_> {
             Cached::Empty => {}
             Cached::Expanding => {
                 let cyclic = CyclicId(self.cyclic.len());
-                self.cyclic.push(Cyclic {
-                    definition: String::new(),
-                    value: Parsed::new(Kind::Unknown),
-                });
+                self.cyclic.push(Parsed::new(Kind::Unknown));
                 let mention = Parsed::new(Kind::Declared(cyclic));
                 self.mentions.push(mention.clone());
                 self.references[id].cached = Cached::Declared(cyclic, mention.clone());
@@ -899,8 +891,7 @@ impl<'a> Parser<'a, '_> {
         }
         let cached = &mut self.references[id].cached;
         if let Cached::Declared(cyclic, mention) = cached {
-            let definition = std::mem::take(&mut value.definition);
-            self.cyclic[cyclic.0] = Cyclic { definition, value };
+            self.cyclic[cyclic.0] = value;
             self.deepest = outer;
             return Ok(mention.clone());
         }
