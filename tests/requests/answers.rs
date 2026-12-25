@@ -1161,3 +1161,50 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
         assert_eq!(resolves, whole, "{output}: {index}");
     }
 }
+
+#[test]
+fn go_maps_integers_numbers_and_optional_nullable_fields_to_plain_types() {
+    let schema = r#"{
+        "type": "object",
+        "properties": {
+            "count": {"type": "integer"},
+            "total": {"type": "number"},
+            "note": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+            "kept": {"type": ["string", "null"]},
+            "intConst": {"const": 9223372036854775807},
+            "minIntConst": {"const": -9223372036854775808},
+            "negZeroConst": {"const": -0},
+            "bigConst": {"const": 9223372036854775808},
+            "floatConst": {"const": 1.0},
+            "expConst": {"const": 1e2},
+            "intEnum": {"enum": [1, -2, 3]},
+            "mixedEnum": {"enum": [1, 2.5]},
+            "mixedEnumReversed": {"enum": [2.5, 1]},
+            "intOrNum": {"type": ["integer", "number"]},
+            "numOrInt": {"type": ["number", "integer"]}
+        },
+        "required": ["count", "total", "kept", "intConst", "minIntConst", "negZeroConst", "bigConst", "floatConst", "expConst", "intEnum", "mixedEnum", "mixedEnumReversed", "intOrNum", "numOrInt"]
+    }"#;
+    let go = types("go", schema);
+    assert!(!go.contains("encoding/json"), "{go}");
+    assert!(!go.contains("Optional"), "{go}");
+    for expected in [
+        "BigConst          float64",
+        "Count             int64",
+        "ExpConst          float64",
+        "FloatConst        float64",
+        "IntConst          int64",
+        "IntEnum           int64",
+        "IntOrNum          float64",
+        "Kept              *string \"json:\\\"kept\\\"\"",
+        "MinIntConst       int64",
+        "MixedEnum         float64",
+        "MixedEnumReversed float64",
+        "NegZeroConst      int64",
+        "Note              *string \"json:\\\"note,omitempty\\\"\"",
+        "NumOrInt          float64",
+        "Total             float64",
+    ] {
+        assert!(go.contains(expected), "missing {expected:?} in:\n{go}");
+    }
+}
