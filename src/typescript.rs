@@ -8,7 +8,9 @@ use crate::schema::{Literal, LiteralKind};
 use crate::share::{
     Catalog, DeclarationId, EXPORT_NAMES, Field, Rest, Returns, Scope, Shape, Type,
 };
-use crate::tools::{Doc, Refusal, Tool, Tools, doc, encode_tools, paragraphs, section, summary};
+use crate::tools::{
+    Refusal, Tool, Tools, description_lines, encode_tools, notes, paragraphs, section, summary,
+};
 
 const INDEX: &str = "// client(caller).<tool>(Inputs[tool]) resolves to Outputs[tool] and throws ToolError if the tool fails. Full docs: client.d.mts.
 export * from \"./client.mjs\";
@@ -283,16 +285,10 @@ fn write_list(out: &mut String, items: &[Type], separator: &str, scope: Side) {
 }
 
 fn write_doc(out: &mut String, name: &str, tool: &Tool, whole: bool) {
-    let Doc {
-        description,
-        arguments,
-        returns,
-    } = doc(tool);
-    let arguments = section(
-        &["@param input - The tool's arguments."],
-        &arguments,
-        |note| format!("@param input.{} - {}", note.path, note.text()),
-    );
+    let [arguments, returns] = notes(tool);
+    let arguments = section("@param input - The tool's arguments.", &arguments, |note| {
+        format!("@param input.{} - {}", note.path, note.text())
+    });
     let (lead, within) = if whole {
         (
             "@returns The tool's result: its content blocks, and its structuredContent.",
@@ -301,11 +297,11 @@ fn write_doc(out: &mut String, name: &str, tool: &Tool, whole: bool) {
     } else {
         ("@returns The tool's structured content.", "")
     };
-    let returns = section(&[lead], &returns, |note| {
+    let returns = section(lead, &returns, |note| {
         format!("- {within}{}: {}", note.path, note.text())
     });
     let tags = [arguments, returns, tool_tags(tool)].concat();
-    let lines = paragraphs([description, tags]);
+    let lines = paragraphs([description_lines(tool), tags]);
     if lines.is_empty() {
         return;
     }

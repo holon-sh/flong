@@ -107,14 +107,6 @@ impl Note {
     }
 }
 
-pub type Notes = Vec<Note>;
-
-pub struct Doc {
-    pub description: Vec<String>,
-    pub arguments: Notes,
-    pub returns: Notes,
-}
-
 pub fn description_lines(tool: &Tool) -> Vec<String> {
     let lines = tool.description.iter().flat_map(|text| text.trim().lines());
     lines.map(plain).collect()
@@ -137,23 +129,22 @@ pub fn summary(tool: &Tool) -> Option<String> {
     Some(sentence.trim_end().into())
 }
 
-pub fn doc(tool: &Tool) -> Doc {
-    let notes = |schema| notes(schema, tool.embeds);
-    Doc {
-        description: description_lines(tool),
-        arguments: notes(&tool.input),
-        returns: tool.output.as_ref().map(notes).unwrap_or_default(),
-    }
+/// The notes of a tool's arguments, and of its result.
+pub fn notes(tool: &Tool) -> [Vec<Note>; 2] {
+    [Some(&tool.input), tool.output.as_ref()].map(|schema| {
+        let mut notes = Vec::new();
+        if let Some(schema) = schema {
+            let rebased = tool.embeds.then(|| rebased(schema));
+            let schema = rebased.as_ref().unwrap_or(schema);
+            walk(schema, schema, "", 0, &mut BTreeSet::new(), &mut notes);
+        }
+        notes
+    })
 }
 
-pub fn section<T>(lead: &[&str], items: &[T], item: impl Fn(&T) -> String) -> Vec<String> {
-    if items.is_empty() {
-        return Vec::new();
-    }
-    lead.iter()
-        .map(|line| line.to_string())
-        .chain(items.iter().map(item))
-        .collect()
+pub fn section<T>(lead: &str, items: &[T], item: impl Fn(&T) -> String) -> Vec<String> {
+    let lead = (!items.is_empty()).then(|| lead.into());
+    lead.into_iter().chain(items.iter().map(item)).collect()
 }
 
 pub fn paragraphs<const N: usize>(blocks: [Vec<String>; N]) -> Vec<String> {
@@ -170,21 +161,13 @@ pub fn plain(line: &str) -> String {
     line.replace(unsafe_in_source, " ").trim_end().into()
 }
 
-fn notes(schema: &Value, embeds: bool) -> Notes {
-    let rebased = embeds.then(|| rebased(schema));
-    let schema = rebased.as_ref().unwrap_or(schema);
-    let mut notes = Notes::new();
-    walk(schema, schema, "", 0, &mut BTreeSet::new(), &mut notes);
-    notes
-}
-
 fn walk<'v>(
     root: &'v Value,
     schema: &'v Value,
     path: &str,
     depth: usize,
     followed: &mut BTreeSet<&'v str>,
-    notes: &mut Notes,
+    notes: &mut Vec<Note>,
 ) {
     let Value::Object(schema) = schema else {
         return;

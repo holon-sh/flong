@@ -315,7 +315,7 @@ impl Emitter<'_> {
             .iter()
             .filter_map(|(field, _)| Some((plain(&field.name), facts(&field.tags)?)));
         let noted = section(
-            &["Attributes:"],
+            "Attributes:",
             &noted.collect::<Vec<_>>(),
             |(name, facts)| format!("    {name}: {facts}"),
         );
@@ -600,7 +600,7 @@ fn write_method(
         [_] => String::new(),
         _ => format!("    @{}overload\n", spelling.typing),
     };
-    let hints = section(&["Hints:"], &tool.hints.held(), |h| format!("    {h}"));
+    let hints = section("Hints:", &tool.hints.held(), |h| format!("    {h}"));
     let summary = docstring(
         &paragraphs([Vec::from_iter(summary(tool)), hints.clone()]),
         8,
