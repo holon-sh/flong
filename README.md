@@ -123,6 +123,22 @@ warning: onesignal: create_custom_events: inputSchema refers to #/$defs/CustomEv
 
 `check` reports the same findings, by the rules `distinct-name` and `resolved-reference`. In CI, `generate --strict` fails on them instead.
 
+### A server whose tools would share a method
+
+A Python or Go method is named from its tool's name alone: `get-order` is `get_order` in Python and `GetOrder` in Go, whatever else the server lists. Where two tools would get the same method, as `get-order` and `get_order` would, `generate` writes a method for neither, and none for a tool whose method would be `Caller` or `Outputs`, names the client uses itself. So a tool the server adds can take a method away, which the type checker reports, and never changes which tool a method calls. In TypeScript every tool has its key, its exact name.
+
+A tool without a method keeps its place in `TOOLS` (Go: `Tools`), and has no types named after the method: no `Inputs` or `Outputs` entry in Python, no `Input` or `Output` type in Go. Calling it needs nothing more of the generated client: call it by the server's name for it on the SDK client you gave the generated one, which in Go is also the client's `Caller` field.
+
+```python
+result = await client.call_tool("get-order", {"id": "1"})
+```
+
+```go
+result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get-order", Arguments: map[string]any{"id": "1"}})
+```
+
+That answers the SDK's result as it is: a failed tool sets `is_error` (Go: `IsError`) on it, where a method raises `ToolError` (Go: returns an `*Error`).
+
 ### A server you're writing
 
 Give the command that starts it instead of a URL:

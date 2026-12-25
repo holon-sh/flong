@@ -6,7 +6,7 @@ use crate::json::quoted;
 use crate::names::Allocator;
 use crate::schema::{Literal, LiteralKind};
 use crate::share::{
-    Catalog, DeclarationId, EXPORT_NAMES, Field, Rest, Returns, Scope, Shape, Type,
+    Catalog, DeclarationId, EXPORT_NAMES, Field, Rest, Returns, Scope, Shape, Type, no_such_tool,
 };
 use crate::tools::{
     Refusal, Tool, Tools, description_lines, encode_tools, notes, paragraphs, section, summary,
@@ -401,7 +401,9 @@ fn tasked(tools: &Tools) -> bool {
 pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
     let scope = Scope::new(catalog, Allocator::reserving(&EXPORT_NAMES));
     let [client, index] = write_types(catalog, tools, &scope);
-    let no_such_tool = quoted(&catalog.no_such_tool(catalog.tools.keys().map(String::as_str), ""));
+    let calls = catalog.tools.iter();
+    let calls = calls.map(|(name, tool)| format!("{name}({})", catalog.arguments(tool, "")));
+    let no_such_tool = quoted(&no_such_tool(calls));
     let whole = catalog
         .tools
         .iter()

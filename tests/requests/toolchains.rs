@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -443,6 +443,7 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
     ]);
     // The twins get_article and wikipedia_get_article differ only in an output schema.
     let wikipedia = r#"[{"name": "search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "wikipedia_search_wikipedia", "inputSchema": {"type": "object"}}, {"name": "get_article", "inputSchema": {"type": "object"}}, {"name": "wikipedia_get_article", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}}]"#;
+    let shop = named(["get-order", "get_order", "getOrder"]);
     let names = r#"[
   ["met_museum", "searchItems", "searchItems"],
   ["met_museum", "search-items", "search-items"],
@@ -451,6 +452,8 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
   ["met_museum", "metMuseumSearchObjects", "search-museum-objects"],
   ["met_museum", "2faVerify", "2fa-verify"],
   ["wikipedia", "search", "search_wikipedia"],
+  ["shop", "getOrder", "getOrder"],
+  ["shop", "GetOrder", null],
   ["met_museum", "SearchItems", null],
   ["met_museum", "获取_department", null],
   ["met_museum", "department", null],
@@ -459,6 +462,7 @@ fn each_client_returns_what_the_tool_answered_or_fails() {
 ]"#;
     app.write_client("typescript", "met_museum", &museum);
     app.write_client("typescript", "wikipedia", wikipedia);
+    app.write_client("typescript", "shop", &shop);
     app.write("names.json", names);
     app.write(
         "calls.mjs",
@@ -469,6 +473,7 @@ import { client, text, tools, ToolError } from "./orders/index.mjs";
 import { client as search } from "./search/index.mjs";
 import { client as metMuseum } from "./met_museum/index.mjs";
 import { client as wikipedia } from "./wikipedia/index.mjs";
+import { client as shop } from "./shop/index.mjs";
 import { client as files, ToolError as FileError } from "./files/index.mjs";
 const sent = [];
 const results = {
@@ -501,7 +506,7 @@ assert.equal(await papers, papers);
 assert.throws(() => papers.get_paper(), { message: "get_paper: no such tool; the tools are search({query})" });
 const called = [];
 const record = { callTool: async ({ name }) => (called.push(name), { content: [] }) };
-const clients = { met_museum: metMuseum(record), wikipedia: wikipedia(record) };
+const clients = { met_museum: metMuseum(record), wikipedia: wikipedia(record), shop: shop(record) };
 for (const [server, key, tool] of JSON.parse(readFileSync("names.json", "utf8"))) {
   if (tool === null) assert.throws(() => clients[server][key], { message: new RegExp(`^${key}: no such tool;`) });
   else {
@@ -510,6 +515,7 @@ for (const [server, key, tool] of JSON.parse(readFileSync("names.json", "utf8"))
   }
 }
 assert.throws(() => clients.met_museum.search_items, { message: /^search_items: no such tool;/ });
+assert.throws(() => clients.shop.GetOrder, { message: "GetOrder: no such tool; the tools are get-order({}), getOrder({}), get_order({})" });
 assert.equal(await clients.met_museum, clients.met_museum);
 assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["get_order", ["inputSchema", "name", "outputSchema"]], ["then", ["inputSchema", "name"]]]);
 "#,
@@ -521,6 +527,7 @@ assert.deepEqual(tools.map(tool => [tool.name, Object.keys(tool).sort()]), [["ge
     app.write_client("python", "files", FILES);
     app.write_client("python", "met_museum", &museum);
     app.write_client("python", "wikipedia", wikipedia);
+    app.write_client("python", "shop", &shop);
     app.write("names.json", names);
     app.write(
         "calls.py",
@@ -530,6 +537,7 @@ from mcp.types import CallToolResult, ImageContent, TextContent
 from files import Files, ToolError as FileError
 from met_museum import MetMuseum
 from orders import TOOLS, Orders, ToolError, text
+from shop import Shop
 from wikipedia import Wikipedia
 
 sent = []
@@ -589,7 +597,7 @@ async def main():
             called.append(name)
             return CallToolResult(content=[])
 
-    clients = {"met_museum": MetMuseum(Recorder()), "wikipedia": Wikipedia(Recorder())}
+    clients = {"met_museum": MetMuseum(Recorder()), "wikipedia": Wikipedia(Recorder()), "shop": Shop(Recorder())}
     for server, key, tool in json.load(open("names.json")):
         if tool is None:
             error = raises(AttributeError, lambda: getattr(clients[server], key))
@@ -597,6 +605,9 @@ async def main():
         else:
             await getattr(clients[server], key)()
             assert called[-1] == tool, key
+    for key in ["get_order", "get-order", "GetOrder"]:
+        error = raises(AttributeError, lambda: getattr(clients["shop"], key))
+        assert str(error) == key + ': no such tool; the tools are caller.call_tool("get-order", {}), getOrder(**{}), caller.call_tool("get_order", {}); a tool with no method is called by its own name on the caller', error
 
 asyncio.run(main())
 "#,
@@ -754,8 +765,10 @@ for name, method in vars(tools.Tools).items():
             method(client).send(None)
         except LookupError:
             pass
-assert sorted(called) == sorted(tool["name"] for tool in tools.TOOLS)
-print(json.dumps([text for pair in zip(methods, called, strict=True) for text in pair]))
+listed = [tool["name"] for tool in tools.TOOLS]
+assert set(called) <= set(listed)
+calls = list(zip(methods, called, strict=True)) + [("", name) for name in listed if name not in called]
+print(json.dumps([text for pair in calls for text in pair]))
 "#,
             &[&python, "main.py"],
         ),
@@ -768,6 +781,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"slices"
 
 	"app/tools"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -791,6 +805,9 @@ func main() {
 	listed := map[string]bool{}
 	for _, tool := range tools.Tools {
 		listed[tool.Name] = true
+		if !slices.Contains(r.called, tool.Name) {
+			calls = append(calls, "", tool.Name)
+		}
 	}
 	for _, name := range r.called {
 		if !listed[name] {
@@ -827,7 +844,8 @@ fn every_language_reads_back_each_tool_name() {
     let tools = named(names.iter().map(String::as_str));
     for target in TARGETS {
         let called = calls(target, &tools);
-        let called = called.iter().map(|(_, name)| name.as_str());
+        let called = called.iter().filter(|(method, _)| !method.is_empty());
+        let called = called.map(|(_, name)| name.as_str());
         let names: BTreeSet<&str> = names.iter().map(String::as_str).collect();
         assert!(
             called.collect::<BTreeSet<_>>() == names,
@@ -838,58 +856,45 @@ fn every_language_reads_back_each_tool_name() {
 
 #[test]
 #[ignore = "needs tooling/ installed"]
-fn each_tool_gets_one_method() {
+fn a_tool_has_a_method_only_under_a_name_no_other_tool_or_the_client_takes() {
     let long = format!("get{}_and_delete", "_page".repeat(40));
-    let tools = [
-        "9",
-        "Caller",
-        "X9",
-        "_hidden",
-        "a-b",
-        "a_b",
-        "class",
-        "runtime.run",
-        "ÅInput",
-        &long,
+    let long_go = format!("Get{}AndDelete", "Page".repeat(40));
+    let methods = [
+        ["9", "x9", ""],
+        ["Caller", "", ""],
+        ["Outputs", "", ""],
+        ["X9", "X9", ""],
+        ["_hidden", "hidden", "Hidden"],
+        ["a-b", "", ""],
+        ["a_b", "", ""],
+        ["class", "class_", "Class"],
+        ["runtime.run", "runtime_run", "RuntimeRun"],
+        ["ÅInput", "u00c5Input", "U00c5Input"],
+        [&long, &long, &long_go],
     ];
-    for (target, methods) in [
-        ("typescript", tools),
-        (
-            "python",
-            [
-                "x9",
-                "Caller2",
-                "X9",
-                "hidden",
-                "a_b2",
-                "a_b",
-                "class_",
-                "runtime_run",
-                "u00c5Input",
-                &long,
-            ],
-        ),
-        (
-            "go",
-            [
-                "X92",
-                "Caller2",
-                "X9",
-                "Hidden",
-                "AB",
-                "AB2",
-                "Class",
-                "RuntimeRun",
-                "U00c5Input",
-                &format!("Get{}AndDelete", "Page".repeat(40)),
-            ],
-        ),
-    ] {
-        let expected = methods
-            .iter()
-            .zip(tools)
-            .map(|(method, tool)| (method.to_string(), tool.to_string()));
-        assert_eq!(calls(target, &named(tools)), expected.collect(), "{target}");
+    let tools = named(methods.map(|[tool, ..]| tool));
+    for (target, column) in TARGETS.into_iter().zip(0..) {
+        let expected = methods.map(|row| (row[column].to_string(), row[0].to_string()));
+        assert_eq!(calls(target, &tools), expected.into(), "{target}");
+    }
+}
+
+#[test]
+#[ignore = "needs tooling/ installed"]
+fn a_tool_the_server_adds_changes_no_method_of_another_tool() {
+    let listed = ["call_tool", "get-order", "refund"];
+    for target in TARGETS {
+        let before: BTreeMap<_, _> = calls(target, &named(listed)).into_iter().collect();
+        for added in ["CallTool", "get_order"] {
+            let after = calls(target, &named(listed.into_iter().chain([added])));
+            for (method, tool) in after.iter().filter(|(method, _)| !method.is_empty()) {
+                let called = before.get(method).unwrap_or(tool);
+                assert_eq!(
+                    called, tool,
+                    "{target}: {method}, once the server adds {added}"
+                );
+            }
+        }
     }
 }
 

@@ -10,6 +10,7 @@ use crate::names::{
 use crate::schema::{self, Kind, Literal, LiteralKind, Parsed};
 use crate::share::{
     Catalog, DeclarationId, Declarations, EXPORT_NAMES, Field, Merged, Rest, Returns, Scope, Type,
+    no_such_tool,
 };
 use crate::tools::{
     Refusal, Tool, Tools, description_lines, encode_tools, paragraphs, plain, section, summary,
@@ -669,7 +670,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     let fields = fields
         .flat_map(|shape| &shape.named)
         .map(|field| field.name.as_str());
-    let members = methods.iter().map(String::as_str).chain(fields);
+    let members = methods.iter().flatten().map(String::as_str).chain(fields);
     let members: Vec<&str> = members.chain([class.as_str()]).collect();
     let shadowed = members
         .iter()
@@ -689,24 +690,35 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     };
     let alias = format!("{}TypeAlias", spelling.typing);
     let mut exports: [Vec<String>; 4] = Default::default();
-    let no_such_tool = quoted(&format!(
-        ": {}",
-        catalog.no_such_tool(methods.iter().map(String::as_str), "**")
-    ));
+    let calls = catalog.tools.iter().zip(&methods);
+    let calls = calls.map(|((name, tool), method)| match method {
+        Some(method) => format!("{method}({})", catalog.arguments(tool, "**")),
+        None => {
+            let arguments = catalog.arguments(tool, "");
+            format!("caller.call_tool({}, {arguments})", quoted(name))
+        }
+    });
+    let by_name = if methods.contains(&None) {
+        "; a tool with no method is called by its own name on the caller"
+    } else {
+        ""
+    };
+    let no_such_tool = quoted(&format!(": {}{by_name}", no_such_tool(calls)));
     let mut body = vec![format!(
-        "class {class}:\n    def __init__(self, caller: Caller) -> None:\n        self._caller = caller\n\n    def __getattr__(self, name: _builtins.str) -> _typing.Any:\n        tool = name if name in _METHODS else _named(name, _METHODS)\n        if tool is None:\n            raise _builtins.AttributeError(name + {no_such_tool})\n        return _builtins.getattr(self, _METHODS[tool])"
+        "class {class}:\n    def __init__(self, caller: Caller) -> None:\n        self._caller = caller\n\n    def __getattr__(self, name: _builtins.str) -> _typing.Any:\n        tool = name if name in _SHAPES else _named(name, _SHAPES)\n        if tool not in _METHODS:\n            raise _builtins.AttributeError(name + {no_such_tool})\n        return _builtins.getattr(self, _METHODS[tool])"
     )];
     let mut declared = vec![format!(
         "class {class}:\n    def __init__(self, caller: Caller) -> None: ..."
     )];
     let mut docs = Vec::new();
     for ((name, tool), method) in catalog.tools.iter().zip(&methods) {
-        let prefix = type_identifier(name);
         for &id in tool.shapes().flat_map(|shape| &shape.declared) {
             if catalog.declarations[id].cyclic {
                 emitter.emit(id);
             }
         }
+        let Some(method) = method else { continue };
+        let prefix = type_identifier(name);
         let (input, arguments) = emitter.input(&tool.input.value, &format!("{prefix}Input"));
         let output = format!("{prefix}Output");
         let returns = tool
@@ -757,11 +769,11 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     };
     let listed = quoted(&encode_tools(tools));
     let listed = format!("TOOLS: {tools_type} = _json.loads({listed})");
-    let entries: Vec<String> = catalog
-        .tools
-        .keys()
-        .zip(&methods)
-        .map(|(tool, method)| format!("{}: {}", quoted(tool), quoted(method)))
+    let entries = catalog.tools.keys().zip(&methods);
+    let entries: Vec<String> = entries
+        .filter_map(|(tool, method)| {
+            Some(format!("{}: {}", quoted(tool), quoted(method.as_ref()?)))
+        })
         .collect();
     let methods = format!(
         "_SERVER = {}\n_METHODS: _builtins.dict[_builtins.str, _builtins.str] = {{{}}}\n\n{NAMED}",
