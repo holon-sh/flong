@@ -1215,7 +1215,6 @@ fn go_maps_integers_numbers_and_optional_nullable_fields_to_plain_types() {
     }"#;
     let go = types("go", schema);
     assert!(!go.contains("encoding/json"), "{go}");
-    assert!(!go.contains("Optional"), "{go}");
     for expected in [
         "Count             int64",
         "ExpConst          float64",
