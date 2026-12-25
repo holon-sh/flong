@@ -1,29 +1,17 @@
 use crate::hints::Hints;
 use crate::json::{Malformed, Reader, Value};
-use crate::tools::Refusal;
+use crate::tools::{Listed, Refusal};
 
 type Read<T> = Result<T, Malformed>;
-
-#[derive(Default)]
-pub struct Tool {
-    pub name: String,
-    pub description: Option<String>,
-    pub input: Option<Value>,
-    pub output: Option<Value>,
-    pub embeds: bool,
-    pub hints: Hints,
-    /// Whether the server requires a client to call the tool as an MCP task.
-    pub task: bool,
-}
 
 pub struct Generate {
     pub target: String,
     pub name: String,
-    pub tools: Vec<Tool>,
+    pub tools: Vec<Listed>,
 }
 
 pub enum Request {
-    Check(Vec<Tool>),
+    Check(Vec<Listed>),
     Generate(Generate),
 }
 
@@ -51,7 +39,7 @@ pub fn request(bytes: &[u8]) -> Result<Request, Refusal> {
     Ok(request.ok_or(reader.malformed())?)
 }
 
-fn tools(reader: &mut Reader) -> Read<Vec<Tool>> {
+fn tools(reader: &mut Reader) -> Read<Vec<Listed>> {
     let mut tools = Vec::new();
     reader.array(|reader| {
         tools.push(tool(reader)?);
@@ -61,17 +49,17 @@ fn tools(reader: &mut Reader) -> Read<Vec<Tool>> {
 }
 
 /// Reads a [Tool](https://modelcontextprotocol.io/specification/2025-11-25/schema#tool) as `tools/list` returns it.
-fn tool(reader: &mut Reader) -> Read<Tool> {
-    let mut tool = Tool::default();
+fn tool(reader: &mut Reader) -> Read<Listed> {
+    let (mut name, mut tool) = Listed::default();
     reader.object(|reader, key| {
         match key.as_str() {
-            "name" => tool.name = reader.string()?,
+            "name" => name = reader.string()?,
             "description" => {
                 if let Value::String(text) = &mut reader.value()? {
                     tool.description = Some(std::mem::take(text));
                 }
             }
-            "inputSchema" => tool.input = Some(reader.value()?),
+            "inputSchema" => tool.input = reader.value()?,
             "outputSchema" => tool.output = Some(reader.value()?),
             // Reads the hints of [ToolAnnotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations), each a boolean. A hint of another type is not given.
             "annotations" => {
@@ -101,7 +89,7 @@ fn tool(reader: &mut Reader) -> Read<Tool> {
         Ok(())
     })?;
     tool.embeds = std::mem::take(&mut reader.embeds);
-    Ok(tool)
+    Ok((name, tool))
 }
 
 fn generate(reader: &mut Reader) -> Read<Generate> {
