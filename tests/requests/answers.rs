@@ -59,6 +59,10 @@ fn a_request_that_breaks_a_rule_is_refused() {
         ("tools null", generate("go", "x", "null")),
         ("unknown member", generate("go", "x", r#"[], "app": "a""#)),
         (
+            "reserved that is one name",
+            generate("go", "x", r#"[], "reserved": "tools""#),
+        ),
+        (
             "no target",
             r#"{"generate": {"name": "x", "tools": []}}"#.into(),
         ),
@@ -115,6 +119,28 @@ fn generate_keeps_the_last_tool_of_a_name() {
     let generated = |tools: String| files(&generate("go", "x", &tools));
     let repeated = generated(format!("[{first}, {second}]"));
     assert_eq!(repeated, generated(format!("[{second}]")));
+}
+
+#[test]
+fn a_reserved_name_changes_neither_typescript_nor_the_listed_tools() {
+    let tools = r#"[{"name": "tasks", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object", "properties": {"done": {"type": "boolean"}}}}]"#;
+    let reserving = format!(r#"{tools}, "reserved": ["tasks", "Tasks"]"#);
+    let generated = |target, tools: &str| files(&generate(target, "x", tools));
+    assert_eq!(
+        generated("typescript", &reserving),
+        generated("typescript", tools)
+    );
+    for (target, file, list) in [
+        ("python", "__init__.py", "\nTOOLS: "),
+        ("go", "client.go", "\nvar Tools = "),
+    ] {
+        let listed = |tools: &str| {
+            let generated = generated(target, tools);
+            let (_, listed) = generated[file].split_once(list).unwrap();
+            listed.split("\n\n").next().map(String::from)
+        };
+        assert_eq!(listed(&reserving), listed(tools), "{target}");
+    }
 }
 
 #[test]

@@ -25,8 +25,10 @@ def check(tools: Sequence[Tool]) -> list[Finding]:
     return [Finding(**finding) for finding in json.loads(_run({"check": tools}))]
 
 
-def generate(target: Target, name: str, tools: Sequence[Tool]) -> dict[str, str]:
-    files: dict[str, str] = json.loads(_run({"generate": {"target": target, "name": name, "tools": tools}}))
+def generate(target: Target, name: str, tools: Sequence[Tool], reserved: Sequence[str] = ()) -> dict[str, str]:
+    """No tool gets a Python or Go method whose name is in `reserved`."""
+    request = {"target": target, "name": name, "tools": tools, "reserved": reserved}
+    files: dict[str, str] = json.loads(_run({"generate": request}))
     return files
 
 

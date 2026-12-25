@@ -28,6 +28,12 @@ export function check(tools: readonly object[]): Finding[] {
   return JSON.parse(answer({ check: tools }));
 }
 
-export function generate(target: Target, name: string, tools: readonly object[]): Record<string, string> {
-  return JSON.parse(answer({ generate: { target, name, tools } }));
+/** No tool gets a Python or Go method whose name is in `reserved`. */
+export function generate(
+  target: Target,
+  name: string,
+  tools: readonly object[],
+  reserved: readonly string[] = [],
+): Record<string, string> {
+  return JSON.parse(answer({ generate: { target, name, tools, reserved } }));
 }

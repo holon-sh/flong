@@ -199,6 +199,7 @@ impl Tool {
 pub struct Catalog {
     pub tools: BTreeMap<String, Tool>,
     pub declarations: Declarations,
+    reserved: Vec<String>,
 }
 
 /// What a tool's method resolves to, `T` standing for the tool's output schema.
@@ -234,10 +235,12 @@ impl<T> Returns<T> {
 
 impl Catalog {
     /// Each tool's method, named by `name` from the tool's own name. A tool has none where another tool would get
-    /// the same name, or the client uses the name itself: a tool the server adds never changes what a method calls.
+    /// the same name, the client uses the name itself, or the request reserves it: a tool the server adds never
+    /// changes what a method calls.
     pub fn methods(&self, name: fn(&str) -> String) -> Vec<Option<String>> {
         let names: Vec<String> = self.tools.keys().map(|tool| name(tool)).collect();
         let mut taken: Map<&str, usize> = Map::from_iter([("Caller", 1), ("Outputs", 1)]);
+        taken.extend(self.reserved.iter().map(|name| (name.as_str(), 1)));
         for name in &names {
             *taken.entry(name).or_default() += 1;
         }
@@ -285,6 +288,7 @@ pub fn parse_catalog(
     tools: &Tools,
     declares: Declares,
     tagged_inputs: bool,
+    reserved: Vec<String>,
 ) -> Result<Catalog, Refusal> {
     let mut cyclic = Vec::new();
     let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
@@ -323,6 +327,7 @@ pub fn parse_catalog(
     Ok(Catalog {
         tools,
         declarations,
+        reserved,
     })
 }
 
