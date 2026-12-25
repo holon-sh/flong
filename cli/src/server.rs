@@ -2,7 +2,7 @@ use std::env;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{self, BufRead, BufReader, Write};
-use std::process::{ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -414,6 +414,51 @@ fn send(stdin: &mut ChildStdin, method: &str, message: String) -> Result<(), Box
         .map_err(|_| closed(method))
 }
 
+fn within_grace(mut done: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + GRACE;
+    while Instant::now() < end {
+        if done() {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    false
+}
+
+/// Prints the ids of the processes under `$0`. Not every Linux image has `pgrep`.
+const BELOW: &str = r#"
+below() {
+    for child in $(pgrep -P "$1" || cat /proc/"$1"/task/*/children); do echo "$child"; below "$child"; done
+}
+below "$0""#;
+
+/// Waits for the server to end, then sends SIGTERM, then SIGKILL. The shell that
+/// ran the command may still be in front of the server, and passes no signal on.
+fn stop(mut server: Child) {
+    let id = server.id().to_string();
+    let mut ended = || !matches!(server.try_wait(), Ok(None));
+    if within_grace(&mut ended) {
+        return;
+    }
+    let sh =
+        |script: &str, argument: &str| Command::new("sh").args(["-c", script, argument]).output();
+    let below = sh(BELOW, &id).map(|found| String::from_utf8_lossy(&found.stdout).into_owned());
+    let below = below.unwrap_or_default();
+    let sent = |signal: &str, ids: &str| {
+        let each =
+            format!("for id in $0; do kill -{signal} $id && sent=true; done; ${{sent:-false}}");
+        sh(&each, ids).is_ok_and(|sent| sent.status.success())
+    };
+    sent("TERM", &format!("{id} {below}"));
+    if !within_grace(|| ended() && !sent("0", &below)) {
+        // The shell goes first, so that it starts nothing in place of what ends. `kill` does
+        // nothing once the shell has been waited for, when its id can be another process's.
+        let _ = server.kill();
+        sent("KILL", &below);
+    }
+    let _ = server.wait();
+}
+
 fn list_command(command: &str) -> Result<(Tools, String), Box<dyn Error>> {
     let mut child = Command::new("sh")
         .args(["-c", command])
@@ -434,12 +479,7 @@ fn list_command(command: &str) -> Result<(Tools, String), Box<dyn Error>> {
     };
     let listed = list(&mut transport);
     drop(transport);
-    let stop = Instant::now() + GRACE;
-    while child.try_wait()?.is_none() && Instant::now() < stop {
-        thread::sleep(Duration::from_millis(10));
-    }
-    child.kill()?;
-    child.wait()?;
+    stop(child);
     listed
 }
 

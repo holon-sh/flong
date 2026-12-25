@@ -350,6 +350,48 @@ fn a_server_that_cannot_be_listed_is_named_and_nothing_is_written() {
 }
 
 #[test]
+fn a_command_that_goes_on_after_its_stdin_closed_is_asked_to_stop_and_then_killed() {
+    let project = Project::new("stopped", &[]);
+    project.program(
+        "lingers",
+        "trap 'touch cleaned-up' TERM\necho $$ > pid\nfor tick in $(seq 200); do sleep 0.1; done",
+    );
+    // The shell stays in front, and the tools are listed once `lingers` is ready for SIGTERM.
+    let ready = "until test -e pid; do sleep 0.1; done";
+    let lists = format!("orders=./lingers & {ready}; python3 '{SERVER}' stdio; wait");
+    let ended = "\"$0\" check -s \"$1\" && test -e cleaned-up && ! kill -0 \"$(cat pid)\"";
+    let ended = Command::new("sh")
+        .args(["-c", ended, env!("CARGO_BIN_EXE_flong"), &lists])
+        .current_dir(&project.0)
+        .output()
+        .unwrap();
+    assert!(ended.status.success(), "{ended:?}");
+}
+
+#[test]
+fn a_command_can_read_from_the_terminal() {
+    const ANSWERS: &str = r#"import os, pty, sys
+flong, terminal = pty.fork()
+if not flong:
+    os.execv(sys.argv[1], sys.argv[1:])
+os.write(terminal, b"an answer\n")
+try:
+    while os.read(terminal, 1024):
+        pass
+except OSError:
+    pass
+sys.exit(os.waitpid(flong, 0)[1] != 0)"#;
+    let asks = format!("orders=read answer < /dev/tty; exec python3 '{SERVER}' stdio");
+    let listed = Command::new("python3")
+        .args(["-c", ANSWERS, env!("CARGO_BIN_EXE_flong")])
+        .args(["check", "-s", &asks])
+        .env("TERM", "xterm")
+        .output()
+        .unwrap();
+    assert!(listed.status.success(), "{listed:?}");
+}
+
+#[test]
 fn a_command_has_time_to_finish_once_its_tools_are_listed() {
     let project = Project::new("finish", &[("go.mod", GO_MOD)]);
     let finished = project.0.join("finished");
@@ -358,6 +400,25 @@ fn a_command_has_time_to_finish_once_its_tools_are_listed() {
     assert!(
         finished.exists(),
         "the command was stopped before it finished"
+    );
+}
+
+#[test]
+fn a_server_that_ended_is_not_waited_for_where_sigchld_is_ignored() {
+    const IGNORES: &str = "import os, signal, sys
+signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+os.execv(sys.argv[1], sys.argv[1:])";
+    let started = Instant::now();
+    let listed = Command::new("python3")
+        .args(["-c", IGNORES, env!("CARGO_BIN_EXE_flong"), "check", "-s"])
+        .arg(command("orders", ""))
+        .output()
+        .unwrap();
+    let ended = started.elapsed();
+    // Three steps end a server, and each waits 3 seconds for one that it cannot see end.
+    assert!(
+        listed.status.success() && ended.as_secs() < 9,
+        "{listed:?} after {ended:?}"
     );
 }
 
