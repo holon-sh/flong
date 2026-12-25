@@ -3,8 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::json::{Object, Value, encode};
 use crate::schema::unresolved;
-use crate::tools::{Refusal, Tool, decode_tool, plain};
-use crate::wire;
+use crate::tools::{Listed, Refusal, decode_tool, plain};
 
 /// Each finding links to a section of the specification, in most cases of the [MCP schema](https://modelcontextprotocol.io/specification/2025-11-25/schema).
 const SPEC: &str = "https://modelcontextprotocol.io/specification/2025-11-25";
@@ -14,8 +13,8 @@ const SPEC: &str = "https://modelcontextprotocol.io/specification/2025-11-25";
 /// beside it allow.
 pub const DEGRADING: [&str; 2] = ["distinct-name", "resolved-reference"];
 
-pub fn check(listed: Vec<wire::Tool>) -> Result<String, Refusal> {
-    let tools: Vec<(String, Tool)> = listed
+pub fn check(listed: Vec<Listed>) -> Result<String, Refusal> {
+    let tools: Vec<Listed> = listed
         .into_iter()
         .map(decode_tool)
         .collect::<Result<_, _>>()?;
