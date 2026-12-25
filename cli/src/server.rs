@@ -453,18 +453,38 @@ fn within_grace(mut done: impl FnMut() -> bool) -> bool {
 /// The stdio server that is running.
 static SERVER: Mutex<Option<Child>> = Mutex::new(None);
 
-/// Waits for the server to end, then sends it SIGTERM, then SIGKILL.
+/// Prints the ids of the process `$0` and of what it started. Not every Linux image has `pgrep`.
+const FAMILY: &str = r#"
+family() {
+    echo "$1"
+    for child in $(pgrep -P "$1" || cat /proc/"$1"/task/*/children); do family "$child"; done
+}
+family "$0""#;
+
+/// Waits for the server to end, then sends SIGTERM, then SIGKILL. The shell that
+/// ran the command may still be in front of the server, and passes no signal on.
 fn stop() {
     let mut running = SERVER.lock().expect("the server is not poisoned");
     let Some(mut server) = running.take() else {
         return;
     };
-    let terminate = format!("kill {}", server.id());
-    let mut ended = || within_grace(|| !matches!(server.try_wait(), Ok(None)));
-    if !ended() {
-        let _ = Command::new("sh").args(["-c", &terminate]).status();
-        ended();
+    let id = server.id().to_string();
+    let mut ended = || !matches!(server.try_wait(), Ok(None));
+    if within_grace(&mut ended) {
+        return;
     }
+    let sh =
+        |script: &str, argument: &str| Command::new("sh").args(["-c", script, argument]).output();
+    let family = sh(FAMILY, &id).map(|found| String::from_utf8_lossy(&found.stdout).into_owned());
+    let family = family.unwrap_or(id);
+    let sent = |signal: &str| {
+        let each =
+            format!("for id in $0; do kill -{signal} $id && sent=true; done; ${{sent:-false}}");
+        sh(&each, &family).is_ok_and(|sent| sent.status.success())
+    };
+    sent("TERM");
+    within_grace(|| ended() && !sent("0"));
+    sent("KILL");
     let _ = server.kill();
     let _ = server.wait();
 }
