@@ -163,9 +163,9 @@ fn findings(name: &str, tools: impl Display) -> Result<Vec<BTreeMap<String, Stri
 }
 
 pub fn check_servers(servers: &[Server]) -> Result<String, Failure> {
-    let mut count = 0;
+    let mut total = 0;
     for server in servers {
-        let Listed { name, tools } = server.list()?;
+        let Listed { name, tools, count } = server.list()?;
         let found = findings(&name, &tools)?;
         let mut stdout = std::io::stdout().lock();
         for finding in &found {
@@ -176,13 +176,10 @@ pub fn check_servers(servers: &[Server]) -> Result<String, Failure> {
                 .map_err(|error| format!("writing the findings: {error}"))?;
         }
         let findings = shell::count(found.len(), "finding");
-        shell::status(
-            "Checked",
-            format_args!("{name}: {}, {findings}", tools.count()),
-        );
-        count += found.len();
+        shell::status("Checked", format_args!("{name}: {count}, {findings}"));
+        total += found.len();
     }
-    Ok(format!("Found {}", shell::count(count, "finding")))
+    Ok(format!("Found {}", shell::count(total, "finding")))
 }
 
 pub fn usable(name: &str) -> Result<(), Failure> {
@@ -208,7 +205,7 @@ pub fn generate(dir: &Path, servers: &[Server], strict: bool) -> Result<String, 
     let clients = dir.join("clients");
     let (mut files, mut generated, mut directories) = (Vec::new(), Vec::new(), BTreeSet::new());
     let mut read_past = Vec::new();
-    for Listed { name, tools } in &listed {
+    for Listed { name, tools, count } in &listed {
         if !directories.insert(directory(name)) {
             return Err(format!("{name}: named twice").into());
         }
@@ -222,7 +219,7 @@ pub fn generate(dir: &Path, servers: &[Server], strict: bool) -> Result<String, 
         }
         let directory = clients.join(directory(name));
         let shown = directory.strip_prefix(".").unwrap_or(&directory);
-        generated.push(format!("{} from {}", shown.display(), tools.count()));
+        generated.push(format!("{} from {count}", shown.display()));
         for language in &languages {
             for (file, text) in
                 client(language, name, tools).map_err(|failure| failure.within(name))?
