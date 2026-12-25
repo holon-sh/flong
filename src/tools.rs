@@ -23,6 +23,7 @@ pub struct Tool {
     pub hints: Hints,
     /// Whether the server requires a client to call the tool as an MCP task.
     pub task: bool,
+    pub file_module: Option<String>,
 }
 
 /// A tool under its name.
@@ -131,12 +132,21 @@ pub fn summary(tool: &Tool) -> Option<String> {
 
 /// The notes of a tool's arguments, and of its result.
 pub fn notes(tool: &Tool) -> [Vec<Note>; 2] {
-    [Some(&tool.input), tool.output.as_ref()].map(|schema| {
+    let input = (Some(&tool.input), tool.file_module.is_some());
+    [input, (tool.output.as_ref(), false)].map(|(schema, files)| {
         let mut notes = Vec::new();
         if let Some(schema) = schema {
             let rebased = tool.embeds.then(|| rebased(schema));
             let schema = rebased.as_ref().unwrap_or(schema);
-            walk(schema, schema, "", 0, &mut BTreeSet::new(), &mut notes);
+            walk(
+                schema,
+                schema,
+                files,
+                "",
+                0,
+                &mut BTreeSet::new(),
+                &mut notes,
+            );
         }
         notes
     })
@@ -164,6 +174,7 @@ pub fn plain(line: &str) -> String {
 fn walk<'v>(
     root: &'v Value,
     schema: &'v Value,
+    files: bool,
     path: &str,
     depth: usize,
     followed: &mut BTreeSet<&'v str>,
@@ -196,8 +207,11 @@ fn walk<'v>(
             }),
         }
     }
+    if files && schema.contains_key("x-mcp-file") {
+        return;
+    }
     if let Some(target) = referenced(root, schema, followed) {
-        walk(root, target, path, depth + 1, followed, notes);
+        walk(root, target, files, path, depth + 1, followed, notes);
     }
     if let Some(Value::Object(properties)) = schema.get("properties") {
         for (name, value) in properties {
@@ -206,15 +220,15 @@ fn walk<'v>(
             } else {
                 format!("{path}.{name}")
             };
-            walk(root, value, &path, depth + 1, followed, notes);
+            walk(root, value, files, &path, depth + 1, followed, notes);
         }
     }
     if let Some(items) = schema.get("items") {
         let path = format!("{path}[]");
-        walk(root, items, &path, depth + 1, followed, notes);
+        walk(root, items, files, &path, depth + 1, followed, notes);
     }
     for branch in branches(schema) {
-        walk(root, branch, path, depth + 1, followed, notes);
+        walk(root, branch, files, path, depth + 1, followed, notes);
     }
 }
 

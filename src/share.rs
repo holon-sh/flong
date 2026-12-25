@@ -21,6 +21,7 @@ pub enum Type {
     Number,
     Boolean,
     Null,
+    File(String),
     Literal(Literal),
     Array(Box<Type>),
     Tuple {
@@ -94,7 +95,7 @@ impl Index<DeclarationId> for Declarations {
 }
 
 impl Declarations {
-    fn expanded<'t>(&'t self, value: &'t Type) -> &'t Type {
+    pub fn expanded<'t>(&'t self, value: &'t Type) -> &'t Type {
         match value.unwrapped() {
             Type::Declared(id) => self[*id].value.unwrapped(),
             value => value,
@@ -293,9 +294,10 @@ pub fn parse_catalog(
             tool.embeds,
             &mut cyclic,
             tagged_inputs,
+            tool.file_module.as_deref(),
         )?);
         if let Some(output) = &tool.output {
-            outputs.push(parse_shape(output, tool.embeds, &mut cyclic, false)?);
+            outputs.push(parse_shape(output, tool.embeds, &mut cyclic, false, None)?);
         }
     }
     let mut declarations = Declarations::default();
@@ -482,6 +484,7 @@ impl<'s> Sharing<'s> {
             Kind::Number => Type::Number,
             Kind::Boolean => Type::Boolean,
             Kind::Null => Type::Null,
+            Kind::File(module) => Type::File(module.clone()),
             Kind::Literal(literal) => Type::Literal(literal.clone()),
             Kind::Array(item) => Type::Array(Box::new(self.rewrite(item))),
             Kind::Tuple { prefix, min, rest } => Type::Tuple {

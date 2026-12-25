@@ -1039,6 +1039,18 @@ Attributes:
 }
 
 #[test]
+fn a_file_argument_is_documented_without_the_members_of_its_schema() {
+    let file = r#"{"type": "object", "x-mcp-file": {}, "description": "A PDF.", "properties": {"id": {"type": "string", "minLength": 1}}}"#;
+    let tools = format!(r#"{}, "fileModule": "uploads""#, tool(&property(file)));
+    for target in TARGETS {
+        let text: String = files(&generate(target, "x", &tools))
+            .into_values()
+            .collect();
+        assert!(text.contains("A PDF.") && !text.contains("p.id"), "{text}");
+    }
+}
+
+#[test]
 fn a_types_limits_are_written_where_it_is_declared() {
     let schema = r##"{"type": "object", "minProperties": 1, "properties": {"again": {"$ref": "#"}, "even": {"$ref": "#/$defs/Even"}, "filter": {"$ref": "#/$defs/Filter"}, "flight": {"$ref": "#/$defs/Flight"}}, "$defs": {
         "Count": {"type": "integer", "exclusiveMinimum": 0},

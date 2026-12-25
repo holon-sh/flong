@@ -132,6 +132,9 @@ fn write_type(out: &mut String, value: &Type, scope: Side) {
         Type::Integer | Type::Number => out.push_str("number"),
         Type::Boolean => out.push_str("boolean"),
         Type::Null => out.push_str("null"),
+        Type::File(module) => {
+            let _ = write!(out, "import({}).File", quoted(module));
+        }
         Type::Literal(Literal {
             kind: LiteralKind::Composite,
             ..

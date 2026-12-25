@@ -93,22 +93,28 @@ fn tool(reader: &mut Reader) -> Read<Listed> {
 }
 
 fn generate(reader: &mut Reader) -> Read<Generate> {
-    let (mut target, mut name, mut listed) = (None, None, None);
+    let (mut target, mut name, mut listed, mut file_module) = (None, None, None, None);
     reader.object(|reader, key| {
         match key.as_str() {
             "target" => target = Some(reader.string()?),
             "name" => name = Some(reader.string()?),
             "tools" => listed = Some(tools(reader)?),
+            "fileModule" => file_module = Some(reader.string()?),
             _ => return Err(reader.malformed()),
         }
         Ok(())
     })?;
     match (target, name, listed) {
-        (Some(target), Some(name), Some(tools)) => Ok(Generate {
-            target,
-            name,
-            tools,
-        }),
+        (Some(target), Some(name), Some(mut tools)) => {
+            for (_, tool) in &mut tools {
+                tool.file_module = file_module.clone();
+            }
+            Ok(Generate {
+                target,
+                name,
+                tools,
+            })
+        }
         _ => Err(reader.malformed()),
     }
 }
