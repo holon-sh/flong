@@ -470,9 +470,8 @@ fn list_command(command: &str) -> Result<(Tools, String), Box<dyn Error>> {
             Stdio::inherit()
         })
         .spawn()?;
-    if let Some(stderr) = child.stderr.take() {
-        shell::forward(stderr, false);
-    }
+    let stderr = child.stderr.take();
+    let forwarding = stderr.map(|stderr| shell::forward(stderr, false));
     let mut transport = Transport::Process {
         stdin: child.stdin.take().expect("stdin is piped"),
         stdout: BufReader::new(limited(child.stdout.take().expect("stdout is piped"))),
@@ -480,6 +479,9 @@ fn list_command(command: &str) -> Result<(Tools, String), Box<dyn Error>> {
     let listed = list(&mut transport);
     drop(transport);
     stop(child);
+    if let Some(forwarding) = forwarding {
+        within_grace(|| forwarding.is_finished());
+    }
     listed
 }
 
