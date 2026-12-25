@@ -343,8 +343,9 @@ fn a_command_that_goes_on_after_its_stdin_closed_is_asked_to_stop_and_then_kille
         "lingers",
         "trap 'touch cleaned-up' TERM\necho $$ > pid\nfor tick in $(seq 200); do sleep 0.1; done",
     );
-    // A shell stays in front of a command that is not its last.
-    let lists = format!("orders=python3 '{SERVER}' stdio; ./lingers; true");
+    // The shell stays in front, and the tools are listed once `lingers` is ready for SIGTERM.
+    let ready = "until test -e pid; do sleep 0.1; done";
+    let lists = format!("orders=./lingers & {ready}; python3 '{SERVER}' stdio; wait");
     let ended = "\"$0\" check -s \"$1\" && test -e cleaned-up && ! kill -0 \"$(cat pid)\"";
     let ended = Command::new("sh")
         .args(["-c", ended, env!("CARGO_BIN_EXE_flong"), &lists])
