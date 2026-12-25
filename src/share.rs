@@ -289,6 +289,7 @@ pub fn parse_catalog(
     declares: Declares,
     tagged_inputs: bool,
     reserved: Vec<String>,
+    structured: bool,
 ) -> Result<Catalog, Refusal> {
     let mut cyclic = Vec::new();
     let (mut inputs, mut outputs) = (Vec::new(), Vec::new());
@@ -317,7 +318,7 @@ pub fn parse_catalog(
         .zip(inputs)
         .map(|((name, tool), input)| {
             let returns = match tool.output.as_ref().and_then(|_| outputs.next()) {
-                Some(output) if one_string(&output) => Returns::Result(output),
+                Some(output) if !structured && one_string(&output) => Returns::Result(output),
                 Some(output) => Returns::Structured(output),
                 None => Returns::Content,
             };
