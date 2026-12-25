@@ -167,15 +167,3 @@ import { check, generate } from "@holon-sh/flong";
 const files = generate("go", "orders", tools); // { "client.go": ..., "types.go": ... }
 const findings = check(tools); // [{ rule: "output-schema", tool: "get_order", message: "get_order: has no outputSchema", spec: "https://modelcontextprotocol.io/..." }, ...]
 ```
-
-### A tool whose output is one string
-
-A method answers its tool's structured content, except for a tool whose output is a single string field, whose method answers the whole result. To get the structured content from that tool too, pass `structured=True`, which in TypeScript is the last argument:
-
-```python
-files = generate("python", "orders", tools, structured=True)
-```
-
-```ts
-const files = generate("typescript", "orders", tools, [], true);
-```

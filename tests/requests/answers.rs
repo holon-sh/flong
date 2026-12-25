@@ -1203,7 +1203,7 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
     // Programs read a result through its content blocks before its declared
     // type, so a tool whose output is a single string field, however the
     // schema composes it, resolves to the whole result. Any other output
-    // resolves to its structured content.
+    // resolves to its structured content, as each does when the request asks.
     let text = r#"{"type": "string"}"#;
     for (content, rest, whole) in [
         (text, "", true),
@@ -1237,9 +1237,12 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
         let output =
             format!(r#"{{"type": "object", "properties": {{"content": {content}}}{rest}}}"#);
         let tools = format!(r#"[{{"name": "t", "inputSchema": {{}}, "outputSchema": {output}}}]"#);
-        let index = &files(&generate("typescript", "x", &tools))["index.d.mts"];
-        let resolves = index.contains("  t: ContentResult & { structuredContent: ");
-        assert_eq!(resolves, whole, "{output}: {index}");
+        for (asks, whole) in [("", whole), (r#", "structured": true"#, false)] {
+            let request = generate("typescript", "x", &format!("{tools}{asks}"));
+            let index = &files(&request)["index.d.mts"];
+            let resolves = index.contains("  t: ContentResult & { structuredContent: ");
+            assert_eq!(resolves, whole, "{output}{asks}: {index}");
+        }
     }
 }
 

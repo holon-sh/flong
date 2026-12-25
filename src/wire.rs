@@ -11,7 +11,7 @@ pub struct Generate {
     /// Method names the caller's own client class uses. A tool whose Python or Go method would have one of them has
     /// no method.
     pub reserved: Vec<String>,
-    /// Whether a tool whose output is a single string field also resolves to its structured content.
+    /// Whether a tool whose output is a single string field resolves to its structured content, as every other does.
     pub structured: bool,
 }
 
@@ -107,12 +107,10 @@ fn generate(reader: &mut Reader) -> Read<Generate> {
             "tools" => listed = Some(list(reader, tool)?),
             "fileModule" => file_module = Some(reader.string()?),
             "reserved" => reserved = list(reader, Reader::string)?,
-            "structured" => {
-                structured = match reader.value()? {
-                    Value::Bool(structured) => structured,
-                    _ => return Err(reader.malformed()),
-                }
-            }
+            "structured" => match reader.value()? {
+                Value::Bool(value) => structured = value,
+                _ => return Err(reader.malformed()),
+            },
             _ => return Err(reader.malformed()),
         }
         Ok(())
