@@ -377,6 +377,37 @@ sys.exit(os.waitpid(flong, 0)[1] != 0)"#;
 }
 
 #[test]
+#[ignore = "waits as long as flong does"]
+fn a_server_that_never_answers_is_named_and_stopped() {
+    let project = Project::new("silent", &[]);
+    let pid = project.0.join("pid");
+    let command = format!("echo $$ > '{}'; exec sleep 1000", pid.display());
+    let server = HttpServer::start("silent");
+    // Lists its tools before the limit, and ends after it.
+    let ends_late = format!("trap '' TERM; sleep 296; python3 '{SERVER}' stdio; exec sleep 60");
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            flong(&["check", "-s", &format!("orders={ends_late}")], &[]).exits(0);
+        });
+        for source in [&command, &server.1] {
+            scope.spawn(move || {
+                let named = format!("orders={source}");
+                flong(&["check", "-s", &named], &[("ORDERS_MCP_TOKEN", "right")])
+                    .exits(2)
+                    .names(source);
+            });
+        }
+    });
+    let left = Command::new("sh")
+        .args(["-c", "kill -0 $(cat pid)"])
+        .current_dir(&project.0)
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(!left.success(), "{command} was left running");
+}
+
+#[test]
 fn a_command_has_time_to_finish_once_its_tools_are_listed() {
     let project = Project::new("finish", &[("go.mod", GO_MOD)]);
     let finished = project.0.join("finished");
