@@ -97,7 +97,7 @@ function plain(request: any): string {
 // Claude Code shows a session the first 2 KB of a command's output once it passes 30,000 characters and files the
 // rest, which a session standing in for the model may not read. A longer request is printed in parts, one a
 // command, cut after a line where one ends near the limit. The parts joined are the request, to the character.
-const PART = Number(process.env.RELAY_PART_CHARS ?? 7500);
+const PART = Number(process.env.RELAY_PART_CHARS ?? 6000);
 const partsOf = (text: string): string[] => {
   const parts: string[] = [];
   for (let at = 0; at < text.length; ) {
