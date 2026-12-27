@@ -29,5 +29,13 @@ relay = lambda i: f"{folder}/relay-{tag}-{i}"
 for i in answers:
     if os.path.exists(relay(i)): sys.exit(f"{relay(i)} exists: pass {tag} has been started; give another pass")
 brief = subprocess.run(["node", "src/session-relay.mts", "judge-brief", "/LANEDIR", "77777"], capture_output=True, text=True, check=True, cwd=arms).stdout
-json.dump({"brief": brief, "lanes": [{"name": f"judge{i}", "dir": relay(i), "episodes": n} for i, n in sorted(answers.items())], "model": alias[judge], "effort": "medium", "agentType": "model-standin"}, open(out, "w"), indent=1)
+json.dump({
+    "brief": brief,
+    "lanes": [{"name": f"judge{i}", "dir": relay(i), "episodes": n} for i, n in sorted(answers.items())],
+    "model": alias[judge],
+    "effort": "medium",
+    "agent_type": "bench-standin",
+    "transcripts_dir": f"{folder}/transcripts-{tag}",
+    "manifest_path": f"{folder}/manifest-{tag}.jsonl",
+}, open(out, "w"), indent=1)
 print(f"{len(answers)} lanes, {len(plan)} answers and as many sessions, {sum(p['claims'] for p in plan)} claims; judge {judge} at medium effort")
