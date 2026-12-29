@@ -640,6 +640,10 @@ func main() {
 	mistyped := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"content":42}`)}
 	_, err = files.Client{Caller: answering{mistyped}}.Read(ctx, files.ReadInput{Path: "a"})
 	check(err != nil, "structured content that is not the declared output fails")
+	asking := &mcp.CallToolResult{}
+	check(json.Unmarshal([]byte(`{"resultType":"input_required","content":[{"type":"text","text":"not yet"}],"inputRequests":{"b":{"method":"elicitation/create","params":{"message":"Which folder?"}},"a":{"method":"elicitation/create","params":{"message":"Sign in.","url":"https://files.example/sign-in"}}}}`), asking) == nil, "the result decodes")
+	_, err = files.Client{Caller: answering{asking}}.Read(ctx, files.ReadInput{Path: "a"})
+	check(err.Error() == "read: input required: not yet: Sign in. https://files.example/sign-in: Which folder?", err.Error())
 	for _, pair := range [][2]string{
 		{`{"kept":null}`, `{"kept":null}`},
 		{`{"kept":"a","note":null}`, `{"kept":"a"}`},
