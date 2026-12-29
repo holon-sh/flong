@@ -376,8 +376,8 @@ func use(sink KitchenSinkInput) {
 	var _ string = sink.All.A
 	var _ *int64 = sink.All.B
 	var _ json.RawMessage = sink.AllConflict
-	var _ *map[string]string = sink.MapOf
-	var _ *map[string]json.RawMessage = sink.OpenObj
+	var _ map[string]string = sink.MapOf
+	var _ map[string]json.RawMessage = sink.OpenObj
 	for node := sink.Cycle; node != nil; node = node.Next {
 		var _ int64 = node.Value
 	}
@@ -388,8 +388,8 @@ func use(sink KitchenSinkInput) {
 		var _ string = extended.Id
 	}
 	var _ *int64 = sink.Nullable
-	_ = (*sink.Files)[0].Id
-	var _ int64 = (*sink.Files)[0].Size
+	_ = sink.Files[0].Id
+	var _ int64 = sink.Files[0].Size
 }
 "#,
     );
@@ -605,7 +605,8 @@ type caller struct{ sent string }
 func (c *caller) CallTool(_ context.Context, params *mcp.CallToolParams) (*mcp.CallToolResult, error) {
 	arguments, err := json.Marshal(params.Arguments)
 	c.sent = params.Name + " " + string(arguments)
-	input, _ := params.Arguments.(orders.GetOrderInput)
+	var input orders.GetOrderInput
+	_ = json.Unmarshal(arguments, &input)
 	return results[input.OrderId], err
 }
 
@@ -650,13 +651,13 @@ func main() {
 		again, err := json.Marshal(input)
 		check(err == nil && string(again) == pair[1], string(again))
 	}
-	nils := notes.UInput{Cells: []*[]json.RawMessage{nil}, More: new([]json.RawMessage), Tree: notes.InputTree{nil}}
+	nils := notes.UInput{Cells: []*[]json.RawMessage{nil}, More: []json.RawMessage{}, Tree: notes.InputTree{nil}}
 	_, err = notes.Client{Caller: caller}.U(ctx, nils)
 	check(err == nil && caller.sent == `u {"cells":[null],"counts":{},"kept":null,"more":[],"tree":[[]]}`, caller.sent)
 	check(nils.Tree[0] == nil, "a call leaves its input as it was")
 	cycle := notes.InputTree{nil}
 	cycle[0] = cycle
-	nils.Again = &cycle
+	nils.Again = cycle
 	_, err = notes.Client{Caller: caller}.U(ctx, nils)
 	check(err != nil, "an input that points back at itself fails")
 	whole := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"sizes":[3.0,1e+16,9007199254740993.0],"rate":1.234567890123456789e-3,"text":"\"3.0"}`)}
@@ -787,7 +788,7 @@ func (caller) CallTool(_ context.Context, params *mcp.CallToolParams) (*mcp.Call
 
 func main() {
 	file, client := uploads.New("q3", "text"), reports.Client{Caller: caller{}}
-	for _, input := range []reports.FileReportInput{{Report: file, Photos: &[]uploads.File{file}, Cover: &file, Logo: &file, Source: file}, {Report: file, Source: "q3", Entry: reports.InputUpload{File: file}, Pages: []any{file}, Named: map[string]any{"a": file}, Titled: []any{file, "q3"}, Open: &map[string]any{"file": file}}} {
+	for _, input := range []reports.FileReportInput{{Report: file, Photos: []uploads.File{file}, Cover: &file, Logo: &file, Source: file}, {Report: file, Source: "q3", Entry: reports.InputUpload{File: file}, Pages: []any{file}, Named: map[string]any{"a": file}, Titled: []any{file, "q3"}, Open: map[string]any{"file": file}}} {
 		if _, err := client.FileReport(context.Background(), input); err != nil {
 			panic(err)
 		}

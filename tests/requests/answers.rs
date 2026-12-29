@@ -552,7 +552,7 @@ fn a_field_that_a_subclass_only_requires_has_the_type_its_base_gives_it() {
         (
             "go",
             r#"["array", "null"]"#,
-            r#"Id []json.RawMessage "json:\"id\" nil:\"null\"""#,
+            r#"Id *[]json.RawMessage "json:\"id\"""#,
         ),
     ] {
         let base = format!(r#"{{"type": "object", "properties": {{"id": {{"type": {id}}}}}}}"#);
@@ -1282,7 +1282,7 @@ fn go_maps_integers_numbers_and_optional_nullable_fields_to_plain_types() {
         "MixedEnum         float64",
         "MixedEnumReversed float64",
         "NegZeroConst      int64",
-        "Note              *string \"json:\\\"note,omitempty\\\"\"",
+        "Note              *string \"json:\\\"note,omitzero\\\"\"",
         "NumOrInt          float64",
         "Total             float64",
     ] {
