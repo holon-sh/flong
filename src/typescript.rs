@@ -112,7 +112,7 @@ fn write_type(out: &mut String, value: &Type, scope: Side) {
         Type::Declared(id) => out.push_str(scope.name(*id)),
         Type::Unknown => out.push_str("unknown"),
         Type::Never => out.push_str("never"),
-        Type::String => out.push_str("string"),
+        Type::String | Type::DateTime => out.push_str("string"),
         Type::Integer | Type::Number => out.push_str("number"),
         Type::Boolean => out.push_str("boolean"),
         Type::Null => out.push_str("null"),

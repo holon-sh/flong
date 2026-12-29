@@ -332,7 +332,7 @@ impl Emitter<'_> {
                 }
             }
             Type::Never => self.typing("Never"),
-            Type::String => self.builtin("str"),
+            Type::String | Type::DateTime => self.builtin("str"),
             Type::Integer => self.builtin("int"),
             Type::Number => self.builtin("float"),
             Type::Boolean => self.builtin("bool"),

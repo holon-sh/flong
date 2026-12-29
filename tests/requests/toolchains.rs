@@ -558,6 +558,7 @@ asyncio.run(main())
 
     let app = Scratch::go("go-calls");
     let nullable = r#"{"type": ["string", "null"]}"#;
+    let date_time = r#"{"type": "string", "format": "date-time"}"#;
     app.write_client("go", "orders", ORDERS);
     app.write_client("go", "files", FILES);
     app.write_client(
@@ -566,9 +567,9 @@ asyncio.run(main())
         &format!(
             r##"[{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"note": {nullable}, "kept": {nullable}}}, "required": ["kept"]}}}},
   {{"name": "u", "inputSchema": {{"type": "object", "$defs": {{"Tree": {{"type": "array", "items": {{"$ref": "#/$defs/Tree"}}}}}},
-    "properties": {{"again": {{"anyOf": [{{"$ref": "#/$defs/Tree"}}, {{"type": "null"}}]}}, "cells": {{"type": "array", "items": {{"type": ["array", "null"]}}}}, "counts": {{"type": "object"}}, "kept": {{"type": ["array", "null"]}}, "more": {{"type": "array"}}, "tree": {{"$ref": "#/$defs/Tree"}}}},
-    "required": ["cells", "counts", "kept", "tree"]}}}},
-  {{"name": "v", "inputSchema": {{"type": "object"}}, "outputSchema": {{"type": "object", "properties": {{"sizes": {{"type": "array", "items": {{"type": "integer"}}}}, "rate": {{}}, "text": {{"type": "string"}}}}, "required": ["sizes", "rate", "text"]}}}}]"##
+    "properties": {{"again": {{"anyOf": [{{"$ref": "#/$defs/Tree"}}, {{"type": "null"}}]}}, "at": {date_time}, "cells": {{"type": "array", "items": {{"type": ["array", "null"]}}}}, "counts": {{"type": "object"}}, "kept": {{"type": ["array", "null"]}}, "more": {{"type": "array"}}, "since": {date_time}, "tree": {{"$ref": "#/$defs/Tree"}}}},
+    "required": ["at", "cells", "counts", "kept", "tree"]}}}},
+  {{"name": "v", "inputSchema": {{"type": "object"}}, "outputSchema": {{"type": "object", "properties": {{"at": {date_time}, "sizes": {{"type": "array", "items": {{"type": "integer"}}}}, "rate": {{}}, "text": {{"type": "string"}}}}, "required": ["at", "sizes", "rate", "text"]}}}}]"##
         ),
     );
     app.write(
@@ -581,6 +582,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"app/files"
 	"app/notes"
@@ -650,22 +652,25 @@ func main() {
 		again, err := json.Marshal(input)
 		check(err == nil && string(again) == pair[1], string(again))
 	}
-	nils := notes.UInput{Cells: []*[]json.RawMessage{nil}, More: new([]json.RawMessage), Tree: notes.InputTree{nil}}
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	nils := notes.UInput{At: at, Cells: []*[]json.RawMessage{nil}, More: new([]json.RawMessage), Tree: notes.InputTree{nil}}
 	_, err = notes.Client{Caller: caller}.U(ctx, nils)
-	check(err == nil && caller.sent == `u {"cells":[null],"counts":{},"kept":null,"more":[],"tree":[[]]}`, caller.sent)
+	check(err == nil && caller.sent == `u {"at":"2026-01-02T03:04:05Z","cells":[null],"counts":{},"kept":null,"more":[],"tree":[[]]}`, caller.sent)
 	check(nils.Tree[0] == nil, "a call leaves its input as it was")
 	cycle := notes.InputTree{nil}
 	cycle[0] = cycle
 	nils.Again = &cycle
 	_, err = notes.Client{Caller: caller}.U(ctx, nils)
 	check(err != nil, "an input that points back at itself fails")
-	whole := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"sizes":[3.0,1e+16,9007199254740993.0],"rate":1.234567890123456789e-3,"text":"\"3.0"}`)}
+	whole := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"at":"2026-01-02T03:04:05.5Z","sizes":[3.0,1e+16,9007199254740993.0],"rate":1.234567890123456789e-3,"text":"\"3.0"}`)}
 	sized, err := notes.Client{Caller: answering{whole}}.V(ctx, nil)
-	check(err == nil && slices.Equal(sized.Sizes, []int64{3, 1e16, 9007199254740993}) && sized.Text == `"3.0`, "3.0 is an integer")
+	check(err == nil && sized.At.Equal(at.Add(500*time.Millisecond)) && slices.Equal(sized.Sizes, []int64{3, 1e16, 9007199254740993}) && sized.Text == `"3.0`, "3.0 is an integer")
 	check(string(sized.Rate) == "1.234567890123456789e-3", "a decimal keeps its digits")
 }
 "#,
     );
+    assert_eq!(app.run("gofmt", &["-l", "notes"]), "");
+    app.run("go", &["vet", "./..."]);
     app.run("go", &["run", "calls.go"]);
 }
 

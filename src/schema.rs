@@ -40,6 +40,7 @@ pub enum Kind {
     Unknown,
     Never,
     String,
+    DateTime,
     Integer,
     Number,
     Boolean,
@@ -402,7 +403,7 @@ impl Kind {
             Kind::Unknown => json_type::ANY | json_type::OTHERS,
             Kind::Declared(_) => json_type::ANY,
             Kind::Never => 0,
-            Kind::String => json_type::STRING,
+            Kind::String | Kind::DateTime => json_type::STRING,
             Kind::Integer => json_type::INTEGER,
             Kind::Number => json_type::NUMBER,
             Kind::Boolean => json_type::BOOLEAN,
@@ -427,9 +428,12 @@ impl Kind {
         let untyped = |value: &Parsed| value.node.detail == Detail::Nothing;
         match self {
             Kind::Unknown => Detail::Nothing,
-            Kind::String | Kind::Integer | Kind::Number | Kind::Boolean | Kind::Null => {
-                Detail::JsonType
-            }
+            Kind::String
+            | Kind::DateTime
+            | Kind::Integer
+            | Kind::Number
+            | Kind::Boolean
+            | Kind::Null => Detail::JsonType,
             Kind::Array(item) if untyped(item) => Detail::JsonType,
             Kind::Object { fields, rest } if fields.is_empty() => match rest {
                 Rest::Open(value) if !untyped(value) => Detail::Contents,
@@ -461,6 +465,7 @@ impl Kind {
             Kind::Intersection(_) => 12,
             Kind::Declared(_) => DECLARED,
             Kind::File(_) => 14,
+            Kind::DateTime => 15,
         }
     }
 
@@ -473,6 +478,7 @@ impl Kind {
             Kind::Unknown
             | Kind::Never
             | Kind::String
+            | Kind::DateTime
             | Kind::Integer
             | Kind::Number
             | Kind::Boolean
@@ -1130,6 +1136,9 @@ impl<'a> Parser<'a, '_> {
         Ok(Parsed::new(match name {
             None | Some("object") if let Some(module) = self.file(object) => {
                 Kind::File(module.into())
+            }
+            Some("string") if matches!(object.get("format"), Some(Value::String(f)) if f == "date-time") => {
+                Kind::DateTime
             }
             Some("string") => Kind::String,
             Some("integer") => Kind::Integer,

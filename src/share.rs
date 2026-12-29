@@ -17,6 +17,7 @@ pub enum Type {
     Unknown,
     Never,
     String,
+    DateTime,
     Integer,
     Number,
     Boolean,
@@ -308,7 +309,12 @@ pub fn parse_catalog(
     let mut declarations = Declarations::default();
     let inputs = share(inputs, declares, &cyclic, &mut declarations);
     let mut outputs = share(outputs, declares, &cyclic, &mut declarations).into_iter();
-    let text = |field: &&Field| *declarations.expanded(&field.value) == Type::String;
+    let text = |field: &&Field| {
+        matches!(
+            declarations.expanded(&field.value),
+            Type::String | Type::DateTime
+        )
+    };
     let one_string = |output: &Shape| {
         matches!(declarations.object(&output.value), Some(Merged { fields, open: false })
             if matches!(fields.as_slice(), [(field, _)] if text(field)))
@@ -486,6 +492,7 @@ impl<'s> Sharing<'s> {
             Kind::Unknown => Type::Unknown,
             Kind::Never => Type::Never,
             Kind::String => Type::String,
+            Kind::DateTime => Type::DateTime,
             Kind::Integer => Type::Integer,
             Kind::Number => Type::Number,
             Kind::Boolean => Type::Boolean,
