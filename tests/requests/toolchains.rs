@@ -360,6 +360,8 @@ func use(ctx context.Context, session *mcp.ClientSession) (float64, error) {
 	_, err = client.Then(ctx, ThenInput{})
 	return output.Total, err
 }
+
+func (GetOrderInput) _() {}
 "#,
     );
     app.write(

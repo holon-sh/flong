@@ -407,11 +407,10 @@ impl Writer<'_> {
                 (Form::Nilable, true, true) if self.input => (text, "", " nil:\"null\""),
                 (_, true, _) => (text, "", ""),
             };
-            let tag = quoted(&format!("{}{omitted}", field.name));
             rows.push([
                 names.unique(&type_identifier(&field.name)),
                 text,
-                quoted(&format!("json:{tag}{nil}")),
+                format!("`json:\"{}{omitted}\"{nil}`", field.name),
             ]);
         }
         let mut out = String::from("struct {\n");
@@ -432,20 +431,21 @@ impl Writer<'_> {
     }
 
     fn write_types(&mut self, catalog: &Catalog, symbols: &[Option<[String; 3]>]) -> String {
+        let defined = |name: &str, text: &str| {
+            let assign = if text.contains(['[', '{']) { "" } else { "= " };
+            format!("\ntype {name} {assign}{text}\n")
+        };
         let mut types = String::new();
         for (tool, symbols) in catalog.tools.values().zip(symbols) {
             for (i, shape) in tool.shapes().enumerate() {
                 self.input = i == 0;
                 for &id in &shape.declared {
-                    let Declaration { value, cyclic, .. } = &catalog.declarations[id];
-                    let recursive = *cyclic && self.declared(id).form != Form::Raw;
-                    let assign = if recursive { "" } else { "= " };
-                    let text = self.write_type(value, true, "");
-                    let _ = write!(types, "\ntype {} {assign}{text}\n", self.scope.name(id));
+                    let text = self.write_type(&catalog.declarations[id].value, true, "");
+                    types += &defined(self.scope.name(id), &text);
                 }
                 if let Some(symbols) = symbols {
                     let text = self.write_type(&shape.value, true, "");
-                    let _ = write!(types, "\ntype {} = {text}\n", symbols[i + 1]);
+                    types += &defined(&symbols[i + 1], &text);
                 }
             }
         }
