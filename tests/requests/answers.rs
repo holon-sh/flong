@@ -1234,6 +1234,11 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
             true,
         ),
         (
+            r#"{"allOf": [{"type": "string"}, {"allOf": [{"type": "string"}, {"type": "string", "format": "date-time"}]}]}"#,
+            "",
+            true,
+        ),
+        (
             text,
             r##", "$ref": "#/$defs/Text", "$defs": {"Text": {"properties": {"content": {"type": "string"}}, "required": ["content"]}}"##,
             true,
@@ -1374,6 +1379,46 @@ type TInput = struct {
         )
         .contains("\"time\"")
     );
+    let named_union = format!(
+        r##"{{"type": "object", "$defs": {{"Stamp": {dt}}}, "properties": {{"p": {{"anyOf": [{{"$ref": "#/$defs/Stamp"}}, {{"type": "string"}}]}}}}}}"##
+    );
+    let go_named_union = types("go", &named_union);
+    assert!(
+        go_named_union.contains("P *string") && !go_named_union.contains("json.RawMessage"),
+        "{go_named_union}"
+    );
+    let nested_intersection = property(&format!(
+        r#"{{"allOf": [{{"type": "string"}}, {{"allOf": [{{"type": "string"}}, {dt}]}}]}}"#
+    ));
+    assert!(
+        types("go", &nested_intersection).contains("P *time.Time"),
+        "{}",
+        types("go", &nested_intersection)
+    );
+    let aliased_arrays = format!(
+        r##"{{"$defs": {{"Times": {{"type": "array", "items": {dt}}}}}, "allOf": [
+            {{"type": "object", "properties": {{"at": {{"$ref": "#/$defs/Times"}}}}, "required": ["at"]}},
+            {{"type": "object", "properties": {{"at": {{"type": "array", "items": {{"type": "string"}}}}, "extra": {{"type": "integer"}}}}, "required": ["extra"]}}
+        ]}}"##
+    );
+    let go_aliased = types("go", &aliased_arrays);
+    assert!(
+        go_aliased.contains("At    InputTimes") && go_aliased.contains("Extra int64"),
+        "{go_aliased}"
+    );
+    let mixed_union = format!(
+        r#"{{"allOf": [
+            {{"type": "object", "properties": {{"at": {{"anyOf": [{{"type": "array", "items": {dt}}}, {{"type": "string"}}]}}}}, "required": ["at"]}},
+            {{"type": "object", "properties": {{"at": {{"anyOf": [{{"type": "array", "items": {{"type": "string"}}}}, {dt}]}}, "extra": {{"type": "integer"}}}}, "required": ["at", "extra"]}}
+        ]}}"#
+    );
+    let go_mixed = types("go", &mixed_union);
+    assert!(
+        go_mixed.contains("At    json.RawMessage") && go_mixed.contains("Extra int64"),
+        "{go_mixed}"
+    );
+    let py_mixed = types("python", &mixed_union);
+    assert!(py_mixed.contains("extra: int"), "{py_mixed}");
     assert!(types("typescript", &schema).contains("at: string;"));
     assert!(types("python", &schema).contains("at: str"));
 }

@@ -98,47 +98,88 @@ impl Index<DeclarationId> for Declarations {
 }
 
 impl Declarations {
-    fn expanded<'t>(&'t self, value: &'t Type) -> &'t Type {
+    pub fn expanded<'t>(&'t self, value: &'t Type) -> &'t Type {
         match value.unwrapped() {
             Type::Declared(id) => self[*id].value.unwrapped(),
             value => value,
         }
     }
 
-    /// Whether `specific` is the same type as `general` or refines its strings to date-time.
-    fn refines(&self, specific: &Type, general: &Type) -> bool {
-        match (specific.unwrapped(), general.unwrapped()) {
-            (Type::Array(a), Type::Array(b)) => self.refines(a, b),
+    fn matches(
+        &self,
+        one: &Type,
+        other: &Type,
+        either: bool,
+        seen: &mut BTreeSet<(*const Type, *const Type)>,
+    ) -> bool {
+        let (a, b) = (self.expanded(one), self.expanded(other));
+        if a == b || !seen.insert((a, b)) {
+            return true;
+        }
+        match (a, b) {
+            (Type::Array(a), Type::Array(b)) => self.matches(a, b, either, seen),
             (Type::Union(a), Type::Union(b)) => {
-                a.len() == b.len() && iter::zip(a, b).all(|(a, b)| self.refines(a, b))
+                a.len() == b.len() && iter::zip(a, b).all(|(a, b)| self.matches(a, b, either, seen))
             }
             (a, b) => match (a.map_value(), b.map_value()) {
-                (Some(a), Some(b)) => self.refines(a, b),
-                _ => match (self.expanded(a), self.expanded(b)) {
+                (Some(a), Some(b)) => self.matches(a, b, either, seen),
+                _ => match (a, b) {
                     (Type::DateTime, Type::String) => true,
-                    (a, b) => a == b,
+                    (Type::String, Type::DateTime) => either,
+                    _ => false,
                 },
             },
         }
+    }
+
+    /// Whether `specific` is the same type as `general` or refines its strings to date-time.
+    fn refines(&self, specific: &Type, general: &Type) -> bool {
+        self.matches(specific, general, false, &mut BTreeSet::new())
+    }
+
+    fn compatible(&self, one: &Type, other: &Type) -> bool {
+        self.matches(one, other, true, &mut BTreeSet::new())
     }
 
     fn string_literal(&self, value: &Type) -> bool {
         match self.expanded(value) {
             Type::Literal(literal) => literal.kind == LiteralKind::String,
             Type::Union(items) => {
-                !items.is_empty() && items.iter().all(|item| self.string_literal(item))
+                !items.is_empty()
+                    && items.iter().all(|item| {
+                        matches!(
+                            self.expanded(item),
+                            Type::Literal(literal) if literal.kind == LiteralKind::String
+                        )
+                    })
             }
             _ => false,
         }
     }
 
     /// The part that stands for an intersection that is not an object type.
-    pub fn part<'t>(&self, items: &'t [Type]) -> Option<&'t Type> {
+    pub fn part<'t>(&'t self, items: &'t [Type]) -> Option<&'t Type> {
+        self.part_within(items, &mut BTreeSet::new())
+    }
+
+    fn part_within<'t>(
+        &'t self,
+        items: &'t [Type],
+        seen: &mut BTreeSet<*const Type>,
+    ) -> Option<&'t Type> {
         let part = match items {
             [only] => only,
             _ => items
                 .iter()
-                .filter(|item| self.expanded(item).whole())
+                .filter_map(|item| match self.expanded(item) {
+                    expanded @ Type::Intersection(inner) if seen.insert(expanded) => {
+                        let resolved = self.part_within(inner, seen);
+                        seen.remove(&(expanded as *const Type));
+                        resolved
+                    }
+                    expanded if expanded.whole() => Some(item),
+                    _ => None,
+                })
                 .reduce(|chosen, item| {
                     let chosen_dt = match self.expanded(chosen) {
                         Type::DateTime => true,
@@ -197,7 +238,7 @@ impl Declarations {
                 if field.value != Type::Unknown {
                     if merged.value == Type::Unknown || self.refines(&field.value, &merged.value) {
                         *merged = field;
-                    } else if !self.refines(&merged.value, &field.value) {
+                    } else if !self.compatible(&merged.value, &field.value) {
                         return None;
                     }
                 }
@@ -343,18 +384,26 @@ pub fn parse_catalog(
     let mut declarations = Declarations::default();
     let inputs = share(inputs, declares, &cyclic, &mut declarations);
     let mut outputs = share(outputs, declares, &cyclic, &mut declarations).into_iter();
-    let text = |value: &Type| match declarations.expanded(value) {
-        Type::Intersection(items) => {
-            !items.is_empty()
-                && items
-                    .iter()
-                    .all(|item| declarations.refines(item, &Type::String))
+    fn is_text(
+        declarations: &Declarations,
+        value: &Type,
+        seen: &mut BTreeSet<*const Type>,
+    ) -> bool {
+        match declarations.expanded(value) {
+            expanded @ Type::Intersection(items) => {
+                if items.is_empty() || !seen.insert(expanded) {
+                    return false;
+                }
+                let ok = items.iter().all(|item| is_text(declarations, item, seen));
+                seen.remove(&(expanded as *const Type));
+                ok
+            }
+            value => declarations.refines(value, &Type::String),
         }
-        value => declarations.refines(value, &Type::String),
-    };
+    }
     let one_string = |output: &Shape| {
         matches!(declarations.object(&output.value), Some(Merged { fields, open: false })
-            if matches!(fields.as_slice(), [(field, _)] if text(&field.value)))
+            if matches!(fields.as_slice(), [(field, _)] if is_text(&declarations, &field.value, &mut BTreeSet::new())))
     };
     let tools = tools
         .iter()

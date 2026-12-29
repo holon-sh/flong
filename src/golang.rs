@@ -241,7 +241,7 @@ fn fixed(value: &Type) -> Option<&'static str> {
     }
 }
 
-fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t Type>, bool) {
+fn alternative<'t>(value: &'t Type, declarations: &'t Declarations) -> (Option<&'t Type>, bool) {
     let items = match value.unwrapped() {
         Type::Union(items) => items,
         Type::Intersection(items) if let Some(part) = declarations.part(items) => {
@@ -262,7 +262,10 @@ fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t 
             chosen = Some(match chosen {
                 None => value,
                 Some(chosen) if chosen == value => chosen,
-                Some(chosen) => match (fixed(chosen), fixed(value)) {
+                Some(chosen) => match (
+                    fixed(declarations.expanded(chosen)),
+                    fixed(declarations.expanded(value)),
+                ) {
                     (Some(a), Some(b)) if a == b => chosen,
                     (Some("float64"), Some("int64")) | (Some("string"), Some("time.Time")) => {
                         chosen
