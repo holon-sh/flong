@@ -16,7 +16,7 @@
                 "b": {"type": "object", "properties": {"p": {"type": "string"}}}}}}}}}},
     {"name": "seek", "inputSchema": {"type": "object", "properties": {"offset": {"enum": [0, 9223372036854775808, -9223372036854775808]}}}},
     {"name": "pour", "inputSchema": {"type": "object", "properties": {"size": {"enum": ["small", "unit"]}, "unit": {"$ref": "#/$defs/SizeUnit"}, "votes": {"type": "array", "items": {"enum": ["+1", "-1", "ok"]}}, "open": {"anyOf": [{"const": "x"}, {"type": "string"}]}, "text": {"const": "x"}, "pour": {"const": "input"}}, "required": ["size"], "$defs": {"SizeUnit": {"enum": ["ml", null]}}},
-     "outputSchema": {"type": "object", "properties": {"size": {"enum": ["large"]}}, "required": ["size"]}},
+     "outputSchema": {"type": "object", "properties": {"size": {"enum": ["EXTRA_LARGE"]}}, "required": ["size"]}},
     {"name": "select", "inputSchema": {"type": "object", "properties": {"columns": {"anyOf": [
         {"type": "array", "items": {"type": "string"}}, {"type": "array", "items": {"$ref": "#/$defs/Column"}}, {"type": "null"}]}}, "$defs": {
         "Column": {"type": "object", "properties": {"label": {"type": "string"}}}}},

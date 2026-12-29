@@ -459,7 +459,13 @@ impl Writer<'_> {
     }
 
     fn write_strings(&self) -> String {
-        let constant = |name: &str, value: &str| type_identifier(&format!("{name} {value}"));
+        let constant = |name: &str, value: &str| {
+            let mut value = value.to_string();
+            if value.contains('_') && value == value.to_ascii_uppercase() {
+                value.make_ascii_lowercase();
+            }
+            type_identifier(&format!("{name} {value}"))
+        };
         let mut claims = Map::from_iter(self.strings.keys().map(|name| (name.clone(), 1)));
         for (name, values) in &self.strings {
             for value in values {
