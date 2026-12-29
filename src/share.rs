@@ -4,7 +4,9 @@ use std::iter;
 use std::ops::Index;
 
 use crate::names::{Allocator, Map, type_identifier};
-use crate::schema::{self, Kind, Literal, Parsed, ParsedShape, StructuralKey, parse_shape};
+use crate::schema::{
+    self, Kind, Literal, LiteralKind, Parsed, ParsedShape, StructuralKey, parse_shape,
+};
 use crate::tools::{Refusal, Tools};
 
 pub const EXPORT_NAMES: [&str; 4] = ["Inputs", "Outputs", "InputTypes", "OutputTypes"];
@@ -120,6 +122,16 @@ impl Declarations {
         }
     }
 
+    fn string_literal(&self, value: &Type) -> bool {
+        match self.expanded(value) {
+            Type::Literal(literal) => literal.kind == LiteralKind::String,
+            Type::Union(items) => {
+                !items.is_empty() && items.iter().all(|item| self.string_literal(item))
+            }
+            _ => false,
+        }
+    }
+
     /// The part that stands for an intersection that is not an object type.
     pub fn part<'t>(&self, items: &'t [Type]) -> Option<&'t Type> {
         let part = match items {
@@ -128,7 +140,16 @@ impl Declarations {
                 .iter()
                 .filter(|item| self.expanded(item).whole())
                 .reduce(|chosen, item| {
-                    if self.refines(item, chosen) && !self.refines(chosen, item) {
+                    let chosen_dt = match self.expanded(chosen) {
+                        Type::DateTime => true,
+                        Type::Union(items) => {
+                            items.iter().any(|t| *self.expanded(t) == Type::DateTime)
+                        }
+                        _ => false,
+                    };
+                    if (self.refines(item, chosen) && !self.refines(chosen, item))
+                        || (chosen_dt && self.string_literal(item))
+                    {
                         item
                     } else {
                         chosen

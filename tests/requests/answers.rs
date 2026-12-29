@@ -1338,6 +1338,23 @@ type TInput = struct {
         let py = types("python", &merged);
         assert!(py.contains("at: str") && py.contains("extra: int"), "{py}");
     }
+    let exact = r#"{"const": "2026-01-01T00:00:00.000Z"}"#;
+    let choices = r#"{"enum": ["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]}"#;
+    for (literal, py_literal) in [
+        (exact, r#"Literal["2026-01-01T00:00:00.000Z"]"#),
+        (
+            choices,
+            r#"Literal["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]"#,
+        ),
+    ] {
+        for branches in [[dt, literal], [literal, dt]] {
+            let schema = property(&format!(r#"{{"allOf": [{}]}}"#, branches.join(", ")));
+            let go = types("go", &schema);
+            assert!(go.contains("P *string") && !go.contains("\"time\""), "{go}");
+            let py = types("python", &schema);
+            assert!(py.contains(py_literal), "{py}");
+        }
+    }
     let multi = &files(&generate(
         "go",
         "x",
