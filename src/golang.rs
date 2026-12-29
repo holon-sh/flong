@@ -279,17 +279,23 @@ fn is_null(value: &Type) -> bool {
         || matches!(value, Type::Literal(literal) if literal.kind == LiteralKind::Null)
 }
 
-fn allowed<'t>(value: &'t Type, declarations: &'t Declarations) -> Option<Vec<&'t str>> {
+fn allowed<'t>(value: &'t Type, declarations: &'t Declarations) -> Option<BTreeSet<&'t str>> {
     match value.unwrapped() {
-        Type::Literal(literal) if literal.kind == LiteralKind::String => Some(vec![&literal.json]),
+        Type::Literal(literal) if literal.kind == LiteralKind::String => {
+            Some(BTreeSet::from([&*literal.json]))
+        }
         Type::Union(items) => {
             let items = items.iter();
             let items = items.filter(|item| !is_null(item) && **item != Type::Never);
             let values = items.map(|item| allowed(item, declarations));
-            let values = values.collect::<Option<Vec<_>>>()?.concat();
-            (!values.is_empty()).then_some(values)
+            let values = values.collect::<Option<Vec<_>>>()?;
+            (!values.is_empty()).then(|| values.into_iter().flatten().collect())
         }
-        Type::Intersection(items) => allowed(declarations.part(items)?, declarations),
+        Type::Intersection(items) => {
+            allowed(declarations.part(items)?, declarations)?;
+            let values = items.iter().filter_map(|item| allowed(item, declarations));
+            values.reduce(|one, other| &one & &other)
+        }
         _ => None,
     }
 }

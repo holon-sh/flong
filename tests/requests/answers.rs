@@ -1250,13 +1250,14 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
 fn go_names_the_strings_that_a_field_allows() {
     let schema = |sizes: &str| {
         format!(
-            r##"{{"properties": {{"size": {{"enum": [{sizes}]}}, "sort": {{"enum": ["a-1", "a+1", "b"]}}, "text": {{"items": {{"const": "x"}}, "type": "array"}}, "unit": {{"$ref": "#/$defs/Measure"}}, "open": {{"anyOf": [{{"const": "x"}}, {{"type": "string"}}]}}}}, "required": ["size"], "$defs": {{"Measure": {{"enum": ["ml", null]}}}}}}"##
+            r##"{{"properties": {{"size": {{"enum": [{sizes}]}}, "sort": {{"enum": ["a-1", "a+1", "b"]}}, "text": {{"items": {{"const": "x"}}, "type": "array"}}, "unit": {{"$ref": "#/$defs/Measure"}}, "mode": {{"allOf": [{{"enum": ["a", "b"]}}, {{"const": "b"}}]}}, "open": {{"anyOf": [{{"const": "x"}}, {{"type": "string"}}]}}}}, "required": ["size"], "$defs": {{"Measure": {{"enum": ["ml", null]}}}}}}"##
         )
     };
     let (input, output) = (schema(r#""small""#), schema(r#""large", "small""#));
     let tools = format!(r#"[{{"name": "t", "inputSchema": {input}, "outputSchema": {output}}}]"#);
     let types = &files(&generate("go", "x", &tools))["types.go"];
     let fields = r#"struct {
+	Mode *Mode    "json:\"mode,omitempty\""
 	Open *string  "json:\"open,omitempty\""
 	Size Size     "json:\"size\""
 	Sort *Sort    "json:\"sort,omitempty\""
@@ -1274,6 +1275,12 @@ type Measure string
 
 const (
 	MeasureMl Measure = "ml"
+)
+
+type Mode string
+
+const (
+	ModeB Mode = "b"
 )
 
 type Size string
