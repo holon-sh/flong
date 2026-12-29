@@ -5,7 +5,10 @@ use std::slice;
 use crate::generate::{Files, documentation};
 use crate::hints::legend;
 use crate::json::{Value, encode, quoted};
-use crate::names::{self, Allocator, Map, server_identifier, unusable};
+use crate::names::{
+    Allocator, LONGEST_IDENTIFIER, Map, ascii_escaped, ascii_words, finish_identifier,
+    server_identifier, unusable,
+};
 use crate::schema::{self, Kind as Schema, LiteralKind, Parsed};
 use crate::share::{
     Catalog, Declaration, DeclarationId, Declarations, Field, Merged, Rest, Returns, Scope, Type,
@@ -20,40 +23,53 @@ const INITIALISMS: [&str; 42] = [
     "XMPP", "XSRF", "XSS",
 ];
 
-fn initialism(word: &str) -> bool {
+fn initialism_len(part: &str, next: Option<&str>) -> usize {
+    if part.eq_ignore_ascii_case("utf") && matches!(next, Some("8" | "8s")) {
+        return part.len();
+    }
     INITIALISMS
         .iter()
-        .any(|item| item.eq_ignore_ascii_case(word))
+        .filter_map(|item| {
+            let (head, rest) = part.split_at_checked(item.len())?;
+            let rest = rest
+                .strip_prefix('s')
+                .or_else(|| rest.strip_suffix('s'))
+                .unwrap_or(rest);
+            (head.eq_ignore_ascii_case(item) && rest.bytes().all(|b| b.is_ascii_digit()))
+                .then_some(item.len())
+        })
+        .max()
+        .unwrap_or(0)
 }
 
-fn with_initialisms(mut name: String) -> String {
-    let mut start = 0;
-    for i in 1..=name.len() {
-        let b = name.as_bytes();
-        let split = i == b.len()
-            || b[i].is_ascii_uppercase()
-                && (!b[i - 1].is_ascii_uppercase()
-                    || b.get(i + 1).is_some_and(u8::is_ascii_lowercase));
-        if !split {
-            continue;
+fn go_identifier(value: &str, longest: usize) -> String {
+    let mut parts = Vec::new();
+    for word in ascii_words(value) {
+        let b = word.as_bytes();
+        let mut start = 0;
+        for i in 1..=b.len() {
+            if i == b.len()
+                || b[i].is_ascii_uppercase()
+                    && (!b[i - 1].is_ascii_uppercase()
+                        || b.get(i + 1).is_some_and(u8::is_ascii_lowercase))
+            {
+                parts.push(&word[start..i]);
+                start = i;
+            }
         }
-        let part = &mut name[start..i];
-        if initialism(part) || initialism(part.trim_end_matches(|c: char| c.is_ascii_digit())) {
-            part.make_ascii_uppercase();
-        } else if part.strip_suffix('s').is_some_and(initialism) {
-            part[..i - start - 1].make_ascii_uppercase();
-        }
-        start = i;
     }
-    name
+    let mut name = String::new();
+    for (i, part) in parts.iter().enumerate() {
+        let upper = initialism_len(part, parts.get(i + 1).copied()).max(1);
+        let start = name.len();
+        name.push_str(part);
+        name[start..start + upper].make_ascii_uppercase();
+    }
+    finish_identifier(name, longest)
 }
 
 fn type_identifier(value: &str) -> String {
-    with_initialisms(names::type_identifier(value))
-}
-
-fn method_identifier(tool: &str) -> String {
-    with_initialisms(names::method_identifier(tool))
+    go_identifier(value, LONGEST_IDENTIFIER)
 }
 
 const RAW_MESSAGE: &str = "json.RawMessage";
@@ -583,7 +599,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     }
     let mut scope = Scope::new(catalog, Allocator::default(), type_identifier);
     let symbols: Vec<Option<[String; 3]>> = catalog
-        .methods(method_identifier)
+        .methods(|tool| go_identifier(&ascii_escaped(tool), usize::MAX))
         .into_iter()
         .map(|method| {
             let method = method?;

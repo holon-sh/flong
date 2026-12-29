@@ -952,6 +952,8 @@ fn a_tool_has_a_method_only_under_a_name_nothing_else_takes() {
         ["getUserID", "getUserID", ""],
         ["getUserId", "getUserId", ""],
         ["get_api_url", "get_api_url", "GetAPIURL"],
+        ["http2xx_status", "http2xx_status", "Http2xxStatus"],
+        ["http_2xx_status", "http_2xx_status", "HTTP2xxStatus"],
         ["list_repo_ids", "list_repo_ids", "ListRepoIDs"],
         ["runtime.run", "runtime_run", "RuntimeRun"],
         ["tasks", "", ""],

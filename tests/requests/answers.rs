@@ -569,8 +569,10 @@ fn go_uppercases_initialisms_in_identifiers() {
     let s = r#"{"type": "string"}"#;
     let schema = format!(
         r##"{{"type": "object", "properties": {{
-            "id": {s}, "ID": {s}, "repo_ids": {s}, "httpsUrl": {s},
-            "http2Status": {s}, "utf-8": {s}, "v2Api": {s},
+            "id": {s}, "ID": {s}, "id2s": {s}, "repo_ids": {s}, "repo_ids2": {s},
+            "user_ids_2": {s}, "httpsUrl": {s}, "http2Status": {s},
+            "http_2xx_status": {s}, "http2xx_status": {s}, "utf-8": {s},
+            "utf8_2": {s}, "parseUtf82": {s}, "v2Api": {s},
             "user": {{"$ref": "#/$defs/UserId"}}, "other": {{"$ref": "#/$defs/UserID"}}
         }}, "$defs": {{
             "UserId": {{"type": "object", "properties": {{"resourceUri": {s}}}}},
@@ -588,13 +590,20 @@ fn go_uppercases_initialisms_in_identifiers() {
         "type InputUserID2 = struct {",
         "\tResourceURI *string",
         "type GetAPIURLInput = struct {",
-        "\tHTTP2Status *string",
-        "\tHTTPSURL    *string",
-        "\tID          *string",
-        "\tID2         *string",
-        "\tRepoIDs     *string",
-        "\tUTF8        *string",
-        "\tV2API       *string",
+        "\tHTTP2Status   *string",
+        "\tHTTP2xxStatus *string",
+        "\tHTTPSURL      *string",
+        "\tHttp2xxStatus *string",
+        "\tID            *string",
+        "\tID2           *string",
+        "\tID2s          *string",
+        "\tParseUTF82    *string",
+        "\tRepoIDs       *string",
+        "\tRepoIDs2      *string",
+        "\tUTF8          *string",
+        "\tUTF82         *string",
+        "\tUserIDs2      *string",
+        "\tV2API         *string",
     ] {
         assert!(
             go["types.go"].contains(expected),

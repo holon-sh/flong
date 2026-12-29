@@ -43,20 +43,19 @@ pub fn ascii_escaped(text: &str) -> String {
     text.chars().map(escape).collect()
 }
 
-const LONGEST_IDENTIFIER: usize = 128;
+pub const LONGEST_IDENTIFIER: usize = 128;
 
-fn capitalized(value: &str, longest: usize) -> String {
+fn capitalized(value: &str) -> String {
     let mut name = String::new();
     for word in ascii_words(value) {
         name.push(word.as_bytes()[0].to_ascii_uppercase().into());
         name.push_str(&word[1..]);
     }
-    name.truncate(longest);
     name
 }
 
-fn identifier(value: &str, longest: usize) -> String {
-    let mut name = capitalized(value, longest);
+pub fn finish_identifier(mut name: String, longest: usize) -> String {
+    name.truncate(longest);
     if name.starts_with(|rune: char| rune.is_ascii_digit()) {
         name.insert(0, 'X');
     }
@@ -68,15 +67,12 @@ fn identifier(value: &str, longest: usize) -> String {
 }
 
 pub fn type_identifier(value: &str) -> String {
-    identifier(value, LONGEST_IDENTIFIER)
-}
-
-pub fn method_identifier(tool: &str) -> String {
-    identifier(&ascii_escaped(tool), usize::MAX)
+    finish_identifier(capitalized(value), LONGEST_IDENTIFIER)
 }
 
 pub fn server_identifier(name: &str) -> Result<String, Refusal> {
-    let identifier = capitalized(name, LONGEST_IDENTIFIER);
+    let mut identifier = capitalized(name);
+    identifier.truncate(LONGEST_IDENTIFIER);
     if identifier.starts_with(|rune: char| rune.is_ascii_alphabetic()) {
         Ok(identifier)
     } else {
