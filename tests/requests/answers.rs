@@ -1250,7 +1250,7 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
 fn go_names_the_strings_that_a_field_allows() {
     let schema = |sizes: &str| {
         format!(
-            r##"{{"properties": {{"size": {{"enum": [{sizes}]}}, "sort": {{"enum": ["a-1", "a+1", "b"]}}, "text": {{"$ref": "#/$defs/Text"}}, "unit": {{"$ref": "#/$defs/Measure"}}, "mode": {{"allOf": [{{"type": "string"}}, {{"enum": ["a", "b"]}}, {{"const": "b"}}]}}, "open": {{"anyOf": [{{"const": "x"}}, {{"type": "string"}}]}}}}, "required": ["size"], "$defs": {{"Measure": {{"enum": ["ml", null]}}, "Text": {{"items": {{"const": "x"}}, "type": "array"}}}}}}"##
+            r##"{{"properties": {{"size": {{"enum": [{sizes}]}}, "sort": {{"enum": ["a-1", "a+1", "b"]}}, "text": {{"$ref": "#/$defs/Text"}}, "unit": {{"$ref": "#/$defs/Measure"}}, "open": {{"anyOf": [{{"const": "x"}}, {{"type": "string"}}]}}}}, "required": ["size"], "$defs": {{"Measure": {{"enum": ["ml", null]}}, "Text": {{"items": {{"const": "x"}}, "type": "array"}}}}}}"##
         )
     };
     let (input, output) = (schema(r#""small""#), schema(r#""large", "small""#));
@@ -1262,7 +1262,6 @@ fn go_names_the_strings_that_a_field_allows() {
             r#"type {side}Text = []Text2
 
 type T{side} = struct {{
-	Mode {:width$} "json:\"mode,omitempty\""
 	Open {:width$} "json:\"open,omitempty\""
 	Size {:width$} "json:\"size\""
 	Sort {:width$} "json:\"sort,omitempty\""
@@ -1270,7 +1269,7 @@ type T{side} = struct {{
 	Unit {:width$} "json:\"unit,omitempty\""
 }}
 "#,
-            "*Mode", "*string", "Size", "*Sort", "*Measure"
+            "*string", "Size", "*Sort", "*Measure"
         )
     };
     let (input, output) = (declared("Input"), declared("Output"));
@@ -1284,12 +1283,6 @@ type Measure string
 
 const (
 	MeasureMl Measure = "ml"
-)
-
-type Mode string
-
-const (
-	ModeB Mode = "b"
 )
 
 type Size string
