@@ -246,7 +246,9 @@ fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t 
     let items = match value.unwrapped() {
         Type::Union(items) => items,
         Type::Intersection(items) if let Some(part) = declarations.part(items) => {
-            return alternative(part, declarations);
+            let (chosen, nullable) = alternative(part, declarations);
+            let string = chosen.and_then(fixed) == Some("string");
+            return (if string { Some(&Type::String) } else { chosen }, nullable);
         }
         value => return (Some(value), false),
     };
