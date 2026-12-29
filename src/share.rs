@@ -566,7 +566,7 @@ pub struct Scope<'d> {
 }
 
 impl<'d> Scope<'d> {
-    pub fn new(catalog: &'d Catalog, mut names: Allocator) -> Scope<'d> {
+    pub fn new(catalog: &'d Catalog, mut names: Allocator, name: fn(&str) -> String) -> Scope<'d> {
         let declarations = &catalog.declarations;
         let mut declared = vec![String::new(); declarations.0.len()];
         for (i, direction) in ["Input", "Output"].into_iter().enumerate() {
@@ -583,7 +583,7 @@ impl<'d> Scope<'d> {
                 (a.anonymous, &a.label, &a.key).cmp(&(b.anonymous, &b.label, &b.key))
             });
             for id in ids {
-                let label = type_identifier(&declarations[id].label);
+                let label = name(&declarations[id].label);
                 declared[id.0] = names.unique(&format!("{direction}{label}"));
             }
         }

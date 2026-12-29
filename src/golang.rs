@@ -5,14 +5,56 @@ use std::slice;
 use crate::generate::{Files, documentation};
 use crate::hints::legend;
 use crate::json::{Value, encode, quoted};
-use crate::names::{
-    Allocator, Map, method_identifier, server_identifier, type_identifier, unusable,
-};
+use crate::names::{self, Allocator, Map, server_identifier, unusable};
 use crate::schema::{self, Kind as Schema, LiteralKind, Parsed};
 use crate::share::{
     Catalog, Declaration, DeclarationId, Declarations, Field, Merged, Rest, Returns, Scope, Type,
 };
 use crate::tools::{Refusal, Tools, paragraphs, plain};
+
+// Go initialisms from staticcheck ST1003.
+const INITIALISMS: [&str; 42] = [
+    "ACL", "AMQP", "API", "ASCII", "CPU", "CSS", "DB", "DNS", "EOF", "GID", "GUID", "HTML", "HTTP",
+    "HTTPS", "ID", "IP", "JSON", "QPS", "RAM", "RPC", "RTP", "SIP", "SLA", "SMTP", "SQL", "SSH",
+    "TCP", "TLS", "TS", "TTL", "UDP", "UI", "UID", "URI", "URL", "UTF8", "UUID", "VM", "XML",
+    "XMPP", "XSRF", "XSS",
+];
+
+fn initialism(word: &str) -> bool {
+    INITIALISMS
+        .iter()
+        .any(|item| item.eq_ignore_ascii_case(word))
+}
+
+fn with_initialisms(mut name: String) -> String {
+    let mut start = 0;
+    for i in 1..=name.len() {
+        let b = name.as_bytes();
+        let split = i == b.len()
+            || b[i].is_ascii_uppercase()
+                && (!b[i - 1].is_ascii_uppercase()
+                    || b.get(i + 1).is_some_and(u8::is_ascii_lowercase));
+        if !split {
+            continue;
+        }
+        let part = &mut name[start..i];
+        if initialism(part) || initialism(part.trim_end_matches(|c: char| c.is_ascii_digit())) {
+            part.make_ascii_uppercase();
+        } else if part.strip_suffix('s').is_some_and(initialism) {
+            part[..i - start - 1].make_ascii_uppercase();
+        }
+        start = i;
+    }
+    name
+}
+
+fn type_identifier(value: &str) -> String {
+    with_initialisms(names::type_identifier(value))
+}
+
+fn method_identifier(tool: &str) -> String {
+    with_initialisms(names::method_identifier(tool))
+}
 
 const RAW_MESSAGE: &str = "json.RawMessage";
 
@@ -505,16 +547,12 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[Option<[String; 3]>
             ),
         };
         let lines = documentation(tool, "Arguments:", "  - ", within);
-        let lead = vec![format!("{method} calls the {} tool.", plain(name))];
-        let lines = if lines.is_empty() {
-            lines
-        } else {
-            paragraphs([lead, lines])
-        };
         client.push('\n');
-        for line in lines {
-            let line = format!("// {line}");
-            let _ = writeln!(client, "{}", line.trim_end());
+        if !lines.is_empty() {
+            let lead = vec![format!("{method} calls the {} tool.", plain(name))];
+            for line in paragraphs([lead, lines]) {
+                let _ = writeln!(client, "{}", format!("// {line}").trim_end());
+            }
         }
         let _ = write!(
             client,
@@ -543,7 +581,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         let reason = format!("gives the Go package name {package}, which nothing can import");
         return Err(unusable(name, &reason));
     }
-    let mut scope = Scope::new(catalog, Allocator::default());
+    let mut scope = Scope::new(catalog, Allocator::default(), type_identifier);
     let symbols: Vec<Option<[String; 3]>> = catalog
         .methods(method_identifier)
         .into_iter()

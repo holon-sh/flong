@@ -548,11 +548,11 @@ fn a_field_that_a_subclass_only_requires_has_the_type_its_base_gives_it() {
     let subclass = r#"{"type": "object", "properties": {"a": {}}, "required": ["id"]}"#;
     for (target, id, field) in [
         ("python", r#""string""#, "id: str"),
-        ("go", r#""string""#, "Id string"),
+        ("go", r#""string""#, "ID string"),
         (
             "go",
             r#"["array", "null"]"#,
-            r#"Id []json.RawMessage "json:\"id\" nil:\"null\"""#,
+            r#"ID []json.RawMessage "json:\"id\" nil:\"null\"""#,
         ),
     ] {
         let base = format!(r#"{{"type": "object", "properties": {{"id": {{"type": {id}}}}}}}"#);
@@ -562,6 +562,48 @@ fn a_field_that_a_subclass_only_requires_has_the_type_its_base_gives_it() {
             assert!(types.contains(field), "{types}");
         }
     }
+}
+
+#[test]
+fn go_uppercases_initialisms_in_identifiers() {
+    let s = r#"{"type": "string"}"#;
+    let schema = format!(
+        r##"{{"type": "object", "properties": {{
+            "id": {s}, "ID": {s}, "repo_ids": {s}, "httpsUrl": {s},
+            "http2Status": {s}, "utf-8": {s}, "v2Api": {s},
+            "user": {{"$ref": "#/$defs/UserId"}}, "other": {{"$ref": "#/$defs/UserID"}}
+        }}, "$defs": {{
+            "UserId": {{"type": "object", "properties": {{"resourceUri": {s}}}}},
+            "UserID": {{"type": "object", "properties": {{"name": {s}}}}}
+        }}}}"##
+    );
+    let go = files(&generate(
+        "go",
+        "x",
+        &format!(r#"[{{"name": "get_api_url", "inputSchema": {schema}}}]"#),
+    ));
+    assert!(go["client.go"].contains("func (c Client) GetAPIURL("));
+    for expected in [
+        "type InputUserID = struct {",
+        "type InputUserID2 = struct {",
+        "\tResourceURI *string",
+        "type GetAPIURLInput = struct {",
+        "\tHTTP2Status *string",
+        "\tHTTPSURL    *string",
+        "\tID          *string",
+        "\tID2         *string",
+        "\tRepoIDs     *string",
+        "\tUTF8        *string",
+        "\tV2API       *string",
+    ] {
+        assert!(
+            go["types.go"].contains(expected),
+            "missing {expected:?} in:\n{}",
+            go["types.go"]
+        );
+    }
+    assert!(types("typescript", &schema).contains("export type InputUserId ="));
+    assert!(types("python", &schema).contains("class InputUserId("));
 }
 
 #[test]

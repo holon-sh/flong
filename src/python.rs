@@ -659,7 +659,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     reserved.extend(members);
     reserved.extend(BUILTINS.iter().chain(&TYPING).copied());
     let mut emitter = Emitter {
-        scope: Scope::new(catalog, Allocator::reserving(&reserved)),
+        scope: Scope::new(catalog, Allocator::reserving(&reserved), type_identifier),
         shapes: Vec::new(),
         emitted: BTreeSet::new(),
         defined: BTreeSet::new(),
