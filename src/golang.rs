@@ -69,6 +69,13 @@ func (e *Error) Error() string {
 	if text := Text(e.Result); text != "" {
 		message += ": " + text
 	}
+	if e.Result.NeedsInput() {
+		for _, id := range slices.Sorted(maps.Keys(e.Result.InputRequests)) {
+			if asked, ok := e.Result.InputRequests[id].(*mcp.ElicitParams); ok {
+				message += ": " + strings.TrimSpace(asked.Message+" "+asked.URL)
+			}
+		}
+	}
 	return message
 }
 
@@ -463,7 +470,7 @@ impl Writer<'_> {
 
 fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[Option<[String; 3]>]) -> String {
     let structured = tools.values().any(|tool| tool.output.is_some());
-    let (mut imports, mut helpers) = (vec!["context", "strings"], String::new());
+    let (mut imports, mut helpers) = (vec!["context", "maps", "slices", "strings"], String::new());
     if !tools.is_empty() {
         imports.extend(["encoding/json", "reflect"]);
         helpers += CALL;
