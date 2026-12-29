@@ -103,16 +103,19 @@ impl Declarations {
         }
     }
 
-    /// Whether two types are the same but for the facts of the types they name.
-    fn alike(&self, one: &Type, other: &Type) -> bool {
-        match (one.unwrapped(), other.unwrapped()) {
-            (Type::Array(one), Type::Array(other)) => self.alike(one, other),
-            (Type::Union(one), Type::Union(other)) => {
-                one.len() == other.len() && iter::zip(one, other).all(|(a, b)| self.alike(a, b))
+    /// Whether `specific` is the same type as `general` or refines its strings to date-time.
+    fn refines(&self, specific: &Type, general: &Type) -> bool {
+        match (specific.unwrapped(), general.unwrapped()) {
+            (Type::Array(a), Type::Array(b)) => self.refines(a, b),
+            (Type::Union(a), Type::Union(b)) => {
+                a.len() == b.len() && iter::zip(a, b).all(|(a, b)| self.refines(a, b))
             }
-            (one, other) => match (one.map_value(), other.map_value()) {
-                (Some(one), Some(other)) => self.alike(one, other),
-                _ => self.expanded(one) == self.expanded(other),
+            (a, b) => match (a.map_value(), b.map_value()) {
+                (Some(a), Some(b)) => self.refines(a, b),
+                _ => match (self.expanded(a), self.expanded(b)) {
+                    (Type::DateTime, Type::String) => true,
+                    (a, b) => a == b,
+                },
             },
         }
     }
@@ -121,7 +124,16 @@ impl Declarations {
     pub fn part<'t>(&self, items: &'t [Type]) -> Option<&'t Type> {
         let part = match items {
             [only] => only,
-            _ => items.iter().find(|item| self.expanded(item).whole())?,
+            _ => items
+                .iter()
+                .filter(|item| self.expanded(item).whole())
+                .reduce(|chosen, item| {
+                    if self.refines(item, chosen) && !self.refines(chosen, item) {
+                        item
+                    } else {
+                        chosen
+                    }
+                })?,
         };
         self.merged(items, |_| true).is_none().then_some(part)
     }
@@ -162,10 +174,11 @@ impl Declarations {
                     .or_insert((field, field.required));
                 *required |= field.required;
                 if field.value != Type::Unknown {
-                    if merged.value != Type::Unknown && !self.alike(&merged.value, &field.value) {
+                    if merged.value == Type::Unknown || self.refines(&field.value, &merged.value) {
+                        *merged = field;
+                    } else if !self.refines(&merged.value, &field.value) {
                         return None;
                     }
-                    *merged = field;
                 }
             }
         }
@@ -309,15 +322,18 @@ pub fn parse_catalog(
     let mut declarations = Declarations::default();
     let inputs = share(inputs, declares, &cyclic, &mut declarations);
     let mut outputs = share(outputs, declares, &cyclic, &mut declarations).into_iter();
-    let text = |field: &&Field| {
-        matches!(
-            declarations.expanded(&field.value),
-            Type::String | Type::DateTime
-        )
+    let text = |value: &Type| match declarations.expanded(value) {
+        Type::Intersection(items) => {
+            !items.is_empty()
+                && items
+                    .iter()
+                    .all(|item| declarations.refines(item, &Type::String))
+        }
+        value => declarations.refines(value, &Type::String),
     };
     let one_string = |output: &Shape| {
         matches!(declarations.object(&output.value), Some(Merged { fields, open: false })
-            if matches!(fields.as_slice(), [(field, _)] if text(field)))
+            if matches!(fields.as_slice(), [(field, _)] if text(&field.value)))
     };
     let tools = tools
         .iter()

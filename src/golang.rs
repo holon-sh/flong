@@ -305,31 +305,33 @@ impl Writer<'_> {
             return *kind;
         }
         let Declaration { value, cyclic, .. } = &self.scope.declarations[id];
-        let mut kind = self.kind(value, true);
-        kind.cyclic |= cyclic;
+        let kind = self.kind(value, true, *cyclic);
         self.declared.insert(id, kind);
         kind
     }
 
-    fn kind(&mut self, value: &Type, expand: bool) -> Kind {
+    fn kind(&mut self, value: &Type, expand: bool, cyclic: bool) -> Kind {
         let (chosen, nullable) = alternative(value, self.scope.declarations);
-        let form = match chosen {
+        let (form, cyclic) = match chosen {
             Some(Type::Declared(id)) => {
                 let mut kind = self.declared(*id);
                 kind.nullable |= nullable;
                 return kind;
             }
             Some(value) if struct_fields(value, self.scope.declarations, expand).is_some() => {
-                Form::Value
+                (Form::Value, cyclic)
             }
-            Some(Type::Array(_) | Type::Object { .. }) => Form::Nilable,
-            Some(value) if fixed(value).is_some() => Form::Value,
-            Some(_) | None => Form::Raw,
+            Some(Type::Array(_)) => (Form::Nilable, cyclic),
+            Some(value @ Type::Object { .. }) => {
+                (Form::Nilable, cyclic && value.map_value().is_some())
+            }
+            Some(value) if fixed(value).is_some() => (Form::Value, false),
+            Some(_) | None => (Form::Raw, false),
         };
         Kind {
             form,
             nullable,
-            cyclic: false,
+            cyclic,
         }
     }
 
@@ -391,7 +393,7 @@ impl Writer<'_> {
     }
 
     fn write_element(&mut self, value: &Type, expand: bool, indent: &str) -> String {
-        let kind = self.kind(value, expand);
+        let kind = self.kind(value, expand, false);
         let pointed = kind.form == Form::Value || kind.form == Form::Nilable && self.input;
         let pointer = if kind.nullable && pointed { "*" } else { "" };
         format!("{pointer}{}", self.write_type(value, expand, indent))
@@ -401,7 +403,7 @@ impl Writer<'_> {
         let mut names = Allocator::default();
         let mut rows = Vec::with_capacity(fields.len());
         for &(field, required) in fields {
-            let kind = self.kind(&field.value, expand);
+            let kind = self.kind(&field.value, expand, false);
             let text = self.write_type(&field.value, expand, &format!("{indent}\t"));
             let (text, omitted, nil) = match (kind.form, required, kind.nullable) {
                 (Form::Raw, false, _) => (text, ",omitempty", ""),
@@ -442,9 +444,8 @@ impl Writer<'_> {
             for (i, shape) in tool.shapes().enumerate() {
                 self.input = i == 0;
                 for &id in &shape.declared {
-                    let Declaration { value, cyclic, .. } = &catalog.declarations[id];
-                    let recursive = *cyclic && self.declared(id).form != Form::Raw;
-                    let assign = if recursive { "" } else { "= " };
+                    let value = &catalog.declarations[id].value;
+                    let assign = if self.declared(id).cyclic { "" } else { "= " };
                     let text = self.write_type(value, true, "");
                     let _ = write!(types, "\ntype {} {assign}{text}\n", self.scope.name(id));
                 }

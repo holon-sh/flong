@@ -428,12 +428,9 @@ impl Kind {
         let untyped = |value: &Parsed| value.node.detail == Detail::Nothing;
         match self {
             Kind::Unknown => Detail::Nothing,
-            Kind::String
-            | Kind::DateTime
-            | Kind::Integer
-            | Kind::Number
-            | Kind::Boolean
-            | Kind::Null => Detail::JsonType,
+            Kind::String | Kind::Integer | Kind::Number | Kind::Boolean | Kind::Null => {
+                Detail::JsonType
+            }
             Kind::Array(item) if untyped(item) => Detail::JsonType,
             Kind::Object { fields, rest } if fields.is_empty() => match rest {
                 Rest::Open(value) if !untyped(value) => Detail::Contents,

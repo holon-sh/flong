@@ -1225,6 +1225,16 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
         ),
         (
             text,
+            r#", "allOf": [{"properties": {"content": {"type": "string", "format": "date-time"}}}]"#,
+            true,
+        ),
+        (
+            r#"{"type": "string", "format": "date-time", "allOf": [{"type": "string"}]}"#,
+            "",
+            true,
+        ),
+        (
+            text,
             r##", "$ref": "#/$defs/Text", "$defs": {"Text": {"properties": {"content": {"type": "string"}}, "required": ["content"]}}"##,
             true,
         ),
@@ -1256,9 +1266,15 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
 fn go_maps_integers_numbers_and_optional_nullable_fields_to_plain_types() {
     let dt = r#"{"type": "string", "format": "date-time"}"#;
     let schema = format!(
-        r#"{{"type": "object", "properties": {{
+        r##"{{"type": "object", "$defs": {{
+            "Stamp": {{"allOf": [{dt}, {{"properties": {{"next": {{"$ref": "#/$defs/Stamp"}}}}}}]}}
+        }}, "properties": {{
             "at": {dt}, "since": {dt},
             "deletedAt": {{"type": ["string", "null"], "format": "date-time"}},
+            "composed": {{"type": "string", "format": "date-time", "allOf": [{{"type": "string"}}]}},
+            "intersected": {{"allOf": [{{"type": "string"}}, {dt}]}},
+            "intersectedRev": {{"allOf": [{dt}, {{"type": "string"}}]}},
+            "stamp": {{"$ref": "#/$defs/Stamp"}},
             "day": {{"type": "string", "format": "date"}},
             "textOrTime": {{"anyOf": [{dt}, {{"type": "string"}}]}},
             "nowOrTime": {{"anyOf": [{{"const": "now"}}, {dt}]}},
@@ -1269,7 +1285,7 @@ fn go_maps_integers_numbers_and_optional_nullable_fields_to_plain_types() {
             "negZeroConst": {{"const": -0}}, "floatConst": {{"const": 1.0}}, "expConst": {{"const": 1e2}},
             "intEnum": {{"enum": [1, -2, 3]}}, "mixedEnum": {{"enum": [1, 2.5]}},
             "numOrInt": {{"type": ["number", "integer"]}}
-        }}, "required": ["at", "deletedAt", "day", "textOrTime", "nowOrTime", "count", "total", "kept", "intConst", "minIntConst", "negZeroConst", "floatConst", "expConst", "intEnum", "mixedEnum", "numOrInt"]}}"#
+        }}, "required": ["at", "composed", "deletedAt", "day", "intersected", "intersectedRev", "stamp", "textOrTime", "nowOrTime", "count", "total", "kept", "intConst", "minIntConst", "negZeroConst", "floatConst", "expConst", "intEnum", "mixedEnum", "numOrInt"]}}"##
     );
     assert_eq!(
         types("go", &schema),
@@ -1279,28 +1295,49 @@ package x
 
 import "time"
 
+type InputStamp = time.Time
+
 type TInput = struct {
-	At           time.Time  "json:\"at\""
-	Count        int64      "json:\"count\""
-	Day          string     "json:\"day\""
-	DeletedAt    *time.Time "json:\"deletedAt\""
-	ExpConst     float64    "json:\"expConst\""
-	FloatConst   float64    "json:\"floatConst\""
-	IntConst     int64      "json:\"intConst\""
-	IntEnum      int64      "json:\"intEnum\""
-	Kept         *string    "json:\"kept\""
-	MinIntConst  int64      "json:\"minIntConst\""
-	MixedEnum    float64    "json:\"mixedEnum\""
-	NegZeroConst int64      "json:\"negZeroConst\""
-	Note         *string    "json:\"note,omitempty\""
-	NowOrTime    string     "json:\"nowOrTime\""
-	NumOrInt     float64    "json:\"numOrInt\""
-	Since        *time.Time "json:\"since,omitempty\""
-	TextOrTime   string     "json:\"textOrTime\""
-	Total        float64    "json:\"total\""
+	At             time.Time  "json:\"at\""
+	Composed       time.Time  "json:\"composed\""
+	Count          int64      "json:\"count\""
+	Day            string     "json:\"day\""
+	DeletedAt      *time.Time "json:\"deletedAt\""
+	ExpConst       float64    "json:\"expConst\""
+	FloatConst     float64    "json:\"floatConst\""
+	IntConst       int64      "json:\"intConst\""
+	IntEnum        int64      "json:\"intEnum\""
+	Intersected    time.Time  "json:\"intersected\""
+	IntersectedRev time.Time  "json:\"intersectedRev\""
+	Kept           *string    "json:\"kept\""
+	MinIntConst    int64      "json:\"minIntConst\""
+	MixedEnum      float64    "json:\"mixedEnum\""
+	NegZeroConst   int64      "json:\"negZeroConst\""
+	Note           *string    "json:\"note,omitempty\""
+	NowOrTime      string     "json:\"nowOrTime\""
+	NumOrInt       float64    "json:\"numOrInt\""
+	Since          *time.Time "json:\"since,omitempty\""
+	Stamp          InputStamp "json:\"stamp\""
+	TextOrTime     string     "json:\"textOrTime\""
+	Total          float64    "json:\"total\""
 }
 "#
     );
+    let plain =
+        r#"{"type": "object", "properties": {"at": {"type": "string"}}, "required": ["at"]}"#;
+    let timed = format!(
+        r#"{{"type": "object", "properties": {{"at": {dt}, "extra": {{"type": "integer"}}}}, "required": ["extra"]}}"#
+    );
+    for branches in [[plain, &timed], [&timed, plain]] {
+        let merged = format!(r#"{{"allOf": [{}]}}"#, branches.join(", "));
+        let go = types("go", &merged);
+        assert!(
+            go.contains("At    time.Time") && go.contains("Extra int64"),
+            "{go}"
+        );
+        let py = types("python", &merged);
+        assert!(py.contains("at: str") && py.contains("extra: int"), "{py}");
+    }
     let multi = &files(&generate(
         "go",
         "x",
