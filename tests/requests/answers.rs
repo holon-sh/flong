@@ -1345,11 +1345,17 @@ type TInput = struct {
     }
     let exact = r#"{"const": "2026-01-01T00:00:00.000Z"}"#;
     let choices = r#"{"enum": ["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]}"#;
+    let nested_choices =
+        format!(r#"{{"anyOf": [{choices}, {{"const": "2026-01-03T00:00:00.000Z"}}]}}"#);
     for (literal, py_literal) in [
         (exact, r#"Literal["2026-01-01T00:00:00.000Z"]"#),
         (
             choices,
             r#"Literal["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]"#,
+        ),
+        (
+            nested_choices.as_str(),
+            r#"Literal["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z", "2026-01-03T00:00:00.000Z"]"#,
         ),
     ] {
         for branches in [[dt, literal], [literal, dt]] {
@@ -1359,6 +1365,30 @@ type TInput = struct {
             let py = types("python", &schema);
             assert!(py.contains(py_literal), "{py}");
         }
+    }
+    let three_way = property(&format!(
+        r#"{{"allOf": [{{"type": "string"}}, {exact}, {dt}]}}"#
+    ));
+    let go_three = types("go", &three_way);
+    assert!(
+        go_three.contains("P *string") && !go_three.contains("\"time\""),
+        "{go_three}"
+    );
+    assert!(
+        types("python", &three_way).contains(r#"Literal["2026-01-01T00:00:00.000Z"]"#),
+        "{}",
+        types("python", &three_way)
+    );
+    let composed_timed = r#"{"type": "object", "properties": {"at": {"type": "string", "format": "date-time", "allOf": [{"type": "string"}]}, "extra": {"type": "integer"}}, "required": ["extra"]}"#;
+    for branches in [[plain, composed_timed], [composed_timed, plain]] {
+        let merged = format!(r#"{{"allOf": [{}]}}"#, branches.join(", "));
+        let go = types("go", &merged);
+        assert!(
+            go.contains("At    time.Time") && go.contains("Extra int64"),
+            "{go}"
+        );
+        let py = types("python", &merged);
+        assert!(py.contains("at: str") && py.contains("extra: int"), "{py}");
     }
     let multi = &files(&generate(
         "go",
@@ -1386,6 +1416,12 @@ type TInput = struct {
     assert!(
         go_named_union.contains("P *string") && !go_named_union.contains("json.RawMessage"),
         "{go_named_union}"
+    );
+    let named_int_union = r##"{"type": "object", "$defs": {"RecordID": {"type": "integer"}}, "properties": {"p": {"anyOf": [{"$ref": "#/$defs/RecordID"}, {"const": 0.5}]}}}"##;
+    let go_named_int = types("go", named_int_union);
+    assert!(
+        go_named_int.contains("P json.RawMessage") && !go_named_int.contains("float64"),
+        "{go_named_int}"
     );
     let nested_intersection = property(&format!(
         r#"{{"allOf": [{{"type": "string"}}, {{"allOf": [{{"type": "string"}}, {dt}]}}]}}"#
@@ -1419,6 +1455,32 @@ type TInput = struct {
     );
     let py_mixed = types("python", &mixed_union);
     assert!(py_mixed.contains("extra: int"), "{py_mixed}");
+    let dag_defs: Vec<String> = (1..=30)
+        .map(|i| {
+            format!(
+                r##""A{i}": {{"allOf": [{{"$ref": "#/$defs/A{}"}}, {{"$ref": "#/$defs/A{}"}}]}}"##,
+                i - 1,
+                i - 1
+            )
+        })
+        .collect();
+    let dag_schema = format!(
+        r##"{{"type": "object", "properties": {{"content": {{"$ref": "#/$defs/A30"}}}}, "required": ["content"], "$defs": {{"A0": {dt}, {}}}}}"##,
+        dag_defs.join(", ")
+    );
+    let dag_tools =
+        format!(r#"[{{"name": "t", "inputSchema": {{}}, "outputSchema": {dag_schema}}}]"#);
+    let dag_ts = &files(&generate("typescript", "x", &dag_tools))["index.d.mts"];
+    assert!(
+        dag_ts.contains("  t: ContentResult & { structuredContent: "),
+        "{dag_ts}"
+    );
+    let dag_go = &files(&generate("go", "x", &dag_tools))["types.go"];
+    assert!(
+        dag_go.contains("type OutputA0 = time.Time")
+            && dag_go.contains("type OutputA30 = OutputA0"),
+        "{dag_go}"
+    );
     assert!(types("typescript", &schema).contains("at: string;"));
     assert!(types("python", &schema).contains("at: str"));
 }

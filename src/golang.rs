@@ -269,16 +269,18 @@ fn alternative<'t>(value: &'t Type, declarations: &'t Declarations) -> (Option<&
             chosen = Some(match chosen {
                 None => value,
                 Some(chosen) if chosen == value => chosen,
-                Some(chosen) => match (
-                    fixed(declarations.expanded(chosen)),
-                    fixed(declarations.expanded(value)),
-                ) {
+                Some(chosen) => match (fixed(chosen), fixed(value)) {
                     (Some(a), Some(b)) if a == b => chosen,
-                    (Some("float64"), Some("int64")) | (Some("string"), Some("time.Time")) => {
-                        chosen
-                    }
-                    (Some("int64"), Some("float64")) | (Some("time.Time"), Some("string")) => value,
-                    _ => return (None, false),
+                    (Some("float64"), Some("int64")) => chosen,
+                    (Some("int64"), Some("float64")) => value,
+                    _ => match (
+                        fixed(declarations.expanded(chosen)),
+                        fixed(declarations.expanded(value)),
+                    ) {
+                        (Some("string"), Some("time.Time")) => chosen,
+                        (Some("time.Time"), Some("string")) => value,
+                        _ => return (None, false),
+                    },
                 },
             });
             nullable |= item_nullable;
