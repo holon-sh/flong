@@ -399,9 +399,14 @@ func use(sink KitchenSinkInput) {
 
 import "encoding/json"
 
-func use(seek SeekInput) {
+func use(seek SeekInput, input PourInput, output PourOutput) {
 	var _ json.RawMessage = seek.Offset
+	input.Size, output.Size = SizeSmall, SizeLarge
+	*input.Unit, *input.Votes = SizeUnitMl, []Votes{VotesOk}
+	input.Open = new(string)
 }
+
+func (Size) _() {}
 "#,
     );
     app.write(

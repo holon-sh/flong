@@ -1247,51 +1247,6 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
 }
 
 #[test]
-fn go_names_the_strings_that_a_field_allows() {
-    let input = r##"{"properties": {"size": {"enum": ["small"]}, "text": {"$ref": "#/$defs/Text"}, "unit": {"$ref": "#/$defs/SizeUnit"}, "open": {"anyOf": [{"const": "x"}, {"type": "string"}]}}, "required": ["size"], "$defs": {"SizeUnit": {"enum": ["ml", "a-1", "a+1", null]}, "Text": {"items": {"const": "x"}, "type": "array"}}}"##;
-    let output = r#"{"properties": {"size": {"enum": ["big", "small", "unit"]}}}"#;
-    let tools = format!(r#"[{{"name": "t", "inputSchema": {input}, "outputSchema": {output}}}]"#);
-    let types = &files(&generate("go", "x", &tools))["types.go"];
-    let expected = r#"package x
-
-type InputText = []Text2
-
-type InputSizeUnit = SizeUnit
-
-type TInput = struct {
-	Open *string        "json:\"open,omitempty\""
-	Size Size           "json:\"size\""
-	Text *InputText     "json:\"text,omitempty\""
-	Unit *InputSizeUnit "json:\"unit,omitempty\""
-}
-
-type TOutput = struct {
-	Size *Size "json:\"size,omitempty\""
-}
-
-type Size string
-
-const (
-	SizeBig   Size = "big"
-	SizeSmall Size = "small"
-)
-
-type SizeUnit string
-
-const (
-	SizeUnitMl SizeUnit = "ml"
-)
-
-type Text2 string
-
-const (
-	Text2X Text2 = "x"
-)
-"#;
-    assert!(types.ends_with(expected), "{types}");
-}
-
-#[test]
 fn go_maps_integers_numbers_and_optional_nullable_fields_to_plain_types() {
     let schema = r#"{
         "type": "object",

@@ -252,7 +252,9 @@ fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t 
     };
     let (mut chosen, mut nullable) = (None, false);
     for item in items {
-        if is_null(item) {
+        if matches!(item, Type::Null)
+            || matches!(item, Type::Literal(literal) if literal.kind == LiteralKind::Null)
+        {
             nullable = true;
         } else if *item != Type::Never {
             let (Some(value), item_nullable) = alternative(item, declarations) else {
@@ -262,6 +264,7 @@ fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t 
                 None => value,
                 Some(chosen) if chosen == value => chosen,
                 Some(chosen) => match (fixed(chosen), fixed(value)) {
+                    (Some("string"), _) if *value == Type::String => value,
                     (Some(a), Some(b)) if a == b => chosen,
                     (Some("float64"), Some("int64")) => chosen,
                     (Some("int64"), Some("float64")) => value,
@@ -274,21 +277,11 @@ fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t 
     (chosen, nullable)
 }
 
-fn is_null(value: &Type) -> bool {
-    matches!(value, Type::Null)
-        || matches!(value, Type::Literal(literal) if literal.kind == LiteralKind::Null)
-}
-
-fn allowed(value: &Type) -> Option<Vec<&str>> {
+fn strings(value: &Type) -> Vec<String> {
     match value.unwrapped() {
-        Type::Literal(literal) if literal.kind == LiteralKind::String => Some(vec![&literal.json]),
-        Type::Union(items) => {
-            let items = items.iter();
-            let items = items.filter(|item| !is_null(item) && **item != Type::Never);
-            let values = items.map(allowed).collect::<Option<Vec<_>>>()?.concat();
-            (!values.is_empty()).then_some(values)
-        }
-        _ => None,
+        Type::Literal(literal) if literal.kind == LiteralKind::String => vec![literal.json.clone()],
+        Type::Union(items) => items.iter().flat_map(strings).collect(),
+        _ => vec![],
     }
 }
 
@@ -307,11 +300,10 @@ fn struct_fields<'t>(
 }
 
 struct Writer<'s> {
-    scope: Scope<'s>,
-    allowed: BTreeMap<String, (String, BTreeSet<String>)>,
+    scope: &'s Scope<'s>,
     declared: Map<DeclarationId, Kind>,
     fileless: BTreeSet<DeclarationId>,
-    label: String,
+    strings: BTreeMap<String, BTreeSet<String>>,
     input: bool,
     json: bool,
     file_module: Option<String>,
@@ -377,22 +369,27 @@ impl Writer<'_> {
         false
     }
 
-    fn write_type(&mut self, value: &Type, expand: bool, indent: &str) -> String {
-        if !self.label.is_empty()
-            && let Some(values) = allowed(value)
-        {
-            let names = &mut self.scope.names;
-            let entry = self.allowed.entry(type_identifier(&self.label));
-            let (name, known) =
-                entry.or_insert_with_key(|label| (names.unique(label), BTreeSet::new()));
-            known.extend(values.into_iter().map(String::from));
-            return name.clone();
+    fn string_type(&mut self, value: &Type, label: &str) -> Option<String> {
+        let (name, values) = (type_identifier(label), strings(value));
+        if values.is_empty() || self.scope.names.holds(&name) {
+            return None;
         }
+        self.strings.entry(name.clone()).or_default().extend(values);
+        Some(name)
+    }
+
+    fn write_type(&mut self, value: &Type, label: &str, expand: bool, indent: &str) -> String {
         match alternative(value, self.scope.declarations).0 {
             Some(Type::Declared(id)) => self.scope.name(*id).into(),
-            Some(Type::Array(item)) => format!("[]{}", self.write_element(item, expand, indent)),
+            Some(Type::Literal(_)) if let Some(name) = self.string_type(value, label) => name,
+            Some(Type::Array(item)) => {
+                format!("[]{}", self.write_element(item, label, expand, indent))
+            }
             Some(value) if let Some(item) = value.map_value() => {
-                format!("map[string]{}", self.write_element(item, expand, indent))
+                format!(
+                    "map[string]{}",
+                    self.write_element(item, label, expand, indent)
+                )
             }
             Some(value)
                 if let Some(fields) = struct_fields(value, self.scope.declarations, expand) =>
@@ -415,11 +412,11 @@ impl Writer<'_> {
         }
     }
 
-    fn write_element(&mut self, value: &Type, expand: bool, indent: &str) -> String {
+    fn write_element(&mut self, value: &Type, label: &str, expand: bool, indent: &str) -> String {
         let kind = self.kind(value, expand);
         let pointed = kind.form == Form::Value || kind.form == Form::Nilable && self.input;
         let pointer = if kind.nullable && pointed { "*" } else { "" };
-        format!("{pointer}{}", self.write_type(value, expand, indent))
+        format!("{pointer}{}", self.write_type(value, label, expand, indent))
     }
 
     fn write_struct(&mut self, fields: &[(&Field, bool)], expand: bool, indent: &str) -> String {
@@ -427,8 +424,7 @@ impl Writer<'_> {
         let mut rows = Vec::with_capacity(fields.len());
         for &(field, required) in fields {
             let kind = self.kind(&field.value, expand);
-            self.label.clone_from(&field.name);
-            let text = self.write_type(&field.value, expand, &format!("{indent}\t"));
+            let text = self.write_type(&field.value, &field.name, expand, &format!("{indent}\t"));
             let (text, omitted, nil) = match (kind.form, required, kind.nullable) {
                 (Form::Raw, false, _) => (text, ",omitempty", ""),
                 (_, false, _) => (format!("*{text}"), ",omitempty", ""),
@@ -462,29 +458,27 @@ impl Writer<'_> {
         out + indent + "}"
     }
 
-    fn write_constants(&self) -> String {
+    fn write_strings(&self) -> String {
         let constant = |name: &str, value: &str| type_identifier(&format!("{name} {value}"));
-        let mut taken: Map<String, usize> = Map::default();
-        for (name, values) in self.allowed.values() {
+        let mut claims = Map::from_iter(self.strings.keys().map(|name| (name.clone(), 1)));
+        for (name, values) in &self.strings {
             for value in values {
-                *taken.entry(constant(name, value)).or_default() += 1;
+                *claims.entry(constant(name, value)).or_default() += 1;
             }
         }
         let mut out = String::new();
-        for (name, values) in self.allowed.values() {
+        for (name, values) in &self.strings {
             let _ = write!(out, "\ntype {name} string\n");
-            let constants = values
-                .iter()
-                .map(|value| (constant(name, value), value))
-                .filter(|(constant, _)| taken[constant] == 1 && !self.scope.names.holds(constant));
-            let constants = Vec::from_iter(constants);
-            let width = constants.iter().map(|(constant, _)| constant.len()).max();
-            let Some(width) = width else { continue };
-            out.push_str("\nconst (\n");
-            for (constant, value) in constants {
-                let _ = writeln!(out, "\t{constant:width$} {name} = {value}");
+            let constants = values.iter().map(|value| (constant(name, value), value));
+            let mut constants = Vec::from_iter(constants);
+            constants.retain(|(name, _)| claims[name] == 1 && !self.scope.names.holds(name));
+            if let Some(width) = constants.iter().map(|(name, _)| name.len()).max() {
+                out += "\nconst (\n";
+                for (constant, value) in constants {
+                    let _ = writeln!(out, "\t{constant:width$} {name} = {value}");
+                }
+                out += ")\n";
             }
-            out.push_str(")\n");
         }
         out
     }
@@ -498,18 +492,16 @@ impl Writer<'_> {
                     let Declaration { value, cyclic, .. } = &catalog.declarations[id];
                     let recursive = *cyclic && self.declared(id).form != Form::Raw;
                     let assign = if recursive { "" } else { "= " };
-                    self.label.clone_from(&catalog.declarations[id].label);
-                    let text = self.write_type(value, true, "");
+                    let text = self.write_type(value, &catalog.declarations[id].label, true, "");
                     let _ = write!(types, "\ntype {} {assign}{text}\n", self.scope.name(id));
                 }
                 if let Some(symbols) = symbols {
-                    self.label.clear();
-                    let text = self.write_type(&shape.value, true, "");
+                    let text = self.write_type(&shape.value, &symbols[i + 1], true, "");
                     let _ = write!(types, "\ntype {} = {text}\n", symbols[i + 1]);
                 }
             }
         }
-        types += &self.write_constants();
+        types += &self.write_strings();
         let import = if self.json {
             "\nimport \"encoding/json\"\n"
         } else {
@@ -616,11 +608,10 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         })
         .collect();
     let mut writer = Writer {
-        scope,
-        allowed: BTreeMap::new(),
+        scope: &scope,
         declared: Map::default(),
         fileless: BTreeSet::new(),
-        label: String::new(),
+        strings: BTreeMap::new(),
         input: false,
         json: false,
         file_module: None,
