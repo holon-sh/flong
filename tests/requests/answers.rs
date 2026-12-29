@@ -1250,27 +1250,36 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
 fn go_names_the_strings_that_a_field_allows() {
     let schema = |sizes: &str| {
         format!(
-            r##"{{"properties": {{"size": {{"enum": [{sizes}]}}, "sort": {{"enum": ["a-1", "a+1", "b"]}}, "text": {{"items": {{"const": "x"}}, "type": "array"}}, "unit": {{"$ref": "#/$defs/Measure"}}, "mode": {{"allOf": [{{"enum": ["a", "b"]}}, {{"const": "b"}}]}}, "open": {{"anyOf": [{{"const": "x"}}, {{"type": "string"}}]}}}}, "required": ["size"], "$defs": {{"Measure": {{"enum": ["ml", null]}}}}}}"##
+            r##"{{"properties": {{"size": {{"enum": [{sizes}]}}, "sort": {{"enum": ["a-1", "a+1", "b"]}}, "text": {{"$ref": "#/$defs/Text"}}, "unit": {{"$ref": "#/$defs/Measure"}}, "mode": {{"allOf": [{{"type": "string"}}, {{"enum": ["a", "b"]}}, {{"const": "b"}}]}}, "open": {{"anyOf": [{{"const": "x"}}, {{"type": "string"}}]}}}}, "required": ["size"], "$defs": {{"Measure": {{"enum": ["ml", null]}}, "Text": {{"items": {{"const": "x"}}, "type": "array"}}}}}}"##
         )
     };
     let (input, output) = (schema(r#""small""#), schema(r#""large", "small""#));
     let tools = format!(r#"[{{"name": "t", "inputSchema": {input}, "outputSchema": {output}}}]"#);
     let types = &files(&generate("go", "x", &tools))["types.go"];
-    let fields = r#"struct {
-	Mode *Mode    "json:\"mode,omitempty\""
-	Open *string  "json:\"open,omitempty\""
-	Size Size     "json:\"size\""
-	Sort *Sort    "json:\"sort,omitempty\""
-	Text *[]Text2 "json:\"text,omitempty\""
-	Unit *Measure "json:\"unit,omitempty\""
-}
-"#;
+    let declared = |side: &str| {
+        let width = side.len() + 5;
+        format!(
+            r#"type {side}Text = []Text2
+
+type T{side} = struct {{
+	Mode {:width$} "json:\"mode,omitempty\""
+	Open {:width$} "json:\"open,omitempty\""
+	Size {:width$} "json:\"size\""
+	Sort {:width$} "json:\"sort,omitempty\""
+	Text *{side}Text "json:\"text,omitempty\""
+	Unit {:width$} "json:\"unit,omitempty\""
+}}
+"#,
+            "*Mode", "*string", "Size", "*Sort", "*Measure"
+        )
+    };
+    let (input, output) = (declared("Input"), declared("Output"));
     assert_eq!(
         types.split_once("package x\n").unwrap().1,
         format!(
             r#"
-type TInput = {fields}
-type TOutput = {fields}
+{input}
+{output}
 type Measure string
 
 const (

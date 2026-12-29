@@ -245,8 +245,12 @@ fn fixed(value: &Type) -> Option<&'static str> {
 fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t Type>, bool) {
     let items = match value.unwrapped() {
         Type::Union(items) => items,
-        Type::Intersection(items) if let Some(part) = declarations.part(items) => {
-            return alternative(part, declarations);
+        Type::Intersection(items) => {
+            let part = items.iter().find(|item| allowed(item).is_some());
+            return match part.or_else(|| declarations.part(items)) {
+                Some(part) => alternative(part, declarations),
+                None => (Some(value.unwrapped()), false),
+            };
         }
         value => return (Some(value), false),
     };
@@ -279,7 +283,7 @@ fn is_null(value: &Type) -> bool {
         || matches!(value, Type::Literal(literal) if literal.kind == LiteralKind::Null)
 }
 
-fn allowed<'t>(value: &'t Type, declarations: &'t Declarations) -> Option<BTreeSet<&'t str>> {
+fn allowed(value: &Type) -> Option<BTreeSet<&str>> {
     match value.unwrapped() {
         Type::Literal(literal) if literal.kind == LiteralKind::String => {
             Some(BTreeSet::from([&*literal.json]))
@@ -287,13 +291,12 @@ fn allowed<'t>(value: &'t Type, declarations: &'t Declarations) -> Option<BTreeS
         Type::Union(items) => {
             let items = items.iter();
             let items = items.filter(|item| !is_null(item) && **item != Type::Never);
-            let values = items.map(|item| allowed(item, declarations));
+            let values = items.map(allowed);
             let values = values.collect::<Option<Vec<_>>>()?;
             (!values.is_empty()).then(|| values.into_iter().flatten().collect())
         }
         Type::Intersection(items) => {
-            allowed(declarations.part(items)?, declarations)?;
-            let values = items.iter().filter_map(|item| allowed(item, declarations));
+            let values = items.iter().filter_map(allowed);
             values.reduce(|one, other| &one & &other)
         }
         _ => None,
@@ -391,7 +394,7 @@ impl<'s> Writer<'s> {
             Some(Type::Declared(id)) => (&declarations[*id].value, &*declarations[*id].label),
             _ => (value, label),
         };
-        if let Some(values) = allowed(named, declarations) {
+        if let Some(values) = allowed(named) {
             let names = &mut self.scope.names;
             let entry = self.allowed.entry(type_identifier(label));
             let (name, known) =
@@ -513,13 +516,18 @@ impl<'s> Writer<'s> {
             for (i, shape) in tool.shapes().enumerate() {
                 self.input = i == 0;
                 for &id in &shape.declared {
-                    let Declaration { value, cyclic, .. } = &catalog.declarations[id];
-                    if allowed(value, &catalog.declarations).is_some() {
+                    let Declaration {
+                        value,
+                        cyclic,
+                        label,
+                        ..
+                    } = &catalog.declarations[id];
+                    if allowed(value).is_some() {
                         continue;
                     }
                     let recursive = *cyclic && self.declared(id).form != Form::Raw;
                     let assign = if recursive { "" } else { "= " };
-                    let text = self.write_type(value, "", true, "");
+                    let text = self.write_type(value, label, true, "");
                     let _ = write!(types, "\ntype {} {assign}{text}\n", self.scope.name(id));
                 }
                 if let Some(symbols) = symbols {
