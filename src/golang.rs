@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::slice;
 
@@ -46,6 +46,8 @@ const UNUSABLE_PACKAGES: [&str; 28] = [
     "type",
     "var",
 ];
+
+const CLIENT_NAMES: [&str; 5] = ["Caller", "Client", "Error", "Text", "Tools"];
 
 const CALLER: &str = "type Caller interface {
 	CallTool(context.Context, *mcp.CallToolParams) (*mcp.CallToolResult, error)
@@ -250,9 +252,7 @@ fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t 
     };
     let (mut chosen, mut nullable) = (None, false);
     for item in items {
-        if matches!(item, Type::Null)
-            || matches!(item, Type::Literal(literal) if literal.kind == LiteralKind::Null)
-        {
+        if is_null(item) {
             nullable = true;
         } else if *item != Type::Never {
             let (Some(value), item_nullable) = alternative(item, declarations) else {
@@ -274,6 +274,26 @@ fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t 
     (chosen, nullable)
 }
 
+fn is_null(value: &Type) -> bool {
+    matches!(value, Type::Null)
+        || matches!(value, Type::Literal(literal) if literal.kind == LiteralKind::Null)
+}
+
+fn allowed<'t>(value: &'t Type, declarations: &'t Declarations) -> Option<Vec<&'t str>> {
+    match value.unwrapped() {
+        Type::Literal(literal) if literal.kind == LiteralKind::String => Some(vec![&literal.json]),
+        Type::Union(items) => {
+            let items = items.iter();
+            let items = items.filter(|item| !is_null(item) && **item != Type::Never);
+            let values = items.map(|item| allowed(item, declarations));
+            let values = values.collect::<Option<Vec<_>>>()?.concat();
+            (!values.is_empty()).then_some(values)
+        }
+        Type::Intersection(items) => allowed(declarations.part(items)?, declarations),
+        _ => None,
+    }
+}
+
 fn struct_fields<'t>(
     value: &'t Type,
     declarations: &'t Declarations,
@@ -289,7 +309,8 @@ fn struct_fields<'t>(
 }
 
 struct Writer<'s> {
-    scope: &'s Scope<'s>,
+    scope: Scope<'s>,
+    allowed: BTreeMap<String, (String, BTreeSet<&'s str>)>,
     declared: Map<DeclarationId, Kind>,
     fileless: BTreeSet<DeclarationId>,
     input: bool,
@@ -297,7 +318,7 @@ struct Writer<'s> {
     file_module: Option<String>,
 }
 
-impl Writer<'_> {
+impl<'s> Writer<'s> {
     fn declared(&mut self, id: DeclarationId) -> Kind {
         if let Some(kind) = self.declared.get(&id) {
             return *kind;
@@ -357,16 +378,31 @@ impl Writer<'_> {
         false
     }
 
-    fn write_type(&mut self, value: &Type, expand: bool, indent: &str) -> String {
-        match alternative(value, self.scope.declarations).0 {
+    fn write_type(&mut self, value: &'s Type, label: &str, expand: bool, indent: &str) -> String {
+        let declarations = self.scope.declarations;
+        let chosen = alternative(value, declarations).0;
+        let (named, label) = match chosen {
+            Some(Type::Declared(id)) => (&declarations[*id].value, &*declarations[*id].label),
+            _ => (value, label),
+        };
+        if let Some(values) = allowed(named, declarations) {
+            let names = &mut self.scope.names;
+            let entry = self.allowed.entry(type_identifier(label));
+            let (name, known) =
+                entry.or_insert_with_key(|label| (names.unique(label), BTreeSet::new()));
+            known.extend(values);
+            return name.clone();
+        }
+        match chosen {
             Some(Type::Declared(id)) => self.scope.name(*id).into(),
-            Some(Type::Array(item)) => format!("[]{}", self.write_element(item, expand, indent)),
-            Some(value) if let Some(item) = value.map_value() => {
-                format!("map[string]{}", self.write_element(item, expand, indent))
+            Some(Type::Array(item)) => {
+                format!("[]{}", self.write_element(item, label, expand, indent))
             }
-            Some(value)
-                if let Some(fields) = struct_fields(value, self.scope.declarations, expand) =>
-            {
+            Some(value) if let Some(item) = value.map_value() => {
+                let item = self.write_element(item, label, expand, indent);
+                format!("map[string]{item}")
+            }
+            Some(value) if let Some(fields) = struct_fields(value, declarations, expand) => {
                 let merged = matches!(value, Type::Intersection(_));
                 self.write_struct(&fields, expand && !merged, indent)
             }
@@ -385,19 +421,26 @@ impl Writer<'_> {
         }
     }
 
-    fn write_element(&mut self, value: &Type, expand: bool, indent: &str) -> String {
+    fn write_element(
+        &mut self,
+        value: &'s Type,
+        label: &str,
+        expand: bool,
+        indent: &str,
+    ) -> String {
         let kind = self.kind(value, expand);
         let pointed = kind.form == Form::Value || kind.form == Form::Nilable && self.input;
         let pointer = if kind.nullable && pointed { "*" } else { "" };
-        format!("{pointer}{}", self.write_type(value, expand, indent))
+        let text = self.write_type(value, label, expand, indent);
+        format!("{pointer}{text}")
     }
 
-    fn write_struct(&mut self, fields: &[(&Field, bool)], expand: bool, indent: &str) -> String {
+    fn write_struct(&mut self, fields: &[(&'s Field, bool)], expand: bool, indent: &str) -> String {
         let mut names = Allocator::default();
         let mut rows = Vec::with_capacity(fields.len());
         for &(field, required) in fields {
             let kind = self.kind(&field.value, expand);
-            let text = self.write_type(&field.value, expand, &format!("{indent}\t"));
+            let text = self.write_type(&field.value, &field.name, expand, &format!("{indent}\t"));
             let (text, omitted, nil) = match (kind.form, required, kind.nullable) {
                 (Form::Raw, false, _) => (text, ",omitempty", ""),
                 (_, false, _) => (format!("*{text}"), ",omitempty", ""),
@@ -431,24 +474,55 @@ impl Writer<'_> {
         out + indent + "}"
     }
 
-    fn write_types(&mut self, catalog: &Catalog, symbols: &[Option<[String; 3]>]) -> String {
+    fn write_constants(&self) -> String {
+        let constant = |name: &str, value: &str| type_identifier(&format!("{name} {value}"));
+        let mut taken: Map<String, usize> = Map::default();
+        for (name, values) in self.allowed.values() {
+            for value in values {
+                *taken.entry(constant(name, value)).or_default() += 1;
+            }
+        }
+        let mut out = String::new();
+        for (name, values) in self.allowed.values() {
+            let _ = write!(out, "\ntype {name} string\n");
+            let constants = values
+                .iter()
+                .map(|value| (constant(name, value), value))
+                .filter(|(constant, _)| taken[constant] == 1 && !self.scope.names.holds(constant));
+            let constants = Vec::from_iter(constants);
+            let width = constants.iter().map(|(constant, _)| constant.len()).max();
+            let Some(width) = width else { continue };
+            out.push_str("\nconst (\n");
+            for (constant, value) in constants {
+                let _ = writeln!(out, "\t{constant:width$} {name} = {value}");
+            }
+            out.push_str(")\n");
+        }
+        out
+    }
+
+    fn write_types(&mut self, catalog: &'s Catalog, symbols: &[Option<[String; 3]>]) -> String {
         let mut types = String::new();
         for (tool, symbols) in catalog.tools.values().zip(symbols) {
             for (i, shape) in tool.shapes().enumerate() {
                 self.input = i == 0;
                 for &id in &shape.declared {
                     let Declaration { value, cyclic, .. } = &catalog.declarations[id];
+                    if allowed(value, &catalog.declarations).is_some() {
+                        continue;
+                    }
                     let recursive = *cyclic && self.declared(id).form != Form::Raw;
                     let assign = if recursive { "" } else { "= " };
-                    let text = self.write_type(value, true, "");
+                    let text = self.write_type(value, "", true, "");
                     let _ = write!(types, "\ntype {} {assign}{text}\n", self.scope.name(id));
                 }
                 if let Some(symbols) = symbols {
-                    let text = self.write_type(&shape.value, true, "");
+                    let text = self.write_type(&shape.value, "", true, "");
                     let _ = write!(types, "\ntype {} = {text}\n", symbols[i + 1]);
                 }
             }
         }
+        types += &self.write_constants();
         let import = if self.json {
             "\nimport \"encoding/json\"\n"
         } else {
@@ -543,7 +617,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         let reason = format!("gives the Go package name {package}, which nothing can import");
         return Err(unusable(name, &reason));
     }
-    let mut scope = Scope::new(catalog, Allocator::default());
+    let mut scope = Scope::new(catalog, Allocator::reserving(&CLIENT_NAMES));
     let symbols: Vec<Option<[String; 3]>> = catalog
         .methods(method_identifier)
         .into_iter()
@@ -555,7 +629,8 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         })
         .collect();
     let mut writer = Writer {
-        scope: &scope,
+        scope,
+        allowed: BTreeMap::new(),
         declared: Map::default(),
         fileless: BTreeSet::new(),
         input: false,

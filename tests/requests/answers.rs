@@ -1247,6 +1247,59 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
 }
 
 #[test]
+fn go_names_the_strings_that_a_field_allows() {
+    let schema = |sizes: &str| {
+        format!(
+            r##"{{"properties": {{"size": {{"enum": [{sizes}]}}, "sort": {{"enum": ["a-1", "a+1", "b"]}}, "text": {{"items": {{"const": "x"}}, "type": "array"}}, "unit": {{"$ref": "#/$defs/Measure"}}, "open": {{"anyOf": [{{"const": "x"}}, {{"type": "string"}}]}}}}, "required": ["size"], "$defs": {{"Measure": {{"enum": ["ml", null]}}}}}}"##
+        )
+    };
+    let (input, output) = (schema(r#""small""#), schema(r#""large", "small""#));
+    let tools = format!(r#"[{{"name": "t", "inputSchema": {input}, "outputSchema": {output}}}]"#);
+    let types = &files(&generate("go", "x", &tools))["types.go"];
+    let fields = r#"struct {
+	Open *string  "json:\"open,omitempty\""
+	Size Size     "json:\"size\""
+	Sort *Sort    "json:\"sort,omitempty\""
+	Text *[]Text2 "json:\"text,omitempty\""
+	Unit *Measure "json:\"unit,omitempty\""
+}
+"#;
+    assert_eq!(
+        types.split_once("package x\n").unwrap().1,
+        format!(
+            r#"
+type TInput = {fields}
+type TOutput = {fields}
+type Measure string
+
+const (
+	MeasureMl Measure = "ml"
+)
+
+type Size string
+
+const (
+	SizeLarge Size = "large"
+	SizeSmall Size = "small"
+)
+
+type Sort string
+
+const (
+	SortB Sort = "b"
+)
+
+type Text2 string
+
+const (
+	Text2X Text2 = "x"
+)
+"#
+        )
+    );
+}
+
+#[test]
 fn go_maps_integers_numbers_and_optional_nullable_fields_to_plain_types() {
     let schema = r#"{
         "type": "object",

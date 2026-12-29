@@ -370,7 +370,7 @@ import "encoding/json"
 
 func use(sink KitchenSinkInput) {
 	var _ json.RawMessage = sink.Tuple
-	var _ *string = sink.ConstString
+	var _ *ConstString = sink.ConstString
 	var _ json.RawMessage = sink.ScalarEnum
 	var _ json.RawMessage = sink.OneOf
 	var _ string = sink.All.A

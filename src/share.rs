@@ -79,7 +79,7 @@ pub struct Declaration {
     pub tags: Vec<String>,
     pub cyclic: bool,
     anonymous: bool,
-    label: String,
+    pub label: String,
     key: StructuralKey,
 }
 
