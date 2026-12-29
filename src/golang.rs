@@ -87,16 +87,18 @@ func Text(result *mcp.CallToolResult) string {
 "#;
 
 const CALL: &str = r#"
+type arguments struct{ any }
+
+func (a arguments) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	return json.MarshalEncode(encoder, a.any, json.FormatNilSliceAsNull(false), json.FormatNilMapAsNull(false))
+}
+
 func call(ctx context.Context, caller Caller, name string, input any) (*mcp.CallToolResult, error) {
-	if _, err := json.Marshal(input); err != nil {
-		return nil, err
-	}
-	value := reflect.ValueOf(input)
 	// A nil json.RawMessage would go out as null, which is not an object.
-	if input == nil || value.Kind() != reflect.Struct && value.IsZero() {
-		value = reflect.ValueOf(struct{}{})
+	if raw, ok := input.(jsontext.Value); input == nil || ok && raw == nil {
+		input = struct{}{}
 	}
-	result, err := caller.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: filled(value).Interface()})
+	result, err := caller.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: arguments{input}})
 	if err != nil {
 		return nil, err
 	}
@@ -104,43 +106,6 @@ func call(ctx context.Context, caller Caller, name string, input any) (*mcp.Call
 		return nil, &Error{Tool: name, Result: result}
 	}
 	return result, nil
-}
-
-func filled(value reflect.Value) reflect.Value {
-	copied := reflect.New(value.Type()).Elem()
-	switch value.Kind() {
-	case reflect.Struct:
-		for i := range value.NumField() {
-			member := value.Type().Field(i)
-			if !member.IsExported() {
-				return value
-			}
-			if field := value.Field(i); !field.IsZero() || member.Tag.Get("nil") == "" {
-				copied.Field(i).Set(filled(field))
-			}
-		}
-	case reflect.Pointer:
-		if !value.IsNil() {
-			copied.Set(reflect.New(value.Type().Elem()))
-			copied.Elem().Set(filled(value.Elem()))
-		}
-	case reflect.Slice:
-		if value.Type() == reflect.TypeFor[json.RawMessage]() {
-			return value
-		}
-		copied.Set(reflect.MakeSlice(value.Type(), value.Len(), value.Len()))
-		for i := range value.Len() {
-			copied.Index(i).Set(filled(value.Index(i)))
-		}
-	case reflect.Map:
-		copied.Set(reflect.MakeMap(value.Type()))
-		for key, item := range value.Seq2() {
-			copied.SetMapIndex(key, filled(item))
-		}
-	default:
-		return value
-	}
-	return copied
 }
 "#;
 
@@ -158,27 +123,19 @@ func structured[Output any](ctx context.Context, caller Caller, name string, inp
 	if string(data) == "null" {
 		return nil, output, fmt.Errorf("%s: no structured content", name)
 	}
-	if json.Unmarshal(data, &output) != nil {
-		err = json.Unmarshal(integers(data), &output)
-	}
+	err = json.Unmarshal(data, &output, integers)
 	return result, output, err
 }
 
-var tokens = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|-?[0-9][0-9.eE+-]*`)
-
-// integers writes 3.0 and 3e0 as 3. JSON Schema counts them as integers, but
-// encoding/json does not read them into an int64.
-func integers(data []byte) []byte {
-	return tokens.ReplaceAllFunc(data, func(token []byte) []byte {
-		if whole, fraction, ok := bytes.Cut(token, []byte(".")); ok && len(bytes.Trim(fraction, "0")) == 0 {
-			return whole
-		}
-		if value, err := strconv.ParseFloat(string(token), 64); err == nil && value == math.Trunc(value) && bytes.ContainsAny(token, "eE") {
-			return strconv.AppendFloat(nil, value, 'f', -1, 64)
-		}
-		return token
-	})
-}
+// integers reads 3.0 and 3e0 as 3. JSON Schema counts them as integers.
+var integers = json.WithUnmarshalers(json.UnmarshalFunc(func(data []byte, value *int64) error {
+	number, ok := new(big.Rat).SetString(string(data))
+	if !ok || !number.IsInt() || !number.Num().IsInt64() {
+		return fmt.Errorf("%s is not an int64", data)
+	}
+	*value = number.Num().Int64()
+	return nil
+}))
 "#;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -292,7 +249,6 @@ struct Writer<'s> {
     scope: &'s Scope<'s>,
     declared: Map<DeclarationId, Kind>,
     fileless: BTreeSet<DeclarationId>,
-    input: bool,
     json: bool,
     file_module: Option<String>,
 }
@@ -387,8 +343,8 @@ impl Writer<'_> {
 
     fn write_element(&mut self, value: &Type, expand: bool, indent: &str) -> String {
         let kind = self.kind(value, expand);
-        let pointed = kind.form == Form::Value || kind.form == Form::Nilable && self.input;
-        let pointer = if kind.nullable && pointed { "*" } else { "" };
+        let pointed = kind.nullable && kind.form != Form::Raw;
+        let pointer = if pointed { "*" } else { "" };
         format!("{pointer}{}", self.write_type(value, expand, indent))
     }
 
@@ -398,20 +354,18 @@ impl Writer<'_> {
         for &(field, required) in fields {
             let kind = self.kind(&field.value, expand);
             let text = self.write_type(&field.value, expand, &format!("{indent}\t"));
-            let (text, omitted, nil) = match (kind.form, required, kind.nullable) {
-                (Form::Raw, false, _) => (text, ",omitempty", ""),
-                (_, false, _) => (format!("*{text}"), ",omitempty", ""),
-                (Form::Value, true, nullable) if nullable || kind.cyclic => {
-                    (format!("*{text}"), "", "")
-                }
-                (Form::Nilable, true, true) if self.input => (text, "", " nil:\"null\""),
-                (_, true, _) => (text, "", ""),
+            let pointed = match kind.form {
+                Form::Value => !required || kind.nullable || kind.cyclic,
+                Form::Nilable => required && kind.nullable,
+                Form::Raw => false,
             };
+            let pointer = if pointed { "*" } else { "" };
+            let omitted = if required { "" } else { ",omitzero" };
             let tag = quoted(&format!("{}{omitted}", field.name));
             rows.push([
                 names.unique(&type_identifier(&field.name)),
-                text,
-                quoted(&format!("json:{tag}{nil}")),
+                format!("{pointer}{text}"),
+                quoted(&format!("json:{tag}")),
             ]);
         }
         let mut out = String::from("struct {\n");
@@ -435,7 +389,6 @@ impl Writer<'_> {
         let mut types = String::new();
         for (tool, symbols) in catalog.tools.values().zip(symbols) {
             for (i, shape) in tool.shapes().enumerate() {
-                self.input = i == 0;
                 for &id in &shape.declared {
                     let Declaration { value, cyclic, .. } = &catalog.declarations[id];
                     let recursive = *cyclic && self.declared(id).form != Form::Raw;
@@ -465,11 +418,11 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[Option<[String; 3]>
     let structured = tools.values().any(|tool| tool.output.is_some());
     let (mut imports, mut helpers) = (vec!["context", "strings"], String::new());
     if !tools.is_empty() {
-        imports.extend(["encoding/json", "reflect"]);
+        imports.extend(["encoding/json/jsontext", "encoding/json/v2"]);
         helpers += CALL;
     }
     if structured {
-        imports.extend(["bytes", "fmt", "math", "regexp", "strconv"]);
+        imports.extend(["fmt", "math/big"]);
         helpers += STRUCTURED;
     }
     imports.sort();
@@ -523,7 +476,7 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[Option<[String; 3]>
     }
     let mut listed = String::new();
     for (name, tool) in tools {
-        let schema = |schema: &Value| format!("json.RawMessage({})", quoted(&encode(schema)));
+        let schema = |schema: &Value| format!("jsontext.Value({})", quoted(&encode(schema)));
         let input = schema(&tool.input);
         let _ = write!(listed, "\t{{Name: {}, InputSchema: {input}", quoted(name));
         if let Some(output) = &tool.output {
@@ -558,7 +511,6 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         scope: &scope,
         declared: Map::default(),
         fileless: BTreeSet::new(),
-        input: false,
         json: false,
         file_module: None,
     };
