@@ -567,12 +567,14 @@ fn a_field_that_a_subclass_only_requires_has_the_type_its_base_gives_it() {
 #[test]
 fn go_uppercases_initialisms_in_identifiers() {
     let s = r#"{"type": "string"}"#;
+    let shared = format!(r#"{{"type": "object", "properties": {{"http_2xx_status": {s}}}}}"#);
     let schema = format!(
         r##"{{"type": "object", "properties": {{
             "id": {s}, "ID": {s}, "id2s": {s}, "repo_ids": {s}, "repo_ids2": {s},
             "user_ids_2": {s}, "httpsUrl": {s}, "http2Status": {s},
             "http_2xx_status": {s}, "http2xx_status": {s}, "utf-8": {s},
             "utf8_2": {s}, "parseUtf82": {s}, "v2Api": {s},
+            "first": {shared}, "second": {shared},
             "user": {{"$ref": "#/$defs/UserId"}}, "other": {{"$ref": "#/$defs/UserID"}}
         }}, "$defs": {{
             "UserId": {{"type": "object", "properties": {{"resourceUri": {s}}}}},
@@ -586,6 +588,7 @@ fn go_uppercases_initialisms_in_identifiers() {
     ));
     assert!(go["client.go"].contains("func (c Client) GetAPIURL("));
     for expected in [
+        "type InputHTTP2xxStatus = struct {",
         "type InputUserID = struct {",
         "type InputUserID2 = struct {",
         "\tResourceURI *string",
@@ -611,8 +614,12 @@ fn go_uppercases_initialisms_in_identifiers() {
             go["types.go"]
         );
     }
-    assert!(types("typescript", &schema).contains("export type InputUserId ="));
-    assert!(types("python", &schema).contains("class InputUserId("));
+    let ts = types("typescript", &schema);
+    assert!(
+        ts.contains("export type InputUserId =") && ts.contains("export type InputHttp2xxStatus =")
+    );
+    let py = types("python", &schema);
+    assert!(py.contains("class InputUserId(") && py.contains("class InputHttp2xxStatus("));
 }
 
 #[test]

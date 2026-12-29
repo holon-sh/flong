@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::iter;
 use std::ops::Index;
 
-use crate::names::{Allocator, Map, type_identifier};
+use crate::names::{Allocator, LONGEST_IDENTIFIER, Map, finish_identifier};
 use crate::schema::{self, Kind, Literal, Parsed, ParsedShape, StructuralKey, parse_shape};
 use crate::tools::{Refusal, Tools};
 
@@ -79,7 +79,7 @@ pub struct Declaration {
     pub tags: Vec<String>,
     pub cyclic: bool,
     anonymous: bool,
-    label: String,
+    label: Vec<String>,
     key: StructuralKey,
 }
 
@@ -434,7 +434,7 @@ impl<'s> Sharing<'s> {
                 let label = if anonymous {
                     structural_label(source, self.cyclic)
                 } else {
-                    source.definition.clone()
+                    vec![source.definition.clone()]
                 };
                 self.declarations.0.push(Declaration {
                     value: Type::Unknown,
@@ -540,23 +540,28 @@ impl<'s> Sharing<'s> {
     }
 }
 
-fn structural_label(value: &Parsed, cyclic: &[Parsed]) -> String {
+fn structural_label(value: &Parsed, cyclic: &[Parsed]) -> Vec<String> {
     let Kind::Object { fields, .. } = value.kind() else {
-        return String::new();
+        return Vec::new();
     };
-    let mut label = String::new();
-    for field in fields.iter().take(3) {
-        let name = match field.value.kind() {
-            Kind::Declared(id) if !cyclic[id.0].definition.is_empty() => &cyclic[id.0].definition,
-            _ if !field.value.definition.is_empty() => &field.value.definition,
-            _ => &field.name,
-        };
-        label.push_str(&type_identifier(name));
-    }
+    let mut parts: Vec<String> = fields
+        .iter()
+        .take(3)
+        .map(|field| {
+            match field.value.kind() {
+                Kind::Declared(id) if !cyclic[id.0].definition.is_empty() => {
+                    &cyclic[id.0].definition
+                }
+                _ if !field.value.definition.is_empty() => &field.value.definition,
+                _ => &field.name,
+            }
+            .clone()
+        })
+        .collect();
     if fields.len() > 3 {
-        label.push_str("Etc");
+        parts.push("Etc".into());
     }
-    label
+    parts
 }
 
 pub struct Scope<'d> {
@@ -583,7 +588,13 @@ impl<'d> Scope<'d> {
                 (a.anonymous, &a.label, &a.key).cmp(&(b.anonymous, &b.label, &b.key))
             });
             for id in ids {
-                let label = name(&declarations[id].label);
+                let declaration = &declarations[id];
+                let label: String = declaration.label.iter().map(|part| name(part)).collect();
+                let label = if declaration.anonymous {
+                    finish_identifier(label, LONGEST_IDENTIFIER)
+                } else {
+                    label
+                };
                 declared[id.0] = names.unique(&format!("{direction}{label}"));
             }
         }
