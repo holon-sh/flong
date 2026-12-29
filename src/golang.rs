@@ -308,15 +308,16 @@ fn struct_fields<'t>(
 
 struct Writer<'s> {
     scope: Scope<'s>,
-    allowed: BTreeMap<String, (String, BTreeSet<&'s str>)>,
+    allowed: BTreeMap<String, (String, BTreeSet<String>)>,
     declared: Map<DeclarationId, Kind>,
     fileless: BTreeSet<DeclarationId>,
+    label: String,
     input: bool,
     json: bool,
     file_module: Option<String>,
 }
 
-impl<'s> Writer<'s> {
+impl Writer<'_> {
     fn declared(&mut self, id: DeclarationId) -> Kind {
         if let Some(kind) = self.declared.get(&id) {
             return *kind;
@@ -376,31 +377,26 @@ impl<'s> Writer<'s> {
         false
     }
 
-    fn write_type(&mut self, value: &'s Type, label: &str, expand: bool, indent: &str) -> String {
-        let declarations = self.scope.declarations;
-        let chosen = alternative(value, declarations).0;
-        let (named, label) = match chosen {
-            Some(Type::Declared(id)) => (&declarations[*id].value, &*declarations[*id].label),
-            _ => (value, label),
-        };
-        if let Some(values) = allowed(named) {
+    fn write_type(&mut self, value: &Type, expand: bool, indent: &str) -> String {
+        if !self.label.is_empty()
+            && let Some(values) = allowed(value)
+        {
             let names = &mut self.scope.names;
-            let entry = self.allowed.entry(type_identifier(label));
+            let entry = self.allowed.entry(type_identifier(&self.label));
             let (name, known) =
                 entry.or_insert_with_key(|label| (names.unique(label), BTreeSet::new()));
-            known.extend(values);
+            known.extend(values.into_iter().map(String::from));
             return name.clone();
         }
-        match chosen {
+        match alternative(value, self.scope.declarations).0 {
             Some(Type::Declared(id)) => self.scope.name(*id).into(),
-            Some(Type::Array(item)) => {
-                format!("[]{}", self.write_element(item, label, expand, indent))
-            }
+            Some(Type::Array(item)) => format!("[]{}", self.write_element(item, expand, indent)),
             Some(value) if let Some(item) = value.map_value() => {
-                let item = self.write_element(item, label, expand, indent);
-                format!("map[string]{item}")
+                format!("map[string]{}", self.write_element(item, expand, indent))
             }
-            Some(value) if let Some(fields) = struct_fields(value, declarations, expand) => {
+            Some(value)
+                if let Some(fields) = struct_fields(value, self.scope.declarations, expand) =>
+            {
                 let merged = matches!(value, Type::Intersection(_));
                 self.write_struct(&fields, expand && !merged, indent)
             }
@@ -419,26 +415,20 @@ impl<'s> Writer<'s> {
         }
     }
 
-    fn write_element(
-        &mut self,
-        value: &'s Type,
-        label: &str,
-        expand: bool,
-        indent: &str,
-    ) -> String {
+    fn write_element(&mut self, value: &Type, expand: bool, indent: &str) -> String {
         let kind = self.kind(value, expand);
         let pointed = kind.form == Form::Value || kind.form == Form::Nilable && self.input;
         let pointer = if kind.nullable && pointed { "*" } else { "" };
-        let text = self.write_type(value, label, expand, indent);
-        format!("{pointer}{text}")
+        format!("{pointer}{}", self.write_type(value, expand, indent))
     }
 
-    fn write_struct(&mut self, fields: &[(&'s Field, bool)], expand: bool, indent: &str) -> String {
+    fn write_struct(&mut self, fields: &[(&Field, bool)], expand: bool, indent: &str) -> String {
         let mut names = Allocator::default();
         let mut rows = Vec::with_capacity(fields.len());
         for &(field, required) in fields {
             let kind = self.kind(&field.value, expand);
-            let text = self.write_type(&field.value, &field.name, expand, &format!("{indent}\t"));
+            self.label.clone_from(&field.name);
+            let text = self.write_type(&field.value, expand, &format!("{indent}\t"));
             let (text, omitted, nil) = match (kind.form, required, kind.nullable) {
                 (Form::Raw, false, _) => (text, ",omitempty", ""),
                 (_, false, _) => (format!("*{text}"), ",omitempty", ""),
@@ -499,28 +489,22 @@ impl<'s> Writer<'s> {
         out
     }
 
-    fn write_types(&mut self, catalog: &'s Catalog, symbols: &[Option<[String; 3]>]) -> String {
+    fn write_types(&mut self, catalog: &Catalog, symbols: &[Option<[String; 3]>]) -> String {
         let mut types = String::new();
         for (tool, symbols) in catalog.tools.values().zip(symbols) {
             for (i, shape) in tool.shapes().enumerate() {
                 self.input = i == 0;
                 for &id in &shape.declared {
-                    let Declaration {
-                        value,
-                        cyclic,
-                        label,
-                        ..
-                    } = &catalog.declarations[id];
-                    if allowed(value).is_some() {
-                        continue;
-                    }
+                    let Declaration { value, cyclic, .. } = &catalog.declarations[id];
                     let recursive = *cyclic && self.declared(id).form != Form::Raw;
                     let assign = if recursive { "" } else { "= " };
-                    let text = self.write_type(value, label, true, "");
+                    self.label.clone_from(&catalog.declarations[id].label);
+                    let text = self.write_type(value, true, "");
                     let _ = write!(types, "\ntype {} {assign}{text}\n", self.scope.name(id));
                 }
                 if let Some(symbols) = symbols {
-                    let text = self.write_type(&shape.value, "", true, "");
+                    self.label.clear();
+                    let text = self.write_type(&shape.value, true, "");
                     let _ = write!(types, "\ntype {} = {text}\n", symbols[i + 1]);
                 }
             }
@@ -636,6 +620,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         allowed: BTreeMap::new(),
         declared: Map::default(),
         fileless: BTreeSet::new(),
+        label: String::new(),
         input: false,
         json: false,
         file_module: None,

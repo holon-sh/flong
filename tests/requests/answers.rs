@@ -1248,54 +1248,38 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
 
 #[test]
 fn go_names_the_strings_that_a_field_allows() {
-    let schema = |sizes: &str| {
-        format!(
-            r##"{{"properties": {{"size": {{"enum": [{sizes}]}}, "sort": {{"enum": ["a-1", "a+1", "b"]}}, "text": {{"$ref": "#/$defs/Text"}}, "unit": {{"$ref": "#/$defs/Measure"}}, "open": {{"anyOf": [{{"const": "x"}}, {{"type": "string"}}]}}}}, "required": ["size"], "$defs": {{"Measure": {{"enum": ["ml", null]}}, "Text": {{"items": {{"const": "x"}}, "type": "array"}}}}}}"##
-        )
-    };
-    let (input, output) = (schema(r#""small""#), schema(r#""large", "small""#));
+    let input = r##"{"properties": {"size": {"enum": ["small"]}, "text": {"$ref": "#/$defs/Text"}, "unit": {"$ref": "#/$defs/SizeUnit"}, "open": {"anyOf": [{"const": "x"}, {"type": "string"}]}}, "required": ["size"], "$defs": {"SizeUnit": {"enum": ["ml", "a-1", "a+1", null]}, "Text": {"items": {"const": "x"}, "type": "array"}}}"##;
+    let output = r#"{"properties": {"size": {"enum": ["big", "small", "unit"]}}}"#;
     let tools = format!(r#"[{{"name": "t", "inputSchema": {input}, "outputSchema": {output}}}]"#);
     let types = &files(&generate("go", "x", &tools))["types.go"];
-    let declared = |side: &str| {
-        let width = side.len() + 5;
-        format!(
-            r#"type {side}Text = []Text2
+    let expected = r#"package x
 
-type T{side} = struct {{
-	Open {:width$} "json:\"open,omitempty\""
-	Size {:width$} "json:\"size\""
-	Sort {:width$} "json:\"sort,omitempty\""
-	Text *{side}Text "json:\"text,omitempty\""
-	Unit {:width$} "json:\"unit,omitempty\""
-}}
-"#,
-            "*string", "Size", "*Sort", "*Measure"
-        )
-    };
-    let (input, output) = (declared("Input"), declared("Output"));
-    assert_eq!(
-        types.split_once("package x\n").unwrap().1,
-        format!(
-            r#"
-{input}
-{output}
-type Measure string
+type InputText = []Text2
 
-const (
-	MeasureMl Measure = "ml"
-)
+type InputSizeUnit = SizeUnit
+
+type TInput = struct {
+	Open *string        "json:\"open,omitempty\""
+	Size Size           "json:\"size\""
+	Text *InputText     "json:\"text,omitempty\""
+	Unit *InputSizeUnit "json:\"unit,omitempty\""
+}
+
+type TOutput = struct {
+	Size *Size "json:\"size,omitempty\""
+}
 
 type Size string
 
 const (
-	SizeLarge Size = "large"
+	SizeBig   Size = "big"
 	SizeSmall Size = "small"
 )
 
-type Sort string
+type SizeUnit string
 
 const (
-	SortB Sort = "b"
+	SizeUnitMl SizeUnit = "ml"
 )
 
 type Text2 string
@@ -1303,9 +1287,8 @@ type Text2 string
 const (
 	Text2X Text2 = "x"
 )
-"#
-        )
-    );
+"#;
+    assert!(types.ends_with(expected), "{types}");
 }
 
 #[test]
