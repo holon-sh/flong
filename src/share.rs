@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::iter;
 use std::ops::Index;
 
-use crate::names::{Allocator, LONGEST_IDENTIFIER, Map, finish_identifier};
+use crate::names::{Allocator, LONGEST_IDENTIFIER, Map, finish_identifier, type_identifier};
 use crate::schema::{self, Kind, Literal, Parsed, ParsedShape, StructuralKey, parse_shape};
 use crate::tools::{Refusal, Tools};
 
@@ -583,9 +583,14 @@ impl<'d> Scope<'d> {
                 .flat_map(|shape| shape.declared.iter().copied())
                 .collect();
             // A label made from fields never takes a name that a schema gives.
-            ids.sort_by(|a, b| {
-                let (a, b) = (&declarations[*a], &declarations[*b]);
-                (a.anonymous, &a.label, &a.key).cmp(&(b.anonymous, &b.label, &b.key))
+            ids.sort_by_cached_key(|&id| {
+                let a = &declarations[id];
+                let label = if a.anonymous {
+                    a.label.iter().map(|part| type_identifier(part)).collect()
+                } else {
+                    a.label[0].clone()
+                };
+                (a.anonymous, label, &a.key)
             });
             for id in ids {
                 let declaration = &declarations[id];

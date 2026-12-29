@@ -620,6 +620,23 @@ fn go_uppercases_initialisms_in_identifiers() {
     );
     let py = types("python", &schema);
     assert!(py.contains("class InputUserId(") && py.contains("class InputHttp2xxStatus("));
+    let shape = |field: &str, kind: &str| {
+        format!(r#"{{"type": "object", "properties": {{"{field}": {{"type": "{kind}"}}}}}}"#)
+    };
+    let colliding = format!(
+        r#"{{"type": "object", "properties": {{
+            "a1": {s1}, "a2": {s1}, "b1": {s2}, "b2": {s2}, "c1": {s3}, "c2": {s3}
+        }}}}"#,
+        s1 = shape("Item", "string"),
+        s2 = shape("item", "integer"),
+        s3 = shape("Item2", "boolean"),
+    );
+    let ts_colliding = types("typescript", &colliding);
+    assert!(
+        ts_colliding.contains("export type InputItem2 = { item?: number; };")
+            && ts_colliding.contains("export type InputItem22 = { Item2?: boolean; };"),
+        "{ts_colliding}"
+    );
 }
 
 #[test]
