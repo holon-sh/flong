@@ -289,6 +289,18 @@ fn check_answers_each_quality_rule_a_tool_breaks_without_refusing() {
 }
 
 #[test]
+fn an_answer_escapes_a_character_at_any_offset() {
+    for rune in ['<', '>', '&', '\u{1f}', '\u{2028}', '\u{2029}', '\u{feff}'] {
+        for offset in 0..16 {
+            let before = "n".repeat(offset);
+            let findings = run(&check(&named([&*format!("{before}{rune}")]))).unwrap();
+            let tool = format!(r#""tool":"{before}\u{:04x}""#, u32::from(rune));
+            assert!(findings.contains(&tool), "{tool} is not in {findings}");
+        }
+    }
+}
+
+#[test]
 fn check_and_generate_agree_on_input_schema_type() {
     let typed = input("go", r#"{"type": "object"}"#);
     assert_eq!(files(&input("go", "{}")), files(&typed));

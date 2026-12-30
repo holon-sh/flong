@@ -233,9 +233,16 @@ impl<'a> Reader<'a> {
         let mut out = String::new();
         loop {
             let rest = &self.bytes[self.at..];
-            let run = rest
-                .iter()
-                .position(|&b| b == b'"' || b == b'\\' || b < 0x20)
+            let run = (0..rest.len())
+                .step_by(16)
+                .find_map(|at| {
+                    let block = block(&rest[at..]);
+                    let stops = (0..16).fold(0_u16, |stops, i| {
+                        let b = block[i];
+                        stops | u16::from((b == b'"') | (b == b'\\') | (b < 0x20)) << i
+                    });
+                    (stops != 0).then(|| at + stops.trailing_zeros() as usize)
+                })
                 .ok_or(self.malformed())?;
             let text = std::str::from_utf8(&rest[..run])
                 .map_err(|error| Malformed(self.at + error.valid_up_to()))?;
@@ -285,29 +292,60 @@ fn unit(escape: &[u8; 6]) -> Option<u16> {
     })
 }
 
+fn block(rest: &[u8]) -> [u8; 16] {
+    rest.first_chunk().copied().unwrap_or_else(|| {
+        let mut block = [b' '; 16];
+        block[..rest.len()].copy_from_slice(rest);
+        block
+    })
+}
+
+#[inline(never)]
+fn marks(block: &[u8; 16], mark: impl Fn(u8) -> bool) -> u16 {
+    (0..16).fold(0, |marks, i| marks | u16::from(mark(block[i])) << i)
+}
+
+fn escapes(block: &[u8; 16]) -> u16 {
+    let bytes = marks(block, |b| {
+        (b < 0x20) | (b == b'"') | (b == b'\\') | (b == b'<') | (b == b'>') | (b == b'&')
+    });
+    let leads = marks(block, |b| (b == 0xe2) | (b == 0xef));
+    if leads == 0 {
+        return bytes;
+    }
+    let ends = marks(block, |b| (b == 0xa8) | (b == 0xa9) | (b == 0xbf));
+    bytes | leads & (ends >> 2 | 0xc000)
+}
+
 fn write_string(out: &mut String, text: &str) {
     out.push('"');
     let mut start = 0;
-    for (at, rune) in text.char_indices() {
-        let escaped = match rune {
-            '"' => r#"\""#,
-            '\\' => r#"\\"#,
-            '\u{8}' => r#"\b"#,
-            '\u{c}' => r#"\f"#,
-            '\n' => r#"\n"#,
-            '\r' => r#"\r"#,
-            '\t' => r#"\t"#,
-            '\0'..'\x20' | '<' | '>' | '&' | '\u{2028}' | '\u{2029}' | '\u{feff}' => {
-                out.push_str(&text[start..at]);
-                let _ = write!(out, "\\u{:04x}", u32::from(rune));
-                start = at + rune.len_utf8();
-                continue;
-            }
-            _ => continue,
-        };
-        out.push_str(&text[start..at]);
-        out.push_str(escaped);
-        start = at + 1;
+    for from in (0..text.len()).step_by(16) {
+        let mut escapes = escapes(&block(&text.as_bytes()[from..]));
+        while escapes != 0 {
+            let at = from + escapes.trailing_zeros() as usize;
+            escapes &= escapes - 1;
+            let rune = text[at..].chars().next().unwrap_or_default();
+            let escaped = match rune {
+                '"' => r#"\""#,
+                '\\' => r#"\\"#,
+                '\u{8}' => r#"\b"#,
+                '\u{c}' => r#"\f"#,
+                '\n' => r#"\n"#,
+                '\r' => r#"\r"#,
+                '\t' => r#"\t"#,
+                '\0'..'\x20' | '<' | '>' | '&' | '\u{2028}' | '\u{2029}' | '\u{feff}' => {
+                    out.push_str(&text[start..at]);
+                    let _ = write!(out, "\\u{:04x}", u32::from(rune));
+                    start = at + rune.len_utf8();
+                    continue;
+                }
+                _ => continue,
+            };
+            out.push_str(&text[start..at]);
+            out.push_str(escaped);
+            start = at + 1;
+        }
     }
     out.push_str(&text[start..]);
     out.push('"');
