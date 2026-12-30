@@ -353,7 +353,7 @@ import (
 func use(ctx context.Context, session *mcp.ClientSession) (float64, error) {
 	client := Client{Caller: session}
 	var count int64 = 1
-	output, err := client.GetOrder(ctx, GetOrderInput{OrderId: "1", Count: &count})
+	output, err := client.GetOrder(ctx, GetOrderInput{OrderID: "1", Count: &count})
 	if err != nil {
 		return 0, err
 	}
@@ -381,14 +381,14 @@ func use(sink KitchenSinkInput) {
 	for node := sink.Cycle; node != nil; node = node.Next {
 		var _ int64 = node.Value
 	}
-	var _ string = sink.Inherited.Id
-	var _ string = sink.RequiredEither.Id
-	var _ string = sink.Conditional.Id
+	var _ string = sink.Inherited.ID
+	var _ string = sink.RequiredEither.ID
+	var _ string = sink.Conditional.ID
 	for extended := sink.Extended; extended != nil; extended = extended.Next {
-		var _ string = extended.Id
+		var _ string = extended.ID
 	}
 	var _ *int64 = sink.Nullable
-	_ = (*sink.Files)[0].Id
+	_ = (*sink.Files)[0].ID
 	var _ int64 = (*sink.Files)[0].Size
 }
 "#,
@@ -606,7 +606,7 @@ func (c *caller) CallTool(_ context.Context, params *mcp.CallToolParams) (*mcp.C
 	arguments, err := json.Marshal(params.Arguments)
 	c.sent = params.Name + " " + string(arguments)
 	input, _ := params.Arguments.(orders.GetOrderInput)
-	return results[input.OrderId], err
+	return results[input.OrderID], err
 }
 
 func check(held bool, rule string) {
@@ -619,14 +619,14 @@ func main() {
 	ctx, caller := context.Background(), &caller{}
 	client := orders.Client{Caller: caller}
 	var count int64 = 9007199254740993
-	order, err := client.GetOrder(ctx, orders.GetOrderInput{OrderId: "ok", Count: &count})
+	order, err := client.GetOrder(ctx, orders.GetOrderInput{OrderID: "ok", Count: &count})
 	check(err == nil && order.Total == 2.5, "the structured content is the output")
 	check(caller.sent == `get_order {"count":9007199254740993,"orderId":"ok"}`, caller.sent)
-	_, err = client.GetOrder(ctx, orders.GetOrderInput{OrderId: "failed"})
+	_, err = client.GetOrder(ctx, orders.GetOrderInput{OrderID: "failed"})
 	var failed *orders.Error
 	check(errors.As(err, &failed) && failed.Tool == "get_order" && failed.Result == results["failed"], "an error result fails")
 	check(strings.Contains(err.Error(), "no such order"), err.Error())
-	_, err = client.GetOrder(ctx, orders.GetOrderInput{OrderId: "missing"})
+	_, err = client.GetOrder(ctx, orders.GetOrderInput{OrderID: "missing"})
 	check(err != nil, "missing structured content fails")
 	results[""] = results["missing"]
 	result, err := client.Then(ctx, nil)
@@ -953,6 +953,12 @@ fn a_tool_has_a_method_only_under_a_name_nothing_else_takes() {
         ["a-b", "", ""],
         ["a_b", "", ""],
         ["class", "class_", "Class"],
+        ["getUserID", "getUserID", ""],
+        ["getUserId", "getUserId", ""],
+        ["get_api_url", "get_api_url", "GetAPIURL"],
+        ["http2xx_status", "http2xx_status", "Http2xxStatus"],
+        ["http_2xx_status", "http_2xx_status", "HTTP2xxStatus"],
+        ["list_repo_ids", "list_repo_ids", "ListRepoIDs"],
         ["runtime.run", "runtime_run", "RuntimeRun"],
         ["tasks", "", ""],
         ["tools", "", "Tools"],
