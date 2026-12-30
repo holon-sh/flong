@@ -493,11 +493,15 @@ impl Writer<'_> {
         }
         let mut out = String::from("struct {\n");
         for section in rows.split_inclusive(|[_, text, _]| text.contains('\n')) {
-            let names = section.iter().map(|row| row[0].len()).max().unwrap_or(0);
+            let names = section
+                .iter()
+                .map(|[name, ..]| name.len())
+                .max()
+                .unwrap_or(0);
             let types = section
                 .iter()
-                .filter(|row| !row[1].contains('\n'))
-                .map(|row| row[1].len())
+                .filter(|[_, text, _]| !text.contains('\n'))
+                .map(|[_, text, _]| text.len())
                 .max()
                 .unwrap_or(0);
             for [name, text, tag] in section {

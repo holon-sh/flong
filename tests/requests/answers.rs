@@ -1408,15 +1408,18 @@ type TInput = struct {
     let timed = format!(
         r#"{{"type": "object", "properties": {{"at": {dt}, "extra": {{"type": "integer"}}}}, "required": ["extra"]}}"#
     );
-    for branches in [[plain, &timed], [&timed, plain]] {
-        let merged = format!(r#"{{"allOf": [{}]}}"#, branches.join(", "));
-        let go = types("go", &merged);
-        assert!(
-            go.contains("At    time.Time") && go.contains("Extra int64"),
-            "{go}"
-        );
-        let py = types("python", &merged);
-        assert!(py.contains("at: str") && py.contains("extra: int"), "{py}");
+    let composed_timed = r#"{"type": "object", "properties": {"at": {"type": "string", "format": "date-time", "allOf": [{"type": "string"}]}, "extra": {"type": "integer"}}, "required": ["extra"]}"#;
+    for refined in [timed.as_str(), composed_timed] {
+        for branches in [[plain, refined], [refined, plain]] {
+            let merged = format!(r#"{{"allOf": [{}]}}"#, branches.join(", "));
+            let go = types("go", &merged);
+            assert!(
+                go.contains("At    time.Time") && go.contains("Extra int64"),
+                "{go}"
+            );
+            let py = types("python", &merged);
+            assert!(py.contains("at: str") && py.contains("extra: int"), "{py}");
+        }
     }
     let exact = r#"{"const": "2026-01-01T00:00:00.000Z"}"#;
     let choices = r#"{"enum": ["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]}"#;
@@ -1449,22 +1452,11 @@ type TInput = struct {
         go_three.contains("P *string") && !go_three.contains("\"time\""),
         "{go_three}"
     );
+    let py_three = types("python", &three_way);
     assert!(
-        types("python", &three_way).contains(r#"Literal["2026-01-01T00:00:00.000Z"]"#),
-        "{}",
-        types("python", &three_way)
+        py_three.contains(r#"Literal["2026-01-01T00:00:00.000Z"]"#),
+        "{py_three}"
     );
-    let composed_timed = r#"{"type": "object", "properties": {"at": {"type": "string", "format": "date-time", "allOf": [{"type": "string"}]}, "extra": {"type": "integer"}}, "required": ["extra"]}"#;
-    for branches in [[plain, composed_timed], [composed_timed, plain]] {
-        let merged = format!(r#"{{"allOf": [{}]}}"#, branches.join(", "));
-        let go = types("go", &merged);
-        assert!(
-            go.contains("At    time.Time") && go.contains("Extra int64"),
-            "{go}"
-        );
-        let py = types("python", &merged);
-        assert!(py.contains("at: str") && py.contains("extra: int"), "{py}");
-    }
     let multi = &files(&generate(
         "go",
         "x",
@@ -1501,11 +1493,8 @@ type TInput = struct {
     let nested_intersection = property(&format!(
         r#"{{"allOf": [{{"type": "string"}}, {{"allOf": [{{"type": "string"}}, {dt}]}}]}}"#
     ));
-    assert!(
-        types("go", &nested_intersection).contains("P *time.Time"),
-        "{}",
-        types("go", &nested_intersection)
-    );
+    let go_nested = types("go", &nested_intersection);
+    assert!(go_nested.contains("P *time.Time"), "{go_nested}");
     let aliased_arrays = format!(
         r##"{{"$defs": {{"Times": {{"type": "array", "items": {dt}}}}}, "allOf": [
             {{"type": "object", "properties": {{"at": {{"$ref": "#/$defs/Times"}}}}, "required": ["at"]}},
@@ -1530,6 +1519,14 @@ type TInput = struct {
     );
     let py_mixed = types("python", &mixed_union);
     assert!(py_mixed.contains("extra: int"), "{py_mixed}");
+    let offset_cycle = r##"{"$defs": {
+        "A": {"type": "array", "items": {"type": "array", "items": {"$ref": "#/$defs/A"}}},
+        "B": {"type": "array", "items": {"type": "array", "items": {"$ref": "#/$defs/B"}}}
+    }, "allOf": [
+        {"type": "object", "properties": {"at": {"$ref": "#/$defs/A"}}, "required": ["at"]},
+        {"type": "object", "properties": {"at": {"type": "array", "items": {"$ref": "#/$defs/B"}}}, "required": ["at"]}
+    ]}"##;
+    assert!(types("go", offset_cycle).contains("type TInput = json.RawMessage"));
     let dag_defs: Vec<String> = (1..=30)
         .map(|i| {
             format!(

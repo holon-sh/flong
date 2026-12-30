@@ -97,6 +97,14 @@ impl Index<DeclarationId> for Declarations {
     }
 }
 
+#[derive(Default)]
+struct MatchState {
+    either: bool,
+    pairs: BTreeSet<(DeclarationId, DeclarationId)>,
+    left: BTreeSet<DeclarationId>,
+    right: BTreeSet<DeclarationId>,
+}
+
 impl Declarations {
     pub fn expanded<'t>(&'t self, value: &'t Type) -> &'t Type {
         match value.unwrapped() {
@@ -105,40 +113,64 @@ impl Declarations {
         }
     }
 
-    fn resolve<'t>(&'t self, value: &'t Type) -> &'t Type {
-        let expanded = self.expanded(value);
-        if let Type::Intersection(items) = expanded
-            && let Some(part) = self
-                .part_within(items, &mut BTreeSet::new(), &mut Map::default())
-                .0
-            && !matches!(self.expanded(part), Type::Object { .. })
-        {
-            return self.expanded(part);
-        }
-        expanded
+    fn scalar_part<'t>(&'t self, items: &'t [Type]) -> Option<&'t Type> {
+        self.part_within(items, &mut BTreeSet::new(), &mut Map::default())
+            .0
+            .filter(|part| !matches!(self.expanded(part), Type::Object { .. }))
     }
 
-    fn matches(
-        &self,
-        one: &Type,
-        other: &Type,
-        either: bool,
-        seen: &mut BTreeSet<(*const Type, *const Type)>,
-    ) -> bool {
-        let (a, b) = (self.resolve(one), self.resolve(other));
-        if a == b || !seen.insert((a, b)) {
+    fn matches(&self, one: &Type, other: &Type, state: &mut MatchState) -> bool {
+        let (one, other) = (one.unwrapped(), other.unwrapped());
+        if one == other {
             return true;
         }
-        match (a, b) {
-            (Type::Array(a), Type::Array(b)) => self.matches(a, b, either, seen),
+        if let (Type::Declared(a), Type::Declared(b)) = (one, other)
+            && !state.pairs.insert((*a, *b))
+        {
+            return true;
+        }
+        if let Type::Declared(id) = one {
+            let cyclic = self[*id].cyclic;
+            if cyclic && !state.left.insert(*id) {
+                return false;
+            }
+            let ok = self.matches(&self[*id].value, other, state);
+            if cyclic {
+                state.left.remove(id);
+            }
+            return ok;
+        }
+        if let Type::Declared(id) = other {
+            let cyclic = self[*id].cyclic;
+            if cyclic && !state.right.insert(*id) {
+                return false;
+            }
+            let ok = self.matches(one, &self[*id].value, state);
+            if cyclic {
+                state.right.remove(id);
+            }
+            return ok;
+        }
+        if let Type::Intersection(items) = one
+            && let Some(part) = self.scalar_part(items)
+        {
+            return self.matches(part, other, state);
+        }
+        if let Type::Intersection(items) = other
+            && let Some(part) = self.scalar_part(items)
+        {
+            return self.matches(one, part, state);
+        }
+        match (one, other) {
+            (Type::Array(a), Type::Array(b)) => self.matches(a, b, state),
             (Type::Union(a), Type::Union(b)) => {
-                a.len() == b.len() && iter::zip(a, b).all(|(a, b)| self.matches(a, b, either, seen))
+                a.len() == b.len() && iter::zip(a, b).all(|(a, b)| self.matches(a, b, state))
             }
             (a, b) => match (a.map_value(), b.map_value()) {
-                (Some(a), Some(b)) => self.matches(a, b, either, seen),
+                (Some(a), Some(b)) => self.matches(a, b, state),
                 _ => match (a, b) {
                     (Type::DateTime, Type::String) => true,
-                    (Type::String, Type::DateTime) => either,
+                    (Type::String, Type::DateTime) => state.either,
                     _ => false,
                 },
             },
@@ -147,49 +179,59 @@ impl Declarations {
 
     /// Whether `specific` is the same type as `general` or refines its strings to date-time.
     fn refines(&self, specific: &Type, general: &Type) -> bool {
-        self.matches(specific, general, false, &mut BTreeSet::new())
+        self.matches(specific, general, &mut MatchState::default())
     }
 
     fn compatible(&self, one: &Type, other: &Type) -> bool {
-        self.matches(one, other, true, &mut BTreeSet::new())
+        let mut state = MatchState {
+            either: true,
+            ..MatchState::default()
+        };
+        self.matches(one, other, &mut state)
     }
 
     fn all_leaves<'t>(
         &'t self,
         value: &'t Type,
-        active: &mut BTreeSet<*const Type>,
-        cache: &mut Map<*const Type, bool>,
+        active: &mut BTreeSet<DeclarationId>,
+        cache: &mut Map<DeclarationId, bool>,
         branch: &impl Fn(&'t Type) -> Option<&'t [Type]>,
         leaf: &impl Fn(&'t Type) -> bool,
     ) -> (bool, bool) {
-        let expanded = self.expanded(value);
-        let Some(items) = branch(expanded) else {
-            return (leaf(expanded), false);
-        };
-        if items.is_empty() {
-            return (false, false);
-        }
-        let key = expanded as *const Type;
-        if let Some(&cached) = cache.get(&key) {
-            return (cached, false);
-        }
-        if !active.insert(key) {
-            return (false, true);
-        }
-        let (mut ok, mut cyclic) = (true, false);
-        for item in items {
-            let (item_ok, item_cyclic) = self.all_leaves(item, active, cache, branch, leaf);
-            cyclic |= item_cyclic;
-            if !item_ok {
-                ok = false;
-                break;
+        match value.unwrapped() {
+            Type::Declared(id) => {
+                if let Some(&cached) = cache.get(id) {
+                    return (cached, false);
+                }
+                if !active.insert(*id) {
+                    return (false, true);
+                }
+                let (ok, cyclic) = self.all_leaves(&self[*id].value, active, cache, branch, leaf);
+                active.remove(id);
+                if !cyclic {
+                    cache.insert(*id, ok);
+                }
+                (ok, cyclic)
+            }
+            other => {
+                let Some(items) = branch(other) else {
+                    return (leaf(other), false);
+                };
+                if items.is_empty() {
+                    return (false, false);
+                }
+                let (mut ok, mut cyclic) = (true, false);
+                for item in items {
+                    let (item_ok, item_cyclic) = self.all_leaves(item, active, cache, branch, leaf);
+                    cyclic |= item_cyclic;
+                    if !item_ok {
+                        ok = false;
+                        break;
+                    }
+                }
+                (ok, cyclic)
             }
         }
-        active.remove(&key);
-        if !cyclic {
-            cache.insert(key, ok);
-        }
-        (ok, cyclic)
     }
 
     fn string_literal(&self, value: &Type) -> bool {
@@ -216,11 +258,42 @@ impl Declarations {
         .then_some(part)
     }
 
+    fn resolve_item<'t>(
+        &'t self,
+        item: &'t Type,
+        active: &mut BTreeSet<DeclarationId>,
+        cache: &mut Map<DeclarationId, Option<&'t Type>>,
+    ) -> (Option<&'t Type>, bool) {
+        match item.unwrapped() {
+            Type::Declared(id) => match self[*id].value.unwrapped() {
+                body @ (Type::Intersection(_) | Type::Declared(_)) => {
+                    if let Some(&cached) = cache.get(id) {
+                        return (cached, false);
+                    }
+                    if !active.insert(*id) {
+                        return (None, true);
+                    }
+                    let (resolved, cyclic) = self.resolve_item(body, active, cache);
+                    active.remove(id);
+                    if !cyclic {
+                        cache.insert(*id, resolved);
+                    }
+                    (resolved, cyclic)
+                }
+                expanded if expanded.whole() => (Some(item), false),
+                _ => (None, false),
+            },
+            Type::Intersection(inner) => self.part_within(inner, active, cache),
+            expanded if expanded.whole() => (Some(item), false),
+            _ => (None, false),
+        }
+    }
+
     fn part_within<'t>(
         &'t self,
         items: &'t [Type],
-        active: &mut BTreeSet<*const Type>,
-        cache: &mut Map<*const Type, Option<&'t Type>>,
+        active: &mut BTreeSet<DeclarationId>,
+        cache: &mut Map<DeclarationId, Option<&'t Type>>,
     ) -> (Option<&'t Type>, bool) {
         if let [only] = items {
             return (Some(only), false);
@@ -228,26 +301,9 @@ impl Declarations {
         let mut candidates = Vec::new();
         let mut cyclic = false;
         for item in items {
-            match self.expanded(item) {
-                expanded @ Type::Intersection(inner) => {
-                    let key = expanded as *const Type;
-                    if let Some(&cached) = cache.get(&key) {
-                        candidates.extend(cached);
-                    } else if active.insert(key) {
-                        let (resolved, inner_cyclic) = self.part_within(inner, active, cache);
-                        active.remove(&key);
-                        cyclic |= inner_cyclic;
-                        if !inner_cyclic {
-                            cache.insert(key, resolved);
-                        }
-                        candidates.extend(resolved);
-                    } else {
-                        cyclic = true;
-                    }
-                }
-                expanded if expanded.whole() => candidates.push(item),
-                _ => {}
-            }
+            let (resolved, item_cyclic) = self.resolve_item(item, active, cache);
+            cyclic |= item_cyclic;
+            candidates.extend(resolved);
         }
         let has_dt = candidates.iter().any(|item| match self.expanded(item) {
             Type::DateTime => true,
