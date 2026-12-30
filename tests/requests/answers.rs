@@ -521,6 +521,11 @@ fn properties_share_a_declaration_only_when_their_types_are_the_same() {
     for (p, q, names) in [
         ("{}", "{}", vec!["P"]),
         (r#"{"const": 1}"#, r#"{"const": 2}"#, vec![]),
+        (
+            r#"{"type": "string"}"#,
+            r#"{"type": "string", "format": "date-time"}"#,
+            vec![],
+        ),
         (&tuple(0), &tuple(1), vec![]),
     ] {
         let (p, q) = (property(p), property(q));
@@ -1282,6 +1287,7 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
     let text = r#"{"type": "string"}"#;
     for (content, rest, whole) in [
         (text, "", true),
+        (r#"{"type": "string", "format": "date-time"}"#, "", true),
         (
             r##"{"$ref": "#/$defs/Text"}"##,
             r#", "$defs": {"Text": {"type": "string"}}"#,
@@ -1290,6 +1296,21 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
         (
             text,
             r#", "allOf": [{"properties": {"content": {"type": "string", "minLength": 1}}}]"#,
+            true,
+        ),
+        (
+            text,
+            r#", "allOf": [{"properties": {"content": {"type": "string", "format": "date-time"}}}]"#,
+            true,
+        ),
+        (
+            r#"{"type": "string", "format": "date-time", "allOf": [{"type": "string"}]}"#,
+            "",
+            true,
+        ),
+        (
+            r#"{"allOf": [{"type": "string"}, {"allOf": [{"type": "string"}, {"type": "string", "format": "date-time"}]}]}"#,
+            "",
             true,
         ),
         (
@@ -1323,44 +1344,215 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
 
 #[test]
 fn go_maps_integers_numbers_and_optional_nullable_fields_to_plain_types() {
-    let schema = r#"{
-        "type": "object",
-        "properties": {
-            "count": {"type": "integer"},
-            "total": {"type": "number"},
-            "note": {"anyOf": [{"type": "string"}, {"type": "null"}]},
-            "kept": {"type": ["string", "null"]},
-            "intConst": {"const": 9223372036854775807},
-            "minIntConst": {"const": -9223372036854775808},
-            "negZeroConst": {"const": -0},
-            "floatConst": {"const": 1.0},
-            "expConst": {"const": 1e2},
-            "intEnum": {"enum": [1, -2, 3]},
-            "mixedEnum": {"enum": [1, 2.5]},
-            "mixedEnumReversed": {"enum": [2.5, 1]},
-            "intOrNum": {"type": ["integer", "number"]},
-            "numOrInt": {"type": ["number", "integer"]}
-        },
-        "required": ["count", "total", "kept", "intConst", "minIntConst", "negZeroConst", "floatConst", "expConst", "intEnum", "mixedEnum", "mixedEnumReversed", "intOrNum", "numOrInt"]
-    }"#;
-    let go = types("go", schema);
-    assert!(!go.contains("encoding/json"), "{go}");
-    for expected in [
-        "Count             int64",
-        "ExpConst          float64",
-        "FloatConst        float64",
-        "IntConst          int64",
-        "IntEnum           int64",
-        "IntOrNum          float64",
-        "Kept              *string \"json:\\\"kept\\\"\"",
-        "MinIntConst       int64",
-        "MixedEnum         float64",
-        "MixedEnumReversed float64",
-        "NegZeroConst      int64",
-        "Note              *string \"json:\\\"note,omitempty\\\"\"",
-        "NumOrInt          float64",
-        "Total             float64",
-    ] {
-        assert!(go.contains(expected), "missing {expected:?} in:\n{go}");
+    let dt = r#"{"type": "string", "format": "date-time"}"#;
+    let schema = format!(
+        r##"{{"type": "object", "$defs": {{
+            "Stamp": {{"allOf": [{dt}, {{"properties": {{"next": {{"$ref": "#/$defs/Stamp"}}}}}}]}}
+        }}, "properties": {{
+            "at": {dt}, "since": {dt},
+            "deletedAt": {{"type": ["string", "null"], "format": "date-time"}},
+            "composed": {{"type": "string", "format": "date-time", "allOf": [{{"type": "string"}}]}},
+            "intersected": {{"allOf": [{{"type": "string"}}, {dt}]}},
+            "intersectedRev": {{"allOf": [{dt}, {{"type": "string"}}]}},
+            "stamp": {{"$ref": "#/$defs/Stamp"}},
+            "day": {{"type": "string", "format": "date"}},
+            "textOrTime": {{"anyOf": [{dt}, {{"type": "string"}}]}},
+            "nowOrTime": {{"anyOf": [{{"const": "now"}}, {dt}]}},
+            "count": {{"type": "integer"}}, "total": {{"type": "number"}},
+            "note": {{"anyOf": [{{"type": "string"}}, {{"type": "null"}}]}},
+            "kept": {{"type": ["string", "null"]}},
+            "intConst": {{"const": 9223372036854775807}}, "minIntConst": {{"const": -9223372036854775808}},
+            "negZeroConst": {{"const": -0}}, "floatConst": {{"const": 1.0}}, "expConst": {{"const": 1e2}},
+            "intEnum": {{"enum": [1, -2, 3]}}, "mixedEnum": {{"enum": [1, 2.5]}},
+            "numOrInt": {{"type": ["number", "integer"]}}
+        }}, "required": ["at", "composed", "deletedAt", "day", "intersected", "intersectedRev", "stamp", "textOrTime", "nowOrTime", "count", "total", "kept", "intConst", "minIntConst", "negZeroConst", "floatConst", "expConst", "intEnum", "mixedEnum", "numOrInt"]}}"##
+    );
+    assert_eq!(
+        types("go", &schema),
+        r#"// Code generated by flong. DO NOT EDIT.
+
+package x
+
+import "time"
+
+type InputStamp = time.Time
+
+type TInput = struct {
+	At             time.Time  "json:\"at\""
+	Composed       time.Time  "json:\"composed\""
+	Count          int64      "json:\"count\""
+	Day            string     "json:\"day\""
+	DeletedAt      *time.Time "json:\"deletedAt\""
+	ExpConst       float64    "json:\"expConst\""
+	FloatConst     float64    "json:\"floatConst\""
+	IntConst       int64      "json:\"intConst\""
+	IntEnum        int64      "json:\"intEnum\""
+	Intersected    time.Time  "json:\"intersected\""
+	IntersectedRev time.Time  "json:\"intersectedRev\""
+	Kept           *string    "json:\"kept\""
+	MinIntConst    int64      "json:\"minIntConst\""
+	MixedEnum      float64    "json:\"mixedEnum\""
+	NegZeroConst   int64      "json:\"negZeroConst\""
+	Note           *string    "json:\"note,omitempty\""
+	NowOrTime      string     "json:\"nowOrTime\""
+	NumOrInt       float64    "json:\"numOrInt\""
+	Since          *time.Time "json:\"since,omitempty\""
+	Stamp          InputStamp "json:\"stamp\""
+	TextOrTime     string     "json:\"textOrTime\""
+	Total          float64    "json:\"total\""
+}
+"#
+    );
+    let plain =
+        r#"{"type": "object", "properties": {"at": {"type": "string"}}, "required": ["at"]}"#;
+    let timed = format!(
+        r#"{{"type": "object", "properties": {{"at": {dt}, "extra": {{"type": "integer"}}}}, "required": ["extra"]}}"#
+    );
+    let composed_timed = r#"{"type": "object", "properties": {"at": {"type": "string", "format": "date-time", "allOf": [{"type": "string"}]}, "extra": {"type": "integer"}}, "required": ["extra"]}"#;
+    for refined in [timed.as_str(), composed_timed] {
+        for branches in [[plain, refined], [refined, plain]] {
+            let merged = format!(r#"{{"allOf": [{}]}}"#, branches.join(", "));
+            let go = types("go", &merged);
+            assert!(
+                go.contains("At    time.Time") && go.contains("Extra int64"),
+                "{go}"
+            );
+            let py = types("python", &merged);
+            assert!(py.contains("at: str") && py.contains("extra: int"), "{py}");
+        }
     }
+    let exact = r#"{"const": "2026-01-01T00:00:00.000Z"}"#;
+    let choices = r#"{"enum": ["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]}"#;
+    let nested_choices =
+        format!(r#"{{"anyOf": [{choices}, {{"const": "2026-01-03T00:00:00.000Z"}}]}}"#);
+    for (literal, py_literal) in [
+        (exact, r#"Literal["2026-01-01T00:00:00.000Z"]"#),
+        (
+            choices,
+            r#"Literal["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]"#,
+        ),
+        (
+            nested_choices.as_str(),
+            r#"Literal["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z", "2026-01-03T00:00:00.000Z"]"#,
+        ),
+    ] {
+        for branches in [[dt, literal], [literal, dt]] {
+            let schema = property(&format!(r#"{{"allOf": [{}]}}"#, branches.join(", ")));
+            let go = types("go", &schema);
+            assert!(go.contains("P *string") && !go.contains("\"time\""), "{go}");
+            let py = types("python", &schema);
+            assert!(py.contains(py_literal), "{py}");
+        }
+    }
+    let three_way = property(&format!(
+        r#"{{"allOf": [{{"type": "string"}}, {exact}, {dt}]}}"#
+    ));
+    let go_three = types("go", &three_way);
+    assert!(
+        go_three.contains("P *string") && !go_three.contains("\"time\""),
+        "{go_three}"
+    );
+    let py_three = types("python", &three_way);
+    assert!(
+        py_three.contains(r#"Literal["2026-01-01T00:00:00.000Z"]"#),
+        "{py_three}"
+    );
+    let multi = &files(&generate(
+        "go",
+        "x",
+        &format!(
+            r#"[{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"at": {dt}, "file": {{"type": "object", "x-mcp-file": {{}}}}, "raw": {{"format": "date-time"}}}}}}}}], "fileModule": "app/uploads""#
+        ),
+    ))["types.go"];
+    assert!(
+        multi.contains("\nimport (\n\tfiles \"app/uploads\"\n\t\"encoding/json\"\n\t\"time\"\n)\n")
+            && multi.contains("Raw  json.RawMessage"),
+        "{multi}"
+    );
+    assert!(
+        !types(
+            "go",
+            &property(&format!(r#"{{"anyOf": [{dt}, {{"type": "string"}}]}} "#))
+        )
+        .contains("\"time\"")
+    );
+    let named_union = format!(
+        r##"{{"type": "object", "$defs": {{"Stamp": {dt}}}, "properties": {{"p": {{"anyOf": [{{"$ref": "#/$defs/Stamp"}}, {{"type": "string"}}]}}}}}}"##
+    );
+    let go_named_union = types("go", &named_union);
+    assert!(
+        go_named_union.contains("P *string") && !go_named_union.contains("json.RawMessage"),
+        "{go_named_union}"
+    );
+    let named_int_union = r##"{"type": "object", "$defs": {"RecordID": {"type": "integer"}}, "properties": {"p": {"anyOf": [{"$ref": "#/$defs/RecordID"}, {"const": 0.5}]}}}"##;
+    let go_named_int = types("go", named_int_union);
+    assert!(
+        go_named_int.contains("P json.RawMessage") && !go_named_int.contains("float64"),
+        "{go_named_int}"
+    );
+    let nested_intersection = property(&format!(
+        r#"{{"allOf": [{{"type": "string"}}, {{"allOf": [{{"type": "string"}}, {dt}]}}]}}"#
+    ));
+    let go_nested = types("go", &nested_intersection);
+    assert!(go_nested.contains("P *time.Time"), "{go_nested}");
+    let aliased_arrays = format!(
+        r##"{{"$defs": {{"Times": {{"type": "array", "items": {dt}}}}}, "allOf": [
+            {{"type": "object", "properties": {{"at": {{"$ref": "#/$defs/Times"}}}}, "required": ["at"]}},
+            {{"type": "object", "properties": {{"at": {{"type": "array", "items": {{"type": "string"}}}}, "extra": {{"type": "integer"}}}}, "required": ["extra"]}}
+        ]}}"##
+    );
+    let go_aliased = types("go", &aliased_arrays);
+    assert!(
+        go_aliased.contains("At    InputTimes") && go_aliased.contains("Extra int64"),
+        "{go_aliased}"
+    );
+    let mixed_union = format!(
+        r#"{{"allOf": [
+            {{"type": "object", "properties": {{"at": {{"anyOf": [{{"type": "array", "items": {dt}}}, {{"type": "string"}}]}}}}, "required": ["at"]}},
+            {{"type": "object", "properties": {{"at": {{"anyOf": [{{"type": "array", "items": {{"type": "string"}}}}, {dt}]}}, "extra": {{"type": "integer"}}}}, "required": ["at", "extra"]}}
+        ]}}"#
+    );
+    let go_mixed = types("go", &mixed_union);
+    assert!(
+        go_mixed.contains("At    json.RawMessage") && go_mixed.contains("Extra int64"),
+        "{go_mixed}"
+    );
+    let py_mixed = types("python", &mixed_union);
+    assert!(py_mixed.contains("extra: int"), "{py_mixed}");
+    let offset_cycle = r##"{"$defs": {
+        "A": {"type": "array", "items": {"type": "array", "items": {"$ref": "#/$defs/A"}}},
+        "B": {"type": "array", "items": {"type": "array", "items": {"$ref": "#/$defs/B"}}}
+    }, "allOf": [
+        {"type": "object", "properties": {"at": {"$ref": "#/$defs/A"}}, "required": ["at"]},
+        {"type": "object", "properties": {"at": {"type": "array", "items": {"$ref": "#/$defs/B"}}}, "required": ["at"]}
+    ]}"##;
+    assert!(types("go", offset_cycle).contains("type TInput = json.RawMessage"));
+    let dag_defs: Vec<String> = (1..=30)
+        .map(|i| {
+            format!(
+                r##""A{i}": {{"allOf": [{{"$ref": "#/$defs/A{}"}}, {{"$ref": "#/$defs/A{}"}}]}}"##,
+                i - 1,
+                i - 1
+            )
+        })
+        .collect();
+    let dag_schema = format!(
+        r##"{{"type": "object", "properties": {{"content": {{"$ref": "#/$defs/A30"}}}}, "required": ["content"], "$defs": {{"A0": {dt}, {}}}}}"##,
+        dag_defs.join(", ")
+    );
+    let dag_tools =
+        format!(r#"[{{"name": "t", "inputSchema": {{}}, "outputSchema": {dag_schema}}}]"#);
+    let dag_ts = &files(&generate("typescript", "x", &dag_tools))["index.d.mts"];
+    assert!(
+        dag_ts.contains("  t: ContentResult & { structuredContent: "),
+        "{dag_ts}"
+    );
+    let dag_go = &files(&generate("go", "x", &dag_tools))["types.go"];
+    assert!(
+        dag_go.contains("type OutputA0 = time.Time")
+            && dag_go.contains("type OutputA30 = OutputA0"),
+        "{dag_go}"
+    );
+    assert!(types("typescript", &schema).contains("at: string;"));
+    assert!(types("python", &schema).contains("at: str"));
 }

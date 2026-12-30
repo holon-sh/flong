@@ -4,7 +4,9 @@ use std::iter;
 use std::ops::Index;
 
 use crate::names::{Allocator, LONGEST_IDENTIFIER, Map, finish_identifier, type_identifier};
-use crate::schema::{self, Kind, Literal, Parsed, ParsedShape, StructuralKey, parse_shape};
+use crate::schema::{
+    self, Kind, Literal, LiteralKind, Parsed, ParsedShape, StructuralKey, parse_shape,
+};
 use crate::tools::{Refusal, Tools};
 
 pub const EXPORT_NAMES: [&str; 4] = ["Inputs", "Outputs", "InputTypes", "OutputTypes"];
@@ -17,6 +19,7 @@ pub enum Type {
     Unknown,
     Never,
     String,
+    DateTime,
     Integer,
     Number,
     Boolean,
@@ -94,35 +97,233 @@ impl Index<DeclarationId> for Declarations {
     }
 }
 
+#[derive(Default)]
+struct MatchState {
+    either: bool,
+    pairs: BTreeSet<(DeclarationId, DeclarationId)>,
+    left: BTreeSet<DeclarationId>,
+    right: BTreeSet<DeclarationId>,
+}
+
 impl Declarations {
-    fn expanded<'t>(&'t self, value: &'t Type) -> &'t Type {
+    pub fn expanded<'t>(&'t self, value: &'t Type) -> &'t Type {
         match value.unwrapped() {
             Type::Declared(id) => self[*id].value.unwrapped(),
             value => value,
         }
     }
 
-    /// Whether two types are the same but for the facts of the types they name.
-    fn alike(&self, one: &Type, other: &Type) -> bool {
-        match (one.unwrapped(), other.unwrapped()) {
-            (Type::Array(one), Type::Array(other)) => self.alike(one, other),
-            (Type::Union(one), Type::Union(other)) => {
-                one.len() == other.len() && iter::zip(one, other).all(|(a, b)| self.alike(a, b))
+    fn scalar_part<'t>(&'t self, items: &'t [Type]) -> Option<&'t Type> {
+        self.part_within(items, &mut BTreeSet::new(), &mut Map::default())
+            .0
+            .filter(|part| !matches!(self.expanded(part), Type::Object { .. }))
+    }
+
+    fn matches(&self, one: &Type, other: &Type, state: &mut MatchState) -> bool {
+        let (one, other) = (one.unwrapped(), other.unwrapped());
+        if one == other {
+            return true;
+        }
+        if let (Type::Declared(a), Type::Declared(b)) = (one, other)
+            && !state.pairs.insert((*a, *b))
+        {
+            return true;
+        }
+        if let Type::Declared(id) = one {
+            let cyclic = self[*id].cyclic;
+            if cyclic && !state.left.insert(*id) {
+                return false;
             }
-            (one, other) => match (one.map_value(), other.map_value()) {
-                (Some(one), Some(other)) => self.alike(one, other),
-                _ => self.expanded(one) == self.expanded(other),
+            let ok = self.matches(&self[*id].value, other, state);
+            if cyclic {
+                state.left.remove(id);
+            }
+            return ok;
+        }
+        if let Type::Declared(id) = other {
+            let cyclic = self[*id].cyclic;
+            if cyclic && !state.right.insert(*id) {
+                return false;
+            }
+            let ok = self.matches(one, &self[*id].value, state);
+            if cyclic {
+                state.right.remove(id);
+            }
+            return ok;
+        }
+        if let Type::Intersection(items) = one
+            && let Some(part) = self.scalar_part(items)
+        {
+            return self.matches(part, other, state);
+        }
+        if let Type::Intersection(items) = other
+            && let Some(part) = self.scalar_part(items)
+        {
+            return self.matches(one, part, state);
+        }
+        match (one, other) {
+            (Type::Array(a), Type::Array(b)) => self.matches(a, b, state),
+            (Type::Union(a), Type::Union(b)) => {
+                a.len() == b.len() && iter::zip(a, b).all(|(a, b)| self.matches(a, b, state))
+            }
+            (a, b) => match (a.map_value(), b.map_value()) {
+                (Some(a), Some(b)) => self.matches(a, b, state),
+                _ => match (a, b) {
+                    (Type::DateTime, Type::String) => true,
+                    (Type::String, Type::DateTime) => state.either,
+                    _ => false,
+                },
             },
         }
     }
 
-    /// The part that stands for an intersection that is not an object type.
-    pub fn part<'t>(&self, items: &'t [Type]) -> Option<&'t Type> {
-        let part = match items {
-            [only] => only,
-            _ => items.iter().find(|item| self.expanded(item).whole())?,
+    /// Whether `specific` is the same type as `general` or refines its strings to date-time.
+    fn refines(&self, specific: &Type, general: &Type) -> bool {
+        self.matches(specific, general, &mut MatchState::default())
+    }
+
+    fn compatible(&self, one: &Type, other: &Type) -> bool {
+        let mut state = MatchState {
+            either: true,
+            ..MatchState::default()
         };
-        self.merged(items, |_| true).is_none().then_some(part)
+        self.matches(one, other, &mut state)
+    }
+
+    fn all_leaves<'t>(
+        &'t self,
+        value: &'t Type,
+        active: &mut BTreeSet<DeclarationId>,
+        cache: &mut Map<DeclarationId, bool>,
+        branch: &impl Fn(&'t Type) -> Option<&'t [Type]>,
+        leaf: &impl Fn(&'t Type) -> bool,
+    ) -> (bool, bool) {
+        match value.unwrapped() {
+            Type::Declared(id) => {
+                if let Some(&cached) = cache.get(id) {
+                    return (cached, false);
+                }
+                if !active.insert(*id) {
+                    return (false, true);
+                }
+                let (ok, cyclic) = self.all_leaves(&self[*id].value, active, cache, branch, leaf);
+                active.remove(id);
+                if !cyclic {
+                    cache.insert(*id, ok);
+                }
+                (ok, cyclic)
+            }
+            other => {
+                let Some(items) = branch(other) else {
+                    return (leaf(other), false);
+                };
+                if items.is_empty() {
+                    return (false, false);
+                }
+                let (mut ok, mut cyclic) = (true, false);
+                for item in items {
+                    let (item_ok, item_cyclic) = self.all_leaves(item, active, cache, branch, leaf);
+                    cyclic |= item_cyclic;
+                    if !item_ok {
+                        ok = false;
+                        break;
+                    }
+                }
+                (ok, cyclic)
+            }
+        }
+    }
+
+    fn string_literal(&self, value: &Type) -> bool {
+        self.all_leaves(
+            value,
+            &mut BTreeSet::new(),
+            &mut Map::default(),
+            &|t| match t {
+                Type::Union(items) => Some(items),
+                _ => None,
+            },
+            &|t| matches!(t, Type::Literal(l) if l.kind == LiteralKind::String),
+        )
+        .0
+    }
+
+    /// The part that stands for an intersection that is not an object type.
+    pub fn part<'t>(&'t self, items: &'t [Type]) -> Option<&'t Type> {
+        let part = self
+            .part_within(items, &mut BTreeSet::new(), &mut Map::default())
+            .0?;
+        (!matches!(self.expanded(part), Type::Object { .. })
+            || self.merged(items, |_| true).is_none())
+        .then_some(part)
+    }
+
+    fn resolve_item<'t>(
+        &'t self,
+        item: &'t Type,
+        active: &mut BTreeSet<DeclarationId>,
+        cache: &mut Map<DeclarationId, Option<&'t Type>>,
+    ) -> (Option<&'t Type>, bool) {
+        match item.unwrapped() {
+            Type::Declared(id) => match self[*id].value.unwrapped() {
+                body @ (Type::Intersection(_) | Type::Declared(_)) => {
+                    if let Some(&cached) = cache.get(id) {
+                        return (cached, false);
+                    }
+                    if !active.insert(*id) {
+                        return (None, true);
+                    }
+                    let (resolved, cyclic) = self.resolve_item(body, active, cache);
+                    active.remove(id);
+                    if !cyclic {
+                        cache.insert(*id, resolved);
+                    }
+                    (resolved, cyclic)
+                }
+                expanded if expanded.whole() => (Some(item), false),
+                _ => (None, false),
+            },
+            Type::Intersection(inner) => self.part_within(inner, active, cache),
+            expanded if expanded.whole() => (Some(item), false),
+            _ => (None, false),
+        }
+    }
+
+    fn part_within<'t>(
+        &'t self,
+        items: &'t [Type],
+        active: &mut BTreeSet<DeclarationId>,
+        cache: &mut Map<DeclarationId, Option<&'t Type>>,
+    ) -> (Option<&'t Type>, bool) {
+        if let [only] = items {
+            return (Some(only), false);
+        }
+        let mut candidates = Vec::new();
+        let mut cyclic = false;
+        for item in items {
+            let (resolved, item_cyclic) = self.resolve_item(item, active, cache);
+            cyclic |= item_cyclic;
+            candidates.extend(resolved);
+        }
+        let has_dt = candidates.iter().any(|item| match self.expanded(item) {
+            Type::DateTime => true,
+            Type::Union(items) => items.iter().any(|t| *self.expanded(t) == Type::DateTime),
+            _ => false,
+        });
+        let chosen = if has_dt
+            && let Some(&literal) = candidates.iter().find(|item| self.string_literal(item))
+        {
+            Some(literal)
+        } else {
+            candidates.into_iter().reduce(|chosen, item| {
+                if self.refines(item, chosen) && !self.refines(chosen, item) {
+                    item
+                } else {
+                    chosen
+                }
+            })
+        };
+        (chosen, cyclic)
     }
 
     /// The fields of an object type, or of an intersection of object types.
@@ -161,10 +362,11 @@ impl Declarations {
                     .or_insert((field, field.required));
                 *required |= field.required;
                 if field.value != Type::Unknown {
-                    if merged.value != Type::Unknown && !self.alike(&merged.value, &field.value) {
+                    if merged.value == Type::Unknown || self.refines(&field.value, &merged.value) {
+                        *merged = field;
+                    } else if !self.compatible(&merged.value, &field.value) {
                         return None;
                     }
-                    *merged = field;
                 }
             }
         }
@@ -308,10 +510,24 @@ pub fn parse_catalog(
     let mut declarations = Declarations::default();
     let inputs = share(inputs, declares, &cyclic, &mut declarations);
     let mut outputs = share(outputs, declares, &cyclic, &mut declarations).into_iter();
-    let text = |field: &&Field| *declarations.expanded(&field.value) == Type::String;
-    let one_string = |output: &Shape| {
+    let mut text_cache = Map::default();
+    let mut is_text = |value: &Type| {
+        declarations
+            .all_leaves(
+                value,
+                &mut BTreeSet::new(),
+                &mut text_cache,
+                &|t| match t {
+                    Type::Intersection(items) => Some(items),
+                    _ => None,
+                },
+                &|t| declarations.refines(t, &Type::String),
+            )
+            .0
+    };
+    let mut one_string = |output: &Shape| {
         matches!(declarations.object(&output.value), Some(Merged { fields, open: false })
-            if matches!(fields.as_slice(), [(field, _)] if text(field)))
+            if matches!(fields.as_slice(), [(field, _)] if is_text(&field.value)))
     };
     let tools = tools
         .iter()
@@ -486,6 +702,7 @@ impl<'s> Sharing<'s> {
             Kind::Unknown => Type::Unknown,
             Kind::Never => Type::Never,
             Kind::String => Type::String,
+            Kind::DateTime => Type::DateTime,
             Kind::Integer => Type::Integer,
             Kind::Number => Type::Number,
             Kind::Boolean => Type::Boolean,

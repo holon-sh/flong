@@ -282,6 +282,7 @@ fn go_struct<'n>(mut names: impl ExactSizeIterator<Item = &'n str>, open: bool) 
 fn fixed(value: &Type) -> Option<&'static str> {
     match value {
         Type::String => Some("string"),
+        Type::DateTime => Some("time.Time"),
         Type::Integer => Some("int64"),
         Type::Number => Some("float64"),
         Type::Boolean => Some("bool"),
@@ -305,7 +306,7 @@ fn fixed(value: &Type) -> Option<&'static str> {
     }
 }
 
-fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t Type>, bool) {
+fn alternative<'t>(value: &'t Type, declarations: &'t Declarations) -> (Option<&'t Type>, bool) {
     let items = match value.unwrapped() {
         Type::Union(items) => items,
         Type::Intersection(items) if let Some(part) = declarations.part(items) => {
@@ -330,7 +331,14 @@ fn alternative<'t>(value: &'t Type, declarations: &Declarations) -> (Option<&'t 
                     (Some(a), Some(b)) if a == b => chosen,
                     (Some("float64"), Some("int64")) => chosen,
                     (Some("int64"), Some("float64")) => value,
-                    _ => return (None, false),
+                    _ => match (
+                        fixed(declarations.expanded(chosen)),
+                        fixed(declarations.expanded(value)),
+                    ) {
+                        (Some("string"), Some("time.Time")) => chosen,
+                        (Some("time.Time"), Some("string")) => value,
+                        _ => return (None, false),
+                    },
                 },
             });
             nullable |= item_nullable;
@@ -358,8 +366,7 @@ struct Writer<'s> {
     declared: Map<DeclarationId, Kind>,
     fileless: BTreeSet<DeclarationId>,
     input: bool,
-    json: bool,
-    file_module: Option<String>,
+    imports: BTreeSet<(String, &'static str)>,
 }
 
 impl Writer<'_> {
@@ -368,31 +375,33 @@ impl Writer<'_> {
             return *kind;
         }
         let Declaration { value, cyclic, .. } = &self.scope.declarations[id];
-        let mut kind = self.kind(value, true);
-        kind.cyclic |= cyclic;
+        let kind = self.kind(value, true, *cyclic);
         self.declared.insert(id, kind);
         kind
     }
 
-    fn kind(&mut self, value: &Type, expand: bool) -> Kind {
+    fn kind(&mut self, value: &Type, expand: bool, cyclic: bool) -> Kind {
         let (chosen, nullable) = alternative(value, self.scope.declarations);
-        let form = match chosen {
+        let (form, cyclic) = match chosen {
             Some(Type::Declared(id)) => {
                 let mut kind = self.declared(*id);
                 kind.nullable |= nullable;
                 return kind;
             }
             Some(value) if struct_fields(value, self.scope.declarations, expand).is_some() => {
-                Form::Value
+                (Form::Value, cyclic)
             }
-            Some(Type::Array(_) | Type::Object { .. }) => Form::Nilable,
-            Some(value) if fixed(value).is_some() => Form::Value,
-            Some(_) | None => Form::Raw,
+            Some(Type::Array(_)) => (Form::Nilable, cyclic),
+            Some(value @ Type::Object { .. }) => {
+                (Form::Nilable, cyclic && value.map_value().is_some())
+            }
+            Some(value) if fixed(value).is_some() => (Form::Value, false),
+            Some(_) | None => (Form::Raw, false),
         };
         Kind {
             form,
             nullable,
-            cyclic: false,
+            cyclic,
         }
     }
 
@@ -436,22 +445,25 @@ impl Writer<'_> {
                 self.write_struct(&fields, expand && !merged, indent)
             }
             chosen => {
-                if let Some(Type::File(module)) = chosen {
-                    self.file_module = Some(module.clone());
-                }
                 let text = chosen.and_then(fixed).unwrap_or(RAW_MESSAGE);
                 let raw = text.contains(RAW_MESSAGE);
                 if raw && self.takes_file(value) {
                     return text.replace(RAW_MESSAGE, "any");
                 }
-                self.json |= raw;
+                let import = match chosen {
+                    Some(Type::File(module)) => Some((module.clone(), "files ")),
+                    Some(Type::DateTime) => Some(("time".into(), "")),
+                    _ if raw => Some(("encoding/json".into(), "")),
+                    _ => None,
+                };
+                self.imports.extend(import);
                 text.into()
             }
         }
     }
 
     fn write_element(&mut self, value: &Type, expand: bool, indent: &str) -> String {
-        let kind = self.kind(value, expand);
+        let kind = self.kind(value, expand, false);
         let pointed = kind.form == Form::Value || kind.form == Form::Nilable && self.input;
         let pointer = if kind.nullable && pointed { "*" } else { "" };
         format!("{pointer}{}", self.write_type(value, expand, indent))
@@ -461,7 +473,7 @@ impl Writer<'_> {
         let mut names = Allocator::default();
         let mut rows = Vec::with_capacity(fields.len());
         for &(field, required) in fields {
-            let kind = self.kind(&field.value, expand);
+            let kind = self.kind(&field.value, expand, false);
             let text = self.write_type(&field.value, expand, &format!("{indent}\t"));
             let (text, omitted, nil) = match (kind.form, required, kind.nullable) {
                 (Form::Raw, false, _) => (text, ",omitempty", ""),
@@ -481,13 +493,17 @@ impl Writer<'_> {
         }
         let mut out = String::from("struct {\n");
         for section in rows.split_inclusive(|[_, text, _]| text.contains('\n')) {
-            let aligned = |column: usize| {
-                let rows = section
-                    .iter()
-                    .filter(|row| column == 0 || !row[1].contains('\n'));
-                rows.map(|row| row[column].len()).max().unwrap_or(0)
-            };
-            let (names, types) = (aligned(0), aligned(1));
+            let names = section
+                .iter()
+                .map(|[name, ..]| name.len())
+                .max()
+                .unwrap_or(0);
+            let types = section
+                .iter()
+                .filter(|[_, text, _]| !text.contains('\n'))
+                .map(|[_, text, _]| text.len())
+                .max()
+                .unwrap_or(0);
             for [name, text, tag] in section {
                 let types = if text.contains('\n') { 0 } else { types };
                 let _ = writeln!(out, "{indent}\t{name:names$} {text:types$} {tag}");
@@ -502,9 +518,8 @@ impl Writer<'_> {
             for (i, shape) in tool.shapes().enumerate() {
                 self.input = i == 0;
                 for &id in &shape.declared {
-                    let Declaration { value, cyclic, .. } = &catalog.declarations[id];
-                    let recursive = *cyclic && self.declared(id).form != Form::Raw;
-                    let assign = if recursive { "" } else { "= " };
+                    let value = &catalog.declarations[id].value;
+                    let assign = if self.declared(id).cyclic { "" } else { "= " };
                     let text = self.write_type(value, true, "");
                     let _ = write!(types, "\ntype {} {assign}{text}\n", self.scope.name(id));
                 }
@@ -514,15 +529,17 @@ impl Writer<'_> {
                 }
             }
         }
-        let import = if self.json {
-            "\nimport \"encoding/json\"\n"
-        } else {
-            ""
+        let imports: Vec<String> = self
+            .imports
+            .iter()
+            .map(|(path, prefix)| format!("{prefix}{}", quoted(path)))
+            .collect();
+        let imports = match imports.as_slice() {
+            [] => String::new(),
+            [only] => format!("\nimport {only}\n"),
+            many => format!("\nimport (\n\t{}\n)\n", many.join("\n\t")),
         };
-        let files = self.file_module.as_ref().map_or(String::new(), |module| {
-            format!("\nimport files {}\n", quoted(module))
-        });
-        format!("{import}{files}{types}")
+        format!("{imports}{types}")
     }
 }
 
@@ -620,8 +637,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         declared: Map::default(),
         fileless: BTreeSet::new(),
         input: false,
-        json: false,
-        file_module: None,
+        imports: BTreeSet::new(),
     };
     let client = write_client(catalog, tools, &symbols);
     let types = writer.write_types(catalog, &symbols);
