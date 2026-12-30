@@ -553,11 +553,11 @@ fn a_field_that_a_subclass_only_requires_has_the_type_its_base_gives_it() {
     let subclass = r#"{"type": "object", "properties": {"a": {}}, "required": ["id"]}"#;
     for (target, id, field) in [
         ("python", r#""string""#, "id: str"),
-        ("go", r#""string""#, "Id string"),
+        ("go", r#""string""#, "ID string"),
         (
             "go",
             r#"["array", "null"]"#,
-            r#"Id []json.RawMessage "json:\"id\" nil:\"null\"""#,
+            r#"ID []json.RawMessage "json:\"id\" nil:\"null\"""#,
         ),
     ] {
         let base = format!(r#"{{"type": "object", "properties": {{"id": {{"type": {id}}}}}}}"#);
@@ -567,6 +567,81 @@ fn a_field_that_a_subclass_only_requires_has_the_type_its_base_gives_it() {
             assert!(types.contains(field), "{types}");
         }
     }
+}
+
+#[test]
+fn go_uppercases_initialisms_in_identifiers() {
+    let s = r#"{"type": "string"}"#;
+    let shared = format!(r#"{{"type": "object", "properties": {{"http_2xx_status": {s}}}}}"#);
+    let schema = format!(
+        r##"{{"type": "object", "properties": {{
+            "id": {s}, "ID": {s}, "id2s": {s}, "repo_ids": {s}, "repo_ids2": {s},
+            "user_ids_2": {s}, "httpsUrl": {s}, "http2Status": {s},
+            "http_2xx_status": {s}, "http2xx_status": {s}, "utf-8": {s},
+            "utf8_2": {s}, "parseUtf82": {s}, "v2Api": {s},
+            "first": {shared}, "second": {shared},
+            "user": {{"$ref": "#/$defs/UserId"}}, "other": {{"$ref": "#/$defs/UserID"}}
+        }}, "$defs": {{
+            "UserId": {{"type": "object", "properties": {{"resourceUri": {s}}}}},
+            "UserID": {{"type": "object", "properties": {{"name": {s}}}}}
+        }}}}"##
+    );
+    let go = files(&generate(
+        "go",
+        "x",
+        &format!(r#"[{{"name": "get_api_url", "inputSchema": {schema}}}]"#),
+    ));
+    assert!(go["client.go"].contains("func (c Client) GetAPIURL("));
+    for expected in [
+        "type InputHTTP2xxStatus = struct {",
+        "type InputUserID = struct {",
+        "type InputUserID2 = struct {",
+        "\tResourceURI *string",
+        "type GetAPIURLInput = struct {",
+        "\tHTTP2Status   *string",
+        "\tHTTP2xxStatus *string",
+        "\tHTTPSURL      *string",
+        "\tHttp2xxStatus *string",
+        "\tID            *string",
+        "\tID2           *string",
+        "\tID2s          *string",
+        "\tParseUTF82    *string",
+        "\tRepoIDs       *string",
+        "\tRepoIDs2      *string",
+        "\tUTF8          *string",
+        "\tUTF82         *string",
+        "\tUserIDs2      *string",
+        "\tV2API         *string",
+    ] {
+        assert!(
+            go["types.go"].contains(expected),
+            "missing {expected:?} in:\n{}",
+            go["types.go"]
+        );
+    }
+    let ts = types("typescript", &schema);
+    assert!(
+        ts.contains("export type InputUserId =") && ts.contains("export type InputHttp2xxStatus =")
+    );
+    let py = types("python", &schema);
+    assert!(py.contains("class InputUserId(") && py.contains("class InputHttp2xxStatus("));
+    let shape = |field: &str, kind: &str| {
+        format!(r#"{{"type": "object", "properties": {{"{field}": {{"type": "{kind}"}}}}}}"#)
+    };
+    let colliding = format!(
+        r#"{{"type": "object", "properties": {{
+            "a1": {s1}, "a2": {s1}, "b1": {s2}, "b2": {s2}, "c1": {s3}, "c2": {s3}
+        }}}}"#,
+        s1 = shape("Item", "string"),
+        s2 = shape("item", "integer"),
+        s3 = shape("Item2", "boolean"),
+    );
+    let ts_colliding = types("typescript", &colliding);
+    assert!(
+        ts_colliding.contains("export type InputItem2 = { item?: number; };")
+            && ts_colliding.contains("export type InputItem22 = { Item2?: boolean; };"),
+        "{ts_colliding}"
+    );
 }
 
 #[test]

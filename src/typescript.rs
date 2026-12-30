@@ -3,7 +3,7 @@ use std::fmt::Write;
 use crate::generate::Files;
 use crate::hints::legend;
 use crate::json::quoted;
-use crate::names::Allocator;
+use crate::names::{Allocator, type_identifier};
 use crate::schema::{Literal, LiteralKind};
 use crate::share::{
     Catalog, DeclarationId, EXPORT_NAMES, Field, Rest, Returns, Scope, Shape, Type, no_such_tool,
@@ -386,7 +386,11 @@ fn tasked(tools: &Tools) -> bool {
 }
 
 pub fn package(_: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Refusal> {
-    let scope = Scope::new(catalog, Allocator::reserving(&EXPORT_NAMES));
+    let scope = Scope::new(
+        catalog,
+        Allocator::reserving(&EXPORT_NAMES),
+        type_identifier,
+    );
     let [client, index] = write_types(catalog, tools, &scope);
     let calls = catalog.tools.iter();
     let calls = calls.map(|(name, tool)| format!("{name}({})", catalog.arguments(tool, "")));

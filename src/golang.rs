@@ -6,13 +6,71 @@ use crate::generate::{Files, documentation};
 use crate::hints::legend;
 use crate::json::{Value, encode, quoted};
 use crate::names::{
-    Allocator, Map, method_identifier, server_identifier, type_identifier, unusable,
+    Allocator, LONGEST_IDENTIFIER, Map, ascii_escaped, ascii_words, finish_identifier,
+    server_identifier, unusable,
 };
 use crate::schema::{self, Kind as Schema, LiteralKind, Parsed};
 use crate::share::{
     Catalog, Declaration, DeclarationId, Declarations, Field, Merged, Rest, Returns, Scope, Type,
 };
 use crate::tools::{Refusal, Tools, paragraphs, plain};
+
+// Go initialisms from staticcheck ST1003.
+const INITIALISMS: [&str; 42] = [
+    "ACL", "AMQP", "API", "ASCII", "CPU", "CSS", "DB", "DNS", "EOF", "GID", "GUID", "HTML", "HTTP",
+    "HTTPS", "ID", "IP", "JSON", "QPS", "RAM", "RPC", "RTP", "SIP", "SLA", "SMTP", "SQL", "SSH",
+    "TCP", "TLS", "TS", "TTL", "UDP", "UI", "UID", "URI", "URL", "UTF8", "UUID", "VM", "XML",
+    "XMPP", "XSRF", "XSS",
+];
+
+fn initialism_len(part: &str, next: Option<&str>) -> usize {
+    if part.eq_ignore_ascii_case("utf") && matches!(next, Some("8" | "8s")) {
+        return part.len();
+    }
+    INITIALISMS
+        .iter()
+        .filter_map(|item| {
+            let (head, rest) = part.split_at_checked(item.len())?;
+            let rest = rest
+                .strip_prefix('s')
+                .or_else(|| rest.strip_suffix('s'))
+                .unwrap_or(rest);
+            (head.eq_ignore_ascii_case(item) && rest.bytes().all(|b| b.is_ascii_digit()))
+                .then_some(item.len())
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+fn go_identifier(value: &str, longest: usize) -> String {
+    let mut parts = Vec::new();
+    for word in ascii_words(value) {
+        let b = word.as_bytes();
+        let mut start = 0;
+        for i in 1..=b.len() {
+            if i == b.len()
+                || b[i].is_ascii_uppercase()
+                    && (!b[i - 1].is_ascii_uppercase()
+                        || b.get(i + 1).is_some_and(u8::is_ascii_lowercase))
+            {
+                parts.push(&word[start..i]);
+                start = i;
+            }
+        }
+    }
+    let mut name = String::new();
+    for (i, part) in parts.iter().enumerate() {
+        let upper = initialism_len(part, parts.get(i + 1).copied()).max(1);
+        let start = name.len();
+        name.push_str(part);
+        name[start..start + upper].make_ascii_uppercase();
+    }
+    finish_identifier(name, longest)
+}
+
+fn type_identifier(value: &str) -> String {
+    go_identifier(value, LONGEST_IDENTIFIER)
+}
 
 const RAW_MESSAGE: &str = "json.RawMessage";
 
@@ -525,16 +583,12 @@ fn write_client(catalog: &Catalog, tools: &Tools, symbols: &[Option<[String; 3]>
             ),
         };
         let lines = documentation(tool, "Arguments:", "  - ", within);
-        let lead = vec![format!("{method} calls the {} tool.", plain(name))];
-        let lines = if lines.is_empty() {
-            lines
-        } else {
-            paragraphs([lead, lines])
-        };
         client.push('\n');
-        for line in lines {
-            let line = format!("// {line}");
-            let _ = writeln!(client, "{}", line.trim_end());
+        if !lines.is_empty() {
+            let lead = vec![format!("{method} calls the {} tool.", plain(name))];
+            for line in paragraphs([lead, lines]) {
+                let _ = writeln!(client, "{}", format!("// {line}").trim_end());
+            }
         }
         let _ = write!(
             client,
@@ -563,9 +617,9 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         let reason = format!("gives the Go package name {package}, which nothing can import");
         return Err(unusable(name, &reason));
     }
-    let mut scope = Scope::new(catalog, Allocator::default());
+    let mut scope = Scope::new(catalog, Allocator::default(), type_identifier);
     let symbols: Vec<Option<[String; 3]>> = catalog
-        .methods(method_identifier)
+        .methods(|tool| go_identifier(&ascii_escaped(tool), usize::MAX))
         .into_iter()
         .map(|method| {
             let method = method?;
