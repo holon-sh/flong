@@ -124,8 +124,7 @@ impl Declarations {
     }
 
     fn scalar_part<'t>(&'t self, items: &'t [Type]) -> Option<&'t Type> {
-        self.part_within(items, &mut BTreeSet::new(), &mut Map::default())
-            .0
+        self.part_within(items, &mut Map::default())
             .filter(|part| !matches!(self.expanded(part), Type::Object { .. }))
     }
 
@@ -212,51 +211,34 @@ impl Declarations {
     fn all_leaves<'t>(
         &'t self,
         value: &'t Type,
-        active: &mut BTreeSet<DeclarationId>,
         cache: &mut Map<DeclarationId, bool>,
         branch: &impl Fn(&'t Type) -> Option<&'t [Type]>,
         leaf: &impl Fn(&'t Type) -> bool,
-    ) -> (bool, bool) {
+    ) -> bool {
         match value.unwrapped() {
             Type::Declared(id) => {
                 if let Some(&cached) = cache.get(id) {
-                    return (cached, false);
+                    return cached;
                 }
-                if !active.insert(*id) {
-                    return (false, true);
-                }
-                let (ok, cyclic) = self.all_leaves(&self[*id].value, active, cache, branch, leaf);
-                active.remove(id);
-                if !cyclic {
-                    cache.insert(*id, ok);
-                }
-                (ok, cyclic)
+                let ok = self.all_leaves(&self[*id].value, cache, branch, leaf);
+                cache.insert(*id, ok);
+                ok
             }
-            other => {
-                let Some(items) = branch(other) else {
-                    return (leaf(other), false);
-                };
-                if items.is_empty() {
-                    return (false, false);
+            other => match branch(other) {
+                Some(items) => {
+                    !items.is_empty()
+                        && items
+                            .iter()
+                            .all(|item| self.all_leaves(item, cache, branch, leaf))
                 }
-                let (mut ok, mut cyclic) = (true, false);
-                for item in items {
-                    let (item_ok, item_cyclic) = self.all_leaves(item, active, cache, branch, leaf);
-                    cyclic |= item_cyclic;
-                    if !item_ok {
-                        ok = false;
-                        break;
-                    }
-                }
-                (ok, cyclic)
-            }
+                None => leaf(other),
+            },
         }
     }
 
     fn string_literal(&self, value: &Type) -> bool {
         self.all_leaves(
             value,
-            &mut BTreeSet::new(),
             &mut Map::default(),
             &|t| match t {
                 Type::Union(items) => Some(items),
@@ -264,14 +246,11 @@ impl Declarations {
             },
             &Type::is_listed_string,
         )
-        .0
     }
 
     /// The part that stands for an intersection that is not an object type.
     pub fn part<'t>(&'t self, items: &'t [Type]) -> Option<&'t Type> {
-        let part = self
-            .part_within(items, &mut BTreeSet::new(), &mut Map::default())
-            .0?;
+        let part = self.part_within(items, &mut Map::default())?;
         (!matches!(self.expanded(part), Type::Object { .. })
             || self.merged(items, |_| true).is_none())
         .then_some(part)
@@ -280,58 +259,45 @@ impl Declarations {
     fn resolve_item<'t>(
         &'t self,
         item: &'t Type,
-        active: &mut BTreeSet<DeclarationId>,
         cache: &mut Map<DeclarationId, Option<&'t Type>>,
-    ) -> (Option<&'t Type>, bool) {
+    ) -> Option<&'t Type> {
         match item.unwrapped() {
             Type::Declared(id) => match self[*id].value.unwrapped() {
                 body @ (Type::Intersection(_) | Type::Declared(_)) => {
                     if let Some(&cached) = cache.get(id) {
-                        return (cached, false);
+                        return cached;
                     }
-                    if !active.insert(*id) {
-                        return (None, true);
-                    }
-                    let (resolved, cyclic) = self.resolve_item(body, active, cache);
-                    active.remove(id);
-                    if !cyclic {
-                        cache.insert(*id, resolved);
-                    }
-                    (resolved, cyclic)
+                    let resolved = self.resolve_item(body, cache);
+                    cache.insert(*id, resolved);
+                    resolved
                 }
-                expanded if expanded.whole() => (Some(item), false),
-                _ => (None, false),
+                expanded if expanded.whole() => Some(item),
+                _ => None,
             },
-            Type::Intersection(inner) => self.part_within(inner, active, cache),
-            expanded if expanded.whole() => (Some(item), false),
-            _ => (None, false),
+            Type::Intersection(inner) => self.part_within(inner, cache),
+            expanded if expanded.whole() => Some(item),
+            _ => None,
         }
     }
 
     fn part_within<'t>(
         &'t self,
         items: &'t [Type],
-        active: &mut BTreeSet<DeclarationId>,
         cache: &mut Map<DeclarationId, Option<&'t Type>>,
-    ) -> (Option<&'t Type>, bool) {
+    ) -> Option<&'t Type> {
         if let [only] = items {
-            return (Some(only), false);
+            return Some(only);
         }
-        let mut candidates = Vec::new();
-        let mut cyclic = false;
-        for item in items {
-            let (resolved, item_cyclic) = self.resolve_item(item, active, cache);
-            cyclic |= item_cyclic;
-            candidates.extend(resolved);
-        }
-        let chosen = candidates.into_iter().reduce(|chosen, item| {
-            if self.refines(item, chosen) && !self.refines(chosen, item) {
-                item
-            } else {
-                chosen
-            }
-        });
-        (chosen, cyclic)
+        items
+            .iter()
+            .filter_map(|item| self.resolve_item(item, cache))
+            .reduce(|chosen, item| {
+                if self.refines(item, chosen) && !self.refines(chosen, item) {
+                    item
+                } else {
+                    chosen
+                }
+            })
     }
 
     /// The fields of an object type, or of an intersection of object types.
@@ -520,18 +486,15 @@ pub fn parse_catalog(
     let mut outputs = share(outputs, declares, &cyclic, &mut declarations).into_iter();
     let mut text_cache = Map::default();
     let mut is_text = |value: &Type| {
-        declarations
-            .all_leaves(
-                value,
-                &mut BTreeSet::new(),
-                &mut text_cache,
-                &|t| match t {
-                    Type::Intersection(items) => Some(items),
-                    _ => None,
-                },
-                &Type::is_text,
-            )
-            .0
+        declarations.all_leaves(
+            value,
+            &mut text_cache,
+            &|t| match t {
+                Type::Intersection(items) => Some(items),
+                _ => None,
+            },
+            &Type::is_text,
+        )
     };
     let mut one_string = |output: &Shape| {
         matches!(declarations.object(&output.value), Some(Merged { fields, open: false })
