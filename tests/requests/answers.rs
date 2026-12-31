@@ -1339,8 +1339,11 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
 #[test]
 fn go_names_each_string_of_a_type_that_allows_no_other() {
     let listed = r#"{"enum": ["in progress", "done", null]}"#;
+    let strings = r#"{"enum": ["in progress", "done"]}"#;
     let text = r#"{"type": "string"}"#;
+    let time_or_null = r#"{"type": ["string", "null"], "format": "date-time"}"#;
     let any_of = |one: &str, other: &str| format!(r#"{{"anyOf": [{one}, {other}]}}"#);
+    let all_of = |one: &str, other: &str| format!(r#"{{"allOf": [{one}, {other}]}}"#);
     for (schema, typed) in [
         (listed.into(), "*TInputP"),
         (any_of(listed, r#"{"const": "late"}"#), "*TInputP"),
@@ -1352,6 +1355,9 @@ fn go_names_each_string_of_a_type_that_allows_no_other() {
             format!(r#"{{"additionalProperties": {listed}, "type": "object"}}"#),
             "*map[string]*TInputPValue",
         ),
+        (all_of(text, strings), "*TInputP"),
+        (all_of(time_or_null, strings), "*TInputP"),
+        (all_of(strings, time_or_null), "*TInputP"),
         (any_of(listed, text), "*string"),
         (any_of(text, listed), "*string"),
         (any_of(listed, r#"{"type": "integer"}"#), "json.RawMessage"),
@@ -1364,16 +1370,19 @@ fn go_names_each_string_of_a_type_that_allows_no_other() {
             "{schema}:\n{go}"
         );
         let name = typed.trim_start_matches(|rune: char| rune != 'T');
-        let named = format!("\nvar {name}InProgress = {name}{{\"in progress\"}}\n");
+        let named = format!("\nvar {name}_InProgress = {name}{{\"in progress\"}}\n");
         assert_eq!(go.contains(&named), !name.is_empty(), "{schema}:\n{go}");
     }
-    let field = property(listed);
-    let tools = format!(
-        r#"[{{"name": "s", "inputSchema": {field}}}, {{"name": "t", "inputSchema": {field}}}]"#
-    );
-    let go = &files(&generate("go", "x", &tools))["types.go"];
-    for named in ["var SInputPDone ", "var TInputPDone "] {
-        assert!(go.contains(named), "tools with the same field:\n{go}");
+    // The added tool's input type is TInputPInput.
+    let tool = |name: &str, input: &str| format!(r#"{{"name": "{name}", "inputSchema": {input}}}"#);
+    let listing = tool("t", &property(r#"{"enum": ["input", "input2"]}"#));
+    let added = tool("t_input_p", r#"{"type": "object"}"#);
+    for tools in [format!("[{listing}]"), format!("[{listing}, {added}]")] {
+        let go = &files(&generate("go", "x", &tools))["types.go"];
+        assert!(
+            go.contains("\nvar TInputP_Input2 = TInputP{\"input2\"}\n"),
+            "{go}"
+        );
     }
 }
 

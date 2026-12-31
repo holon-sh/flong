@@ -161,6 +161,16 @@ impl Declarations {
         {
             return self.matches(one, part, state);
         }
+        let is_text = |t: &Type| matches!(self.expanded(t), Type::String | Type::DateTime);
+        let text = |value: &Type| match value {
+            Type::Union(items) => items.iter().any(is_text),
+            value => is_text(value),
+        };
+        if text(other) && self.string_literal(one)
+            || state.either && text(one) && self.string_literal(other)
+        {
+            return true;
+        }
         match (one, other) {
             (Type::Array(a), Type::Array(b)) => self.matches(a, b, state),
             (Type::Union(a), Type::Union(b)) => {
@@ -177,7 +187,7 @@ impl Declarations {
         }
     }
 
-    /// Whether `specific` is the same type as `general` or refines its strings to date-time.
+    /// Whether `specific` is the same type as `general` or refines its strings to date-time or to those a schema lists.
     fn refines(&self, specific: &Type, general: &Type) -> bool {
         self.matches(specific, general, &mut MatchState::default())
     }
@@ -305,24 +315,13 @@ impl Declarations {
             cyclic |= item_cyclic;
             candidates.extend(resolved);
         }
-        let has_dt = candidates.iter().any(|item| match self.expanded(item) {
-            Type::DateTime => true,
-            Type::Union(items) => items.iter().any(|t| *self.expanded(t) == Type::DateTime),
-            _ => false,
+        let chosen = candidates.into_iter().reduce(|chosen, item| {
+            if self.refines(item, chosen) && !self.refines(chosen, item) {
+                item
+            } else {
+                chosen
+            }
         });
-        let chosen = if has_dt
-            && let Some(&literal) = candidates.iter().find(|item| self.string_literal(item))
-        {
-            Some(literal)
-        } else {
-            candidates.into_iter().reduce(|chosen, item| {
-                if self.refines(item, chosen) && !self.refines(chosen, item) {
-                    item
-                } else {
-                    chosen
-                }
-            })
-        };
         (chosen, cyclic)
     }
 
@@ -521,7 +520,7 @@ pub fn parse_catalog(
                     Type::Intersection(items) => Some(items),
                     _ => None,
                 },
-                &|t| declarations.refines(t, &Type::String),
+                &|t| matches!(t, Type::String | Type::DateTime),
             )
             .0
     };

@@ -72,11 +72,6 @@ fn type_identifier(value: &str) -> String {
     go_identifier(value, LONGEST_IDENTIFIER)
 }
 
-/// An identifier that keeps apart what another one would shorten or leave out.
-fn whole_identifier(value: &str) -> String {
-    go_identifier(&ascii_escaped(value), usize::MAX)
-}
-
 const RAW_MESSAGE: &str = "json.RawMessage";
 
 const UNUSABLE_PACKAGES: [&str; 28] = [
@@ -387,7 +382,7 @@ fn choices<'t>(
             Type::Union(items) => pending.extend(items),
             Type::Intersection(items) => pending.extend(declarations.part(items)),
             Type::Literal(literal) if literal.kind == LiteralKind::String => {
-                let name = whole_identifier(&literal.json);
+                let name = type_identifier(&ascii_escaped(&literal.json));
                 if *choices.entry(name).or_insert(&*literal.json) != literal.json {
                     return None;
                 }
@@ -493,7 +488,7 @@ impl Writer<'_> {
         false
     }
 
-    /// Declares a type under a name, and each string it lists under one that starts with it.
+    /// Declares a type under a name, and each string it lists under one of its own.
     fn declare(&mut self, name: &str, value: &Type, expand: bool, assign: &str) {
         let declarations = self.scope.declarations;
         let mut listed = String::new();
@@ -508,9 +503,9 @@ impl Writer<'_> {
                     self.imports.extend(imports);
                     self.types += CHOICE;
                 }
+                // No other name has an underscore, so a string's name never moves to another string.
                 for (choice, text) in &choices {
-                    let choice = self.scope.names.unique(&format!("{name}{choice}"));
-                    let _ = writeln!(listed, "\nvar {choice} = {name}{{{text}}}");
+                    let _ = writeln!(listed, "\nvar {name}_{choice} = {name}{{{text}}}");
                 }
                 let row = |(name, text)| [name, "string".into(), quoted(&format!("is:{text}"))];
                 let rows = choices.into_iter().map(row).collect();
@@ -697,7 +692,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
     }
     let mut scope = Scope::new(catalog, Allocator::default(), type_identifier);
     let symbols: Vec<Option<[String; 3]>> = catalog
-        .methods(whole_identifier)
+        .methods(|tool| go_identifier(&ascii_escaped(tool), usize::MAX))
         .into_iter()
         .map(|method| {
             let method = method?;
