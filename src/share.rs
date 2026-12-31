@@ -384,6 +384,7 @@ pub struct Catalog {
 }
 
 /// What a tool's method resolves to, `T` standing for the tool's output schema.
+#[derive(PartialEq)]
 pub enum Returns<T> {
     /// The result's structured content, of the output schema.
     Structured(T),

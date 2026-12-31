@@ -296,26 +296,25 @@ fn write_doc(out: &mut String, name: &str, tool: &Tool, whole: bool) {
     let _ = writeln!(out, "  {}: Client[{}];", key(name), quoted(name));
 }
 
-fn result(tool: &crate::share::Tool) -> (bool, Option<&Type>) {
-    let whole = matches!(tool.returns, Returns::Result(_));
-    (whole, tool.returns.output().map(|shape| &shape.value))
-}
-
 fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
     let [mut inputs, mut outputs, mut types, mut docs]: [String; 4] = Default::default();
     let [mut input_types, mut output_types]: [String; 2] = Default::default();
     let mut imported = vec!["Inputs", "Outputs"];
-    let shared = catalog.tools.values().map(result).find(|shared| {
-        let tools = catalog.tools.values().map(result);
+    fn returned(tool: &crate::share::Tool) -> Returns<&Type> {
+        tool.returns.map(|shape| &shape.value)
+    }
+    let shared = catalog.tools.values().map(returned).find(|shared| {
+        let tools = catalog.tools.values().map(returned);
         let tools = tools.filter(|result| result == shared).count();
         tools > 1 && tools * 2 > catalog.tools.len()
     });
     let (mut listed, mut heritage) = (Vec::new(), None);
     for (name, tool) in &catalog.tools {
-        let (key, listing, result) = (key(name), &tools[name], result(tool));
+        let (key, listing) = (key(name), &tools[name]);
         let lines = [Vec::from_iter(summary(listing)), tool_tags(listing)].concat();
         write_comment(&mut inputs, "  ", &lines);
-        write_doc(&mut docs, name, listing, result.0);
+        let whole = matches!(tool.returns, Returns::Result(_));
+        write_doc(&mut docs, name, listing, whole);
         let mut write_shape = |shape: &Shape, named: &mut String, input: bool| {
             let scope = Side { scope, input };
             for &id in &shape.declared {
@@ -345,7 +344,7 @@ fn write_types(catalog: &Catalog, tools: &Tools, scope: &Scope) -> [String; 2] {
             }
             Returns::Content => "ContentResult".into(),
         };
-        if shared == Some(result) {
+        if shared == Some(returned(tool)) {
             heritage = Some(output);
         } else {
             listed.push(quoted(name));
