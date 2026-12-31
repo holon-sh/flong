@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -1368,38 +1368,40 @@ fn go_names_each_string_of_a_type_that_allows_no_other() {
             "{schema}:\n{go}"
         );
         let name = typed.trim_start_matches(|rune: char| rune != 'T');
-        let named = format!("\nvar {name}_in_20_progress = {name}{{\"in progress\"}}\n");
+        let named = format!("\nvar {name}_in__20_progress = {name}{{\"in progress\"}}\n");
         assert_eq!(go.contains(&named), !name.is_empty(), "{schema}:\n{go}");
     }
 }
 
 #[test]
 fn go_gives_each_string_a_name_of_its_own() {
-    // The second tool's input type is TInputPInput.
-    let tool = |name: &str, input: &str| format!(r#"{{"name": "{name}", "inputSchema": {input}}}"#);
-    let added = tool("t_input_p", r#"{"type": "object"}"#);
     let long = "a".repeat(8192);
-    let longer = format!("{long}b");
-    let texts = [
-        "input", "input2", "+1", "-1", "1", "", "a b", "a-b", "a_b", "ab", "é", &long, &longer,
-    ];
-    let mut named = BTreeSet::new();
-    for text in texts {
-        for others in [vec![], (0..512).map(|i| i.to_string()).collect()] {
-            let strings = others.iter().map(String::as_str).chain([text]);
-            let strings = strings.map(quoted).collect::<Vec<_>>().join(", ");
-            let listing = tool("t", &property(&format!(r#"{{"enum": [{strings}]}}"#)));
-            let request = generate("go", "x", &format!("[{listing}, {added}]"));
-            let go = &files(&request)["types.go"];
-            let value = format!(" = TInputP{{{}}}\n", quoted(text));
-            let (before, _) = go.split_once(&value).unwrap();
-            let (_, name) = before.rsplit_once("\nvar ").unwrap();
-            named.insert((name.to_string(), text));
-            assert!(go.len() < 8 * request.len() + 2000, "{} bytes", go.len());
-        }
+    let mut texts = vec![format!("{long}b"), long, "+1".into(), "é".into()];
+    let mut ends = vec![String::new()];
+    for _ in 0..=5 {
+        let longer = ends
+            .iter()
+            .flat_map(|end| "a2d_-".chars().map(move |rune| format!("{end}{rune}")));
+        let longer = longer.collect();
+        texts.append(&mut std::mem::replace(&mut ends, longer));
     }
-    let names: BTreeSet<_> = named.iter().map(|(name, _)| name).collect();
-    assert_eq!((named.len(), names.len()), (texts.len(), texts.len()));
+    let listed: Vec<String> = texts.iter().map(|text| quoted(text)).collect();
+    let schema = property(&format!(r#"{{"enum": [{}]}}"#, listed.join(", ")));
+    let listing = format!(r#"{{"name": "t", "inputSchema": {schema}}}"#);
+    // Its input type is TInputPInput.
+    let added = r#"{"name": "t_input_p", "inputSchema": {"type": "object"}}"#;
+    let [alone, beside] = [format!("[{listing}]"), format!("[{listing}, {added}]")].map(|tools| {
+        let go = files(&generate("go", "x", &tools))
+            .remove("types.go")
+            .unwrap();
+        assert!(go.len() < 16 * tools.len(), "{} bytes", go.len());
+        let named = go
+            .lines()
+            .filter_map(|line| line.strip_prefix("var ")?.split_once(" = "));
+        BTreeMap::from_iter(named.map(|(name, value)| (name.to_string(), value.to_string())))
+    });
+    assert_eq!(alone.len(), texts.len());
+    assert_eq!(alone, beside);
 }
 
 #[test]

@@ -401,7 +401,7 @@ import "encoding/json"
 
 func use(seek SeekInput, pour PourInput, poured PourOutput) {
 	var _ json.RawMessage = seek.Offset
-	*pour.Unit, pour.Votes[0] = InputUnit_ml, PourInputVotesItem__2b_1
+	*pour.Unit, pour.Votes[0] = InputUnit_ml, PourInputVotesItem___2b_1
 	pour.Size = poured.Size
 	poured.Pours = []PourOutputPoursItem{{Size: PourOutputPoursItemSize_small}}
 }

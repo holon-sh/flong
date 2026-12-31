@@ -368,7 +368,20 @@ fn alternative<'t>(value: &'t Type, declarations: &'t Declarations) -> (Option<&
     (chosen, nullable)
 }
 
-/// The strings of a type that allows nothing else, as JSON, by the name each has in Go: the string itself, with the code of each character that no name can have.
+/// A string with the code of each character that a Go name cannot have, `in__2d_progress`. Only a code follows two underscores, so no two strings have one name.
+fn choice_name(text: &str) -> String {
+    let (mut name, mut runes) = (String::new(), text.chars().peekable());
+    while let Some(rune) = runes.next() {
+        if rune.is_ascii_alphanumeric() || rune == '_' && runes.peek() != Some(&'_') {
+            name.push(rune);
+        } else {
+            let _ = write!(name, "__{:x}_", u32::from(rune));
+        }
+    }
+    name
+}
+
+/// The strings of a type that allows nothing else, as JSON, by the name each has in Go.
 fn choices<'t>(value: &'t Type, declarations: &'t Declarations) -> BTreeMap<String, &'t str> {
     let (mut pending, mut choices) = (vec![value], BTreeMap::new());
     while let Some(value) = pending.pop() {
@@ -376,11 +389,7 @@ fn choices<'t>(value: &'t Type, declarations: &'t Declarations) -> BTreeMap<Stri
             Type::Union(items) => pending.extend(items),
             Type::Intersection(items) => pending.extend(declarations.part(items)),
             Type::Literal(Literal { json, .. }) if value.unwrapped().is_listed_string() => {
-                let name = json[1..json.len() - 1].chars().map(|rune| match rune {
-                    '_' | '0'..='9' | 'A'..='Z' | 'a'..='z' => rune.to_string(),
-                    _ => format!("_{:x}_", u32::from(rune)),
-                });
-                choices.insert(name.collect(), &**json);
+                choices.insert(choice_name(&json[1..json.len() - 1]), &**json);
             }
             _ => {}
         }

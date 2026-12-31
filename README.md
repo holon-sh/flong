@@ -147,7 +147,7 @@ In TypeScript and Python such a field has a type of those strings. In Go it has 
 if order.Status == orders.GetOrderOutputStatus_open {
 ```
 
-So a program stops compiling once the server renames the string it looks for. A variable's name ends in its string, with the code of each character that a Go name cannot have: `in-progress` is `_in_2d_progress`. `UnmarshalText` makes a value from text, and refuses a string that the schema does not list, as a call does when a result has one.
+So a program stops compiling once the server renames the string it looks for. A variable's name ends in its string, with the code of each character that a Go name cannot have: `_in__2d_progress` for `in-progress`. `UnmarshalText` makes a value from text, and refuses a string that the schema does not list, as a call does when a result has one.
 
 ### A server you're writing
 
