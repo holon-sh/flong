@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::hash_map;
 use std::collections::{BTreeMap, BTreeSet};
 use std::iter;
@@ -87,12 +88,16 @@ impl Type {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DeclarationId(usize);
 
+enum Label {
+    Named(String),
+    Anonymous(Vec<String>),
+}
+
 pub struct Declaration {
     pub value: Type,
     pub tags: Vec<String>,
     pub cyclic: bool,
-    anonymous: bool,
-    label: Vec<String>,
+    label: Label,
     key: StructuralKey,
 }
 
@@ -654,17 +659,15 @@ impl<'s> Sharing<'s> {
         let (index, first) = match self.types.entry(key) {
             hash_map::Entry::Occupied(entry) => (*entry.get(), false),
             hash_map::Entry::Vacant(entry) => {
-                let anonymous = source.definition.is_empty();
-                let label = if anonymous {
-                    structural_label(source, self.cyclic)
+                let label = if source.definition.is_empty() {
+                    Label::Anonymous(structural_label(source, self.cyclic))
                 } else {
-                    vec![source.definition.clone()]
+                    Label::Named(source.definition.clone())
                 };
                 self.declarations.0.push(Declaration {
                     value: Type::Unknown,
                     tags: source.tags().to_vec(),
                     cyclic,
-                    anonymous,
                     label,
                     key: entry.key().clone(),
                 });
@@ -810,20 +813,22 @@ impl<'d> Scope<'d> {
             // A label made from fields never takes a name that a schema gives.
             ids.sort_by_cached_key(|&id| {
                 let a = &declarations[id];
-                let label = if a.anonymous {
-                    a.label.iter().map(|part| type_identifier(part)).collect()
-                } else {
-                    a.label[0].clone()
+                let (anonymous, label) = match &a.label {
+                    Label::Named(label) => (false, Cow::Borrowed(label.as_str())),
+                    Label::Anonymous(parts) => (
+                        true,
+                        Cow::Owned(parts.iter().map(|part| type_identifier(part)).collect()),
+                    ),
                 };
-                (a.anonymous, label, &a.key)
+                (anonymous, label, &a.key)
             });
             for id in ids {
-                let declaration = &declarations[id];
-                let label: String = declaration.label.iter().map(|part| name(part)).collect();
-                let label = if declaration.anonymous {
-                    finish_identifier(label, LONGEST_IDENTIFIER)
-                } else {
-                    label
+                let label = match &declarations[id].label {
+                    Label::Named(part) => name(part),
+                    Label::Anonymous(parts) => {
+                        let label: String = parts.iter().map(|part| name(part)).collect();
+                        finish_identifier(label, LONGEST_IDENTIFIER)
+                    }
                 };
                 declared[id.0] = names.unique(&format!("{direction}{label}"));
             }
