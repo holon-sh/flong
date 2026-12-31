@@ -29,7 +29,7 @@ pub fn generate(request: wire::Generate) -> Result<String, Refusal> {
         match request.target.as_str() {
             "typescript" => (|_| true, typescript::package, "//", true),
             "python" => (python::declares, python::package, "#", true),
-            "go" => (golang::declares, golang::package, "//", false),
+            "go" => (|_| false, golang::package, "//", false),
             target => refuse!(
                 "unknown target {}; choose typescript, python or go",
                 quoted(target)

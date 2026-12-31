@@ -38,7 +38,6 @@ fn declared<'t>(types: &'t str, prefix: &str) -> BTreeSet<&'t str> {
 }
 
 const TYPESCRIPT_INPUT: &str = "export type Input";
-const GO_INPUT: &str = "type Input";
 
 fn arrays(depth: usize, items: &str) -> String {
     r#"{"type": "array", "items": "#.repeat(depth) + items + &"}".repeat(depth)
@@ -530,14 +529,9 @@ fn properties_share_a_declaration_only_when_their_types_are_the_same() {
     ] {
         let (p, q) = (property(p), property(q));
         let schema = format!(r#"{{"type": "object", "properties": {{"p": {p}, "q": {q}}}}}"#);
-        for (target, prefix) in [("typescript", TYPESCRIPT_INPUT), ("go", GO_INPUT)] {
-            let types = types(target, &schema);
-            assert_eq!(
-                declared(&types, prefix),
-                names.iter().copied().collect(),
-                "{target} {schema}"
-            );
-        }
+        let types = types("typescript", &schema);
+        let names = names.into_iter().collect();
+        assert_eq!(declared(&types, TYPESCRIPT_INPUT), names, "{schema}");
     }
     let (p, q) = (property(r#"{"maximum": 1}"#), property(r#"{"maximum": 2}"#));
     let schema = format!(r#"{{"type": "object", "properties": {{"p": {p}, "q": {q}}}}}"#);
@@ -593,7 +587,7 @@ fn go_uppercases_initialisms_in_identifiers() {
     ));
     assert!(go["client.go"].contains("func (c Client) GetAPIURL("));
     for expected in [
-        "type InputHTTP2xxStatus = struct {",
+        "type GetAPIURLInputFirst = struct {",
         "type InputUserID = struct {",
         "type InputUserID2 = struct {",
         "\tResourceURI *string",
@@ -1343,6 +1337,47 @@ fn a_tool_whose_output_is_one_string_field_resolves_to_its_whole_result() {
 }
 
 #[test]
+fn go_names_each_string_of_a_type_that_allows_no_other() {
+    let listed = r#"{"enum": ["in progress", "done", null]}"#;
+    let text = r#"{"type": "string"}"#;
+    let any_of = |one: &str, other: &str| format!(r#"{{"anyOf": [{one}, {other}]}}"#);
+    for (schema, typed) in [
+        (listed.into(), "*TInputP"),
+        (any_of(listed, r#"{"const": "late"}"#), "*TInputP"),
+        (
+            format!(r#"{{"items": {listed}, "type": "array"}}"#),
+            "*[]*TInputPItem",
+        ),
+        (
+            format!(r#"{{"additionalProperties": {listed}, "type": "object"}}"#),
+            "*map[string]*TInputPValue",
+        ),
+        (any_of(listed, text), "*string"),
+        (any_of(text, listed), "*string"),
+        (any_of(listed, r#"{"type": "integer"}"#), "json.RawMessage"),
+        // Both would be X1.
+        (r#"{"enum": ["+1", "-1"]}"#.into(), "*string"),
+    ] {
+        let go = types("go", &property(&schema));
+        assert!(
+            go.contains(&format!("\tP {typed} \"json:")),
+            "{schema}:\n{go}"
+        );
+        let name = typed.trim_start_matches(|rune: char| rune != 'T');
+        let named = format!("\nvar {name}InProgress = {name}{{\"in progress\"}}\n");
+        assert_eq!(go.contains(&named), !name.is_empty(), "{schema}:\n{go}");
+    }
+    let field = property(listed);
+    let tools = format!(
+        r#"[{{"name": "s", "inputSchema": {field}}}, {{"name": "t", "inputSchema": {field}}}]"#
+    );
+    let go = &files(&generate("go", "x", &tools))["types.go"];
+    for named in ["var SInputPDone ", "var TInputPDone "] {
+        assert!(go.contains(named), "tools with the same field:\n{go}");
+    }
+}
+
+#[test]
 fn go_maps_integers_numbers_and_optional_nullable_fields_to_plain_types() {
     let dt = r#"{"type": "string", "format": "date-time"}"#;
     let schema = format!(
@@ -1439,7 +1474,10 @@ type TInput = struct {
         for branches in [[dt, literal], [literal, dt]] {
             let schema = property(&format!(r#"{{"allOf": [{}]}}"#, branches.join(", ")));
             let go = types("go", &schema);
-            assert!(go.contains("P *string") && !go.contains("\"time\""), "{go}");
+            assert!(
+                go.contains("P *TInputP") && !go.contains("\"time\""),
+                "{go}"
+            );
             let py = types("python", &schema);
             assert!(py.contains(py_literal), "{py}");
         }
@@ -1449,7 +1487,7 @@ type TInput = struct {
     ));
     let go_three = types("go", &three_way);
     assert!(
-        go_three.contains("P *string") && !go_three.contains("\"time\""),
+        go_three.contains("P *TInputP") && !go_three.contains("\"time\""),
         "{go_three}"
     );
     let py_three = types("python", &three_way);
