@@ -401,9 +401,9 @@ import "encoding/json"
 
 func use(seek SeekInput, pour PourInput, poured PourOutput) {
 	var _ json.RawMessage = seek.Offset
-	*pour.Unit, pour.Votes[0] = InputUnit_Ml, "+1"
+	*pour.Unit, pour.Votes[0] = InputUnit_ml, PourInputVotesItem__2b_1
 	pour.Size = poured.Size
-	poured.Pours = []PourOutputPoursItem{{Size: PourOutputPoursItemSize_Small}}
+	poured.Pours = []PourOutputPoursItem{{Size: PourOutputPoursItemSize_small}}
 }
 "#,
     );
@@ -680,13 +680,13 @@ func main() {
 	check(err == nil && sized.At.Equal(at.Add(500*time.Millisecond)) && slices.Equal(sized.Sizes, []int64{3, 1e16, 9007199254740993}) && sized.Text == `"3.0`, "3.0 is an integer")
 	check(string(sized.Rate) == "1.234567890123456789e-3", "a decimal keeps its digits")
 	declined := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"status":"declined","was":null}`)}
-	charge, err := ledger.Client{Caller: answering{declined}}.Charge(ctx, ledger.ChargeInput{Speed: ledger.ChargeInputSpeed_Fast})
-	check(err == nil && charge.Status == ledger.ChargeOutputStatus_Declined && charge.Was == nil, "a listed string is the value of its name")
+	charge, err := ledger.Client{Caller: answering{declined}}.Charge(ctx, ledger.ChargeInput{Speed: ledger.ChargeInputSpeed_fast})
+	check(err == nil && charge.Status == ledger.ChargeOutputStatus_declined && charge.Was == nil, "a listed string is the value of its name")
 	check(charge.Status.String() == "declined", charge.Status.String())
-	_, err = ledger.Client{Caller: caller}.Charge(ctx, ledger.ChargeInput{Speed: ledger.ChargeInputSpeed_Fast})
+	_, err = ledger.Client{Caller: caller}.Charge(ctx, ledger.ChargeInput{Speed: ledger.ChargeInputSpeed_fast})
 	check(caller.sent == `charge {"speed":"fast"}`, caller.sent)
 	refused := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"status":"refused"}`)}
-	_, err = ledger.Client{Caller: answering{refused}}.Charge(ctx, ledger.ChargeInput{Speed: ledger.ChargeInputSpeed_Fast})
+	_, err = ledger.Client{Caller: answering{refused}}.Charge(ctx, ledger.ChargeInput{Speed: ledger.ChargeInputSpeed_fast})
 	check(err != nil && err.Error() == `charge: "refused" is not one of ["declined" "reserved"]`, "a string that the schema does not list fails")
 }
 "#,
@@ -702,7 +702,7 @@ func refused(charge ledger.ChargeOutput) bool {
 	switch charge.Status {
 	case "refused":
 		return true
-	case ledger.ChargeOutputStatus_Refused:
+	case ledger.ChargeOutputStatus_refused:
 		return true
 	}
 	return charge.Status == "refused"

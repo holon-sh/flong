@@ -52,6 +52,16 @@ impl Type {
         value
     }
 
+    /// Whether a type is a single string.
+    pub fn is_listed_string(&self) -> bool {
+        matches!(self, Type::Literal(literal) if literal.kind == LiteralKind::String)
+    }
+
+    /// Whether a type allows any text, or any that is a time.
+    fn is_text(&self) -> bool {
+        matches!(self, Type::String | Type::DateTime)
+    }
+
     /// Whether a type can stand for an intersection of several parts. An object type with fields cannot: it is closed to the fields of the other parts. Nor can a list whose items cannot: Python takes no `list[str]` for a `list[object]`.
     fn whole(&self) -> bool {
         match self {
@@ -161,10 +171,9 @@ impl Declarations {
         {
             return self.matches(one, part, state);
         }
-        let is_text = |t: &Type| matches!(self.expanded(t), Type::String | Type::DateTime);
         let text = |value: &Type| match value {
-            Type::Union(items) => items.iter().any(is_text),
-            value => is_text(value),
+            Type::Union(items) => items.iter().any(|item| self.expanded(item).is_text()),
+            value => value.is_text(),
         };
         if text(other) && self.string_literal(one)
             || state.either && text(one) && self.string_literal(other)
@@ -253,7 +262,7 @@ impl Declarations {
                 Type::Union(items) => Some(items),
                 _ => None,
             },
-            &|t| matches!(t, Type::Literal(l) if l.kind == LiteralKind::String),
+            &Type::is_listed_string,
         )
         .0
     }
@@ -520,7 +529,7 @@ pub fn parse_catalog(
                     Type::Intersection(items) => Some(items),
                     _ => None,
                 },
-                &|t| matches!(t, Type::String | Type::DateTime),
+                &Type::is_text,
             )
             .0
     };

@@ -1361,8 +1361,6 @@ fn go_names_each_string_of_a_type_that_allows_no_other() {
         (any_of(listed, text), "*string"),
         (any_of(text, listed), "*string"),
         (any_of(listed, r#"{"type": "integer"}"#), "json.RawMessage"),
-        // Both would be X1.
-        (r#"{"enum": ["+1", "-1"]}"#.into(), "*string"),
     ] {
         let go = types("go", &property(&schema));
         assert!(
@@ -1370,20 +1368,38 @@ fn go_names_each_string_of_a_type_that_allows_no_other() {
             "{schema}:\n{go}"
         );
         let name = typed.trim_start_matches(|rune: char| rune != 'T');
-        let named = format!("\nvar {name}_InProgress = {name}{{\"in progress\"}}\n");
+        let named = format!("\nvar {name}_in_20_progress = {name}{{\"in progress\"}}\n");
         assert_eq!(go.contains(&named), !name.is_empty(), "{schema}:\n{go}");
     }
-    // The added tool's input type is TInputPInput.
+}
+
+#[test]
+fn go_gives_each_string_a_name_of_its_own() {
+    // The second tool's input type is TInputPInput.
     let tool = |name: &str, input: &str| format!(r#"{{"name": "{name}", "inputSchema": {input}}}"#);
-    let listing = tool("t", &property(r#"{"enum": ["input", "input2"]}"#));
     let added = tool("t_input_p", r#"{"type": "object"}"#);
-    for tools in [format!("[{listing}]"), format!("[{listing}, {added}]")] {
-        let go = &files(&generate("go", "x", &tools))["types.go"];
-        assert!(
-            go.contains("\nvar TInputP_Input2 = TInputP{\"input2\"}\n"),
-            "{go}"
-        );
+    let long = "a".repeat(8192);
+    let longer = format!("{long}b");
+    let texts = [
+        "input", "input2", "+1", "-1", "1", "", "a b", "a-b", "a_b", "ab", "é", &long, &longer,
+    ];
+    let mut named = BTreeSet::new();
+    for text in texts {
+        for others in [vec![], (0..512).map(|i| i.to_string()).collect()] {
+            let strings = others.iter().map(String::as_str).chain([text]);
+            let strings = strings.map(quoted).collect::<Vec<_>>().join(", ");
+            let listing = tool("t", &property(&format!(r#"{{"enum": [{strings}]}}"#)));
+            let request = generate("go", "x", &format!("[{listing}, {added}]"));
+            let go = &files(&request)["types.go"];
+            let value = format!(" = TInputP{{{}}}\n", quoted(text));
+            let (before, _) = go.split_once(&value).unwrap();
+            let (_, name) = before.rsplit_once("\nvar ").unwrap();
+            named.insert((name.to_string(), text));
+            assert!(go.len() < 8 * request.len() + 2000, "{} bytes", go.len());
+        }
     }
+    let names: BTreeSet<_> = named.iter().map(|(name, _)| name).collect();
+    assert_eq!((named.len(), names.len()), (texts.len(), texts.len()));
 }
 
 #[test]

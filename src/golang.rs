@@ -9,7 +9,7 @@ use crate::names::{
     Allocator, LONGEST_IDENTIFIER, Map, ascii_escaped, ascii_words, finish_identifier,
     server_identifier, unusable,
 };
-use crate::schema::LiteralKind;
+use crate::schema::{Literal, LiteralKind};
 use crate::share::{
     Catalog, Declaration, DeclarationId, Declarations, Field, Merged, Rest, Returns, Scope, Type,
 };
@@ -368,29 +368,24 @@ fn alternative<'t>(value: &'t Type, declarations: &'t Declarations) -> (Option<&
     (chosen, nullable)
 }
 
-/// The strings of a type that allows nothing else, as JSON, by the name each has in Go. There are none if two would share a name.
-fn choices<'t>(
-    value: &'t Type,
-    declarations: &'t Declarations,
-) -> Option<BTreeMap<String, &'t str>> {
+/// The strings of a type that allows nothing else, as JSON, by the name each has in Go: the string itself, with the code of each character that no name can have.
+fn choices<'t>(value: &'t Type, declarations: &'t Declarations) -> BTreeMap<String, &'t str> {
     let (mut pending, mut choices) = (vec![value], BTreeMap::new());
-    if !matches!(alternative(value, declarations).0, Some(Type::Literal(_))) {
-        return None;
-    }
     while let Some(value) = pending.pop() {
         match value.unwrapped() {
             Type::Union(items) => pending.extend(items),
             Type::Intersection(items) => pending.extend(declarations.part(items)),
-            Type::Literal(literal) if literal.kind == LiteralKind::String => {
-                let name = type_identifier(&ascii_escaped(&literal.json));
-                if *choices.entry(name).or_insert(&*literal.json) != literal.json {
-                    return None;
-                }
+            Type::Literal(Literal { json, .. }) if value.unwrapped().is_listed_string() => {
+                let name = json[1..json.len() - 1].chars().map(|rune| match rune {
+                    '_' | '0'..='9' | 'A'..='Z' | 'a'..='z' => rune.to_string(),
+                    _ => format!("_{:x}_", u32::from(rune)),
+                });
+                choices.insert(name.collect(), &**json);
             }
             _ => {}
         }
     }
-    (!choices.is_empty()).then_some(choices)
+    choices
 }
 
 fn struct_fields<'t>(
@@ -497,18 +492,18 @@ impl Writer<'_> {
                 let merged = matches!(chosen, Type::Intersection(_));
                 self.write_struct(&fields, name, expand && !merged)
             }
-            _ if let Some(choices) = choices(value, declarations) => {
+            Some(chosen) if chosen.is_listed_string() => {
                 if self.imports.insert(("slices".into(), "")) {
                     let imports = ["fmt", "reflect"].map(|path| (path.into(), ""));
                     self.imports.extend(imports);
                     self.types += CHOICE;
                 }
-                // No other name has an underscore, so a string's name never moves to another string.
-                for (choice, text) in &choices {
+                let mut rows = Vec::new();
+                // No other name has an underscore.
+                for (choice, text) in choices(value, declarations) {
                     let _ = writeln!(listed, "\nvar {name}_{choice} = {name}{{{text}}}");
+                    rows.push(["_".into(), "string".into(), quoted(&format!("is:{text}"))]);
                 }
-                let row = |(name, text)| [name, "string".into(), quoted(&format!("is:{text}"))];
-                let rows = choices.into_iter().map(row).collect();
                 format!("choice[{}]", structure(rows))
             }
             _ => self.write_type(value, name, expand),
@@ -530,8 +525,8 @@ impl Writer<'_> {
                 format!("map[string]{item}")
             }
             Some(chosen)
-                if struct_fields(chosen, declarations, expand).is_some()
-                    || choices(value, declarations).is_some() =>
+                if chosen.is_listed_string()
+                    || struct_fields(chosen, declarations, expand).is_some() =>
             {
                 let name = self.scope.names.unique(name);
                 self.declare(&name, value, expand, "= ");
