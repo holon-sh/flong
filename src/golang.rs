@@ -414,59 +414,44 @@ fn struct_fields<'t>(
     go_struct(fields.iter().map(|(field, _)| field.name.as_str()), open).then_some(fields)
 }
 
-/// A struct type of rows that each hold a field's name, type and tag.
-fn structure(rows: Vec<[String; 3]>) -> String {
-    let [names, types] = [0, 1].map(|i| rows.iter().map(|row| row[i].len()).max().unwrap_or(0));
-    let mut out = String::from("struct {\n");
-    for [name, text, tag] in rows {
-        let _ = writeln!(out, "\t{name:names$} {text:types$} {tag}");
-    }
-    out + "}"
-}
-
 struct Writer<'s> {
     scope: Scope<'s>,
     declared: Map<DeclarationId, Kind>,
     fileless: BTreeSet<DeclarationId>,
     input: bool,
-    imports: BTreeSet<(String, &'static str)>,
+    imports: BTreeSet<(&'s str, &'static str)>,
     types: String,
 }
 
-impl Writer<'_> {
+impl<'s> Writer<'s> {
     fn declared(&mut self, id: DeclarationId) -> Kind {
-        if let Some(kind) = self.declared.get(&id) {
-            return *kind;
+        if let Some(&kind) = self.declared.get(&id) {
+            return kind;
         }
         let Declaration { value, cyclic, .. } = &self.scope.declarations[id];
-        let kind = self.kind(value, true, *cyclic);
-        self.declared.insert(id, kind);
-        kind
-    }
-
-    fn kind(&mut self, value: &Type, expand: bool, cyclic: bool) -> Kind {
         let (chosen, nullable) = alternative(value, self.scope.declarations);
-        let (form, cyclic) = match chosen {
-            Some(Type::Declared(id)) => {
-                let mut kind = self.declared(*id);
-                kind.nullable |= nullable;
-                return kind;
+        let (form, nullable, cyclic) = match chosen {
+            Some(Type::Declared(target)) => {
+                let kind = self.declared(*target);
+                (kind.form, kind.nullable | nullable, kind.cyclic)
             }
-            Some(value) if struct_fields(value, self.scope.declarations, expand).is_some() => {
-                (Form::Value, cyclic)
+            Some(v) if struct_fields(v, self.scope.declarations, true).is_some() => {
+                (Form::Value, nullable, *cyclic)
             }
-            Some(Type::Array(_)) => (Form::Nilable, cyclic),
-            Some(value @ Type::Object { .. }) => {
-                (Form::Nilable, cyclic && value.map_value().is_some())
+            Some(Type::Array(_)) => (Form::Nilable, nullable, *cyclic),
+            Some(v @ Type::Object { .. }) => {
+                (Form::Nilable, nullable, *cyclic && v.map_value().is_some())
             }
-            Some(value) if fixed(value).is_some() => (Form::Value, false),
-            Some(_) | None => (Form::Raw, false),
+            Some(v) if fixed(v).is_some() => (Form::Value, nullable, false),
+            _ => (Form::Raw, nullable, false),
         };
-        Kind {
+        let kind = Kind {
             form,
             nullable,
             cyclic,
-        }
+        };
+        self.declared.insert(id, kind);
+        kind
     }
 
     fn takes_file(&mut self, value: &Type) -> bool {
@@ -495,87 +480,102 @@ impl Writer<'_> {
         false
     }
 
-    /// Declares a type under a name, and each string it lists under one of its own.
-    fn declare(&mut self, name: &str, value: &Type, expand: bool, assign: &str) {
-        let declarations = self.scope.declarations;
-        let mut listed = String::new();
-        let text = match alternative(value, declarations).0 {
-            Some(chosen) if let Some(fields) = struct_fields(chosen, declarations, expand) => {
-                let merged = matches!(chosen, Type::Intersection(_));
-                self.write_struct(&fields, name, expand && !merged)
-            }
-            Some(chosen) if chosen.is_listed_string() => {
-                if self.imports.insert(("slices".into(), "")) {
-                    let imports = ["fmt", "reflect"].map(|path| (path.into(), ""));
-                    self.imports.extend(imports);
-                    self.types += CHOICE;
-                }
-                let mut rows = Vec::new();
-                // No other name has an underscore.
-                for (choice, text) in choices(value, declarations) {
-                    let _ = writeln!(listed, "\nvar {name}_{choice} = {name}{{{text}}}");
-                    rows.push(["_".into(), "string".into(), quoted(&format!("is:{text}"))]);
-                }
-                format!("choice[{}]", structure(rows))
-            }
-            _ => self.write_type(value, name, expand),
-        };
-        let _ = write!(self.types, "\ntype {name} {assign}{text}\n{listed}");
-    }
-
-    /// Writes a type. Each struct and list of strings in it is declared, under a name that says where it is.
-    fn write_type(&mut self, value: &Type, name: &str, expand: bool) -> String {
-        let declarations = self.scope.declarations;
-        match alternative(value, declarations).0 {
-            Some(Type::Declared(id)) => self.scope.name(*id).into(),
-            Some(Type::Array(item)) => {
-                let item = self.write_element(item, &format!("{name}Item"), expand);
-                format!("[]{item}")
-            }
-            Some(value) if let Some(item) = value.map_value() => {
-                let item = self.write_element(item, &format!("{name}Value"), expand);
-                format!("map[string]{item}")
-            }
-            Some(chosen)
-                if chosen.is_listed_string()
-                    || struct_fields(chosen, declarations, expand).is_some() =>
-            {
-                let name = self.scope.names.unique(name);
-                self.declare(&name, value, expand, "= ");
-                name
-            }
-            chosen => {
-                let text = chosen.and_then(fixed).unwrap_or(RAW_MESSAGE);
-                let raw = text.contains(RAW_MESSAGE);
-                if raw && self.takes_file(value) {
-                    return text.replace(RAW_MESSAGE, "any");
-                }
-                let import = match chosen {
-                    Some(Type::File(module)) => Some((module.clone(), "files ")),
-                    Some(Type::DateTime) => Some(("time".into(), "")),
-                    _ if raw => Some(("encoding/json".into(), "")),
-                    _ => None,
-                };
-                self.imports.extend(import);
-                text.into()
-            }
+    fn raw_type(&mut self, value: &Type, prefix: &str) -> String {
+        if self.takes_file(value) {
+            format!("{prefix}any")
+        } else {
+            self.imports.insert(("encoding/json", ""));
+            format!("{prefix}{RAW_MESSAGE}")
         }
     }
 
-    fn write_element(&mut self, value: &Type, name: &str, expand: bool) -> String {
-        let kind = self.kind(value, expand, false);
-        let pointed = kind.form == Form::Value || kind.form == Form::Nilable && self.input;
-        let pointer = if kind.nullable && pointed { "*" } else { "" };
-        format!("{pointer}{}", self.write_type(value, name, expand))
+    /// Writes a type, declaring it under `name` when `assign` is given or when it is a struct or list of strings.
+    fn write_type(
+        &mut self,
+        value: &'s Type,
+        name: &str,
+        expand: bool,
+        assign: Option<&str>,
+    ) -> (String, Kind) {
+        let declarations = self.scope.declarations;
+        let (chosen, nullable) = alternative(value, declarations);
+        let kind = |form| Kind {
+            form,
+            nullable,
+            cyclic: false,
+        };
+        let (text, kind) = match chosen {
+            Some(Type::Declared(id)) => {
+                let mut kind = self.declared(*id);
+                kind.nullable |= nullable;
+                (self.scope.name(*id).into(), kind)
+            }
+            Some(chosen) if let Some(fields) = struct_fields(chosen, declarations, expand) => {
+                let name = assign.map_or_else(|| self.scope.names.unique(name), |_| name.into());
+                let merged = matches!(chosen, Type::Intersection(_));
+                let body = self.write_struct(&fields, &name, expand && !merged);
+                let _ = writeln!(self.types, "\ntype {name} {}{body}", assign.unwrap_or("= "));
+                return (name, kind(Form::Value));
+            }
+            Some(chosen) if chosen.is_listed_string() => {
+                let name = assign.map_or_else(|| self.scope.names.unique(name), |_| name.into());
+                if self.imports.insert(("slices", "")) {
+                    self.imports.extend([("fmt", ""), ("reflect", "")]);
+                    self.types += CHOICE;
+                }
+                let (mut tags, mut listed) = (String::new(), String::new());
+                // No other name has an underscore.
+                for (choice, text) in choices(value, declarations) {
+                    let _ = writeln!(listed, "\nvar {name}_{choice} = {name}{{{text}}}");
+                    let _ = writeln!(tags, "\t_ string {}", quoted(&format!("is:{text}")));
+                }
+                let _ = write!(
+                    self.types,
+                    "\ntype {name} {}choice[struct {{\n{tags}}}]\n{listed}",
+                    assign.unwrap_or("= ")
+                );
+                return (name, kind(Form::Value));
+            }
+            Some(Type::Array(item)) => {
+                let item = self.write_element(item, &format!("{name}Item"), expand);
+                (format!("[]{item}"), kind(Form::Nilable))
+            }
+            Some(value) if let Some(item) = value.map_value() => {
+                let item = self.write_element(item, &format!("{name}Value"), expand);
+                (format!("map[string]{item}"), kind(Form::Nilable))
+            }
+            Some(Type::Object { .. }) => (self.raw_type(value, "map[string]"), kind(Form::Nilable)),
+            Some(chosen) if let Some(text) = fixed(chosen) => {
+                let import = match chosen {
+                    Type::File(module) => Some((module.as_str(), "files ")),
+                    Type::DateTime => Some(("time", "")),
+                    _ => None,
+                };
+                self.imports.extend(import);
+                (text.into(), kind(Form::Value))
+            }
+            _ => (self.raw_type(value, ""), kind(Form::Raw)),
+        };
+        if let Some(assign) = assign {
+            let _ = writeln!(self.types, "\ntype {name} {assign}{text}");
+        }
+        (text, kind)
     }
 
-    fn write_struct(&mut self, fields: &[(&Field, bool)], name: &str, expand: bool) -> String {
+    fn write_element(&mut self, value: &'s Type, name: &str, expand: bool) -> String {
+        let (text, kind) = self.write_type(value, name, expand, None);
+        let pointed = kind.form == Form::Value || kind.form == Form::Nilable && self.input;
+        let pointer = if kind.nullable && pointed { "*" } else { "" };
+        format!("{pointer}{text}")
+    }
+
+    fn write_struct(&mut self, fields: &[(&'s Field, bool)], name: &str, expand: bool) -> String {
         let mut names = Allocator::default();
         let mut rows = Vec::with_capacity(fields.len());
         for &(field, required) in fields {
-            let kind = self.kind(&field.value, expand, false);
             let member = names.unique(&type_identifier(&field.name));
-            let text = self.write_type(&field.value, &format!("{name}{member}"), expand);
+            let (text, kind) =
+                self.write_type(&field.value, &format!("{name}{member}"), expand, None);
             let (text, omitted, nil) = match (kind.form, required, kind.nullable) {
                 (Form::Raw, false, _) => (text, ",omitempty", ""),
                 (_, false, _) => (format!("*{text}"), ",omitempty", ""),
@@ -588,20 +588,25 @@ impl Writer<'_> {
             let tag = quoted(&format!("{}{omitted}", field.name));
             rows.push([member, text, quoted(&format!("json:{tag}{nil}"))]);
         }
-        structure(rows)
+        let [names, types] = [0, 1].map(|i| rows.iter().map(|row| row[i].len()).max().unwrap_or(0));
+        let mut out = String::from("struct {\n");
+        for [name, text, tag] in rows {
+            let _ = writeln!(out, "\t{name:names$} {text:types$} {tag}");
+        }
+        out + "}"
     }
 
-    fn write_types(&mut self, catalog: &Catalog, symbols: &[Option<[String; 3]>]) -> String {
+    fn write_types(&mut self, catalog: &'s Catalog, symbols: &[Option<[String; 3]>]) -> String {
         for (tool, symbols) in catalog.tools.values().zip(symbols) {
             for (i, shape) in tool.shapes().enumerate() {
                 self.input = i == 0;
                 for &id in &shape.declared {
                     let assign = if self.declared(id).cyclic { "" } else { "= " };
                     let name = self.scope.name(id).to_string();
-                    self.declare(&name, &catalog.declarations[id].value, true, assign);
+                    self.write_type(&catalog.declarations[id].value, &name, true, Some(assign));
                 }
                 if let Some(symbols) = symbols {
-                    self.declare(&symbols[i + 1], &shape.value, true, "= ");
+                    self.write_type(&shape.value, &symbols[i + 1], true, Some("= "));
                 }
             }
         }
