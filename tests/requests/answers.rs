@@ -1376,7 +1376,14 @@ fn go_names_each_string_of_a_type_that_allows_no_other() {
 #[test]
 fn go_gives_each_string_a_name_of_its_own() {
     let long = "a".repeat(8192);
-    let mut texts = vec![format!("{long}b"), long, "+1".into(), "é".into()];
+    let mut texts = vec![
+        format!("{long}b"),
+        long,
+        "+1".into(),
+        "é".into(),
+        "<".into(),
+        "\n".into(),
+    ];
     let mut ends = vec![String::new()];
     for _ in 0..=5 {
         let longer = ends
@@ -1401,6 +1408,9 @@ fn go_gives_each_string_a_name_of_its_own() {
         BTreeMap::from_iter(named.map(|(name, value)| (name.to_string(), value.to_string())))
     });
     assert_eq!(alone.len(), texts.len());
+    for name in ["2_a", "a__2d_", "__e9_", "__3c_", "__a_"] {
+        assert!(alone.contains_key(&format!("TInputP_{name}")), "{name}");
+    }
     assert_eq!(alone, beside);
 }
 

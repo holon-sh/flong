@@ -306,7 +306,7 @@ fn fixed(value: &Type) -> Option<&'static str> {
         Type::Boolean => Some("bool"),
         Type::File(_) => Some("files.File"),
         Type::Literal(literal) => match literal.kind {
-            LiteralKind::String => Some("string"),
+            LiteralKind::String(_) => Some("string"),
             LiteralKind::Number if literal.json.parse::<i64>().is_ok() => Some("int64"),
             LiteralKind::Number if literal.json.contains(['.', 'e', 'E']) => Some("float64"),
             // Go writes a float64 of 2^63 as 9223372036854776000.
@@ -388,8 +388,11 @@ fn choices<'t>(value: &'t Type, declarations: &'t Declarations) -> BTreeMap<Stri
         match value.unwrapped() {
             Type::Union(items) => pending.extend(items),
             Type::Intersection(items) => pending.extend(declarations.part(items)),
-            Type::Literal(Literal { json, .. }) if value.unwrapped().is_listed_string() => {
-                choices.insert(choice_name(&json[1..json.len() - 1]), &**json);
+            Type::Literal(Literal {
+                kind: LiteralKind::String(text),
+                json,
+            }) => {
+                choices.insert(choice_name(text), &**json);
             }
             _ => {}
         }

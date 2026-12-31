@@ -54,7 +54,7 @@ impl Type {
 
     /// Whether a type is a single string.
     pub fn is_listed_string(&self) -> bool {
-        matches!(self, Type::Literal(literal) if literal.kind == LiteralKind::String)
+        matches!(self, Type::Literal(literal) if matches!(literal.kind, LiteralKind::String(_)))
     }
 
     /// Whether a type allows any text, or any that is a time.
