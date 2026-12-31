@@ -965,7 +965,7 @@ impl<'a> Parser<'a, '_> {
         if self.file(object).is_some() {
             return self.own(object, depth);
         }
-        let (mut parts, mut conditions) = (Vec::new(), Vec::new());
+        let mut parts = Vec::new();
         let mut inherits = false;
         for (key, value) in object {
             match (key.as_str(), value) {
@@ -989,13 +989,11 @@ impl<'a> Parser<'a, '_> {
                     };
                     parts.push((items, value));
                 }
-                ("if" | "then" | "else", schema) => conditions.push(schema),
-                ("dependentSchemas", Value::Object(schemas)) => conditions.extend(schemas.values()),
                 _ => {}
             }
         }
         let own = self.own(object, depth)?;
-        if parts.is_empty() && conditions.is_empty() {
+        if parts.is_empty() && conditional(object).next().is_none() {
             return Ok(match own.node.detail {
                 Detail::Nothing if inherits => Parsed::new(Kind::Intersection(Vec::new())),
                 _ => own,
@@ -1024,7 +1022,7 @@ impl<'a> Parser<'a, '_> {
             }
         }
         let most = most(&parts);
-        let further = self.further(object, &parts, conditions);
+        let further = self.further(object, &parts);
         let mut all: Vec<Parsed> = parts.into_iter().map(|(_, value)| value).collect();
         // An object type without properties opens the types beside it. Python cannot type a bare JSON type and a fuller one together, so only allOf keeps both.
         all.retain(|value| {
@@ -1045,12 +1043,7 @@ impl<'a> Parser<'a, '_> {
     }
 
     /// The properties that a schema names but no type in `parts` has. An object with properties is closed to every other.
-    fn further(
-        &self,
-        object: &Object,
-        parts: &[(&[Value], Parsed)],
-        conditions: Vec<&Value>,
-    ) -> Option<Parsed> {
+    fn further(&self, object: &Object, parts: &[(&[Value], Parsed)]) -> Option<Parsed> {
         let closed = |(_, value): &(_, Parsed)| match value.kind() {
             Kind::Object { rest, .. } => matches!(rest, Rest::Closed),
             Kind::Intersection(_) | Kind::Declared(_) => true,
@@ -1060,7 +1053,7 @@ impl<'a> Parser<'a, '_> {
             return None;
         }
         let own = members(object, "properties");
-        let (mut typed, mut untyped) = (Vec::new(), conditions);
+        let (mut typed, mut untyped) = (Vec::new(), conditional(object).collect::<Vec<_>>());
         for (schemas, value) in parts {
             match value.node.detail {
                 Detail::Nothing => untyped.extend(*schemas),
