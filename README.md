@@ -139,6 +139,16 @@ result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get-order", Argu
 
 That answers the SDK's result as it is: a failed tool sets `is_error` (Go: `IsError`) on it, where a method raises `ToolError` (Go: returns an `*Error`).
 
+### A field that takes only the strings its schema lists
+
+In TypeScript and Python such a field has a type of those strings. In Go it has a type of its own, which is not a `string`, and a variable for each of them:
+
+```go
+if order.Status == orders.GetOrderOutputStatus_open {
+```
+
+So a program stops compiling once the server renames the string it looks for. A variable's name ends in its string, with the code of each character that a Go name cannot have: `_in__2d_progress` for `in-progress`. `UnmarshalText` makes a value from text, and refuses a string that the schema does not list, as a call does when a result has one.
+
 ### A server you're writing
 
 Give the command that starts it instead of a URL:

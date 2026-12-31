@@ -343,7 +343,7 @@ impl Emitter<'_> {
             }
             Type::Literal(Literal { kind, json }) => match kind {
                 LiteralKind::Null => "None".into(),
-                LiteralKind::String => format!("{}[{json}]", self.typing("Literal")),
+                LiteralKind::String(_) => format!("{}[{json}]", self.typing("Literal")),
                 LiteralKind::Bool(true) => format!("{}[True]", self.typing("Literal")),
                 LiteralKind::Bool(false) => format!("{}[False]", self.typing("Literal")),
                 // mypy rejects an integer Literal whose digits, sign aside, exceed 2**63 - 1.

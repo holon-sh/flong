@@ -370,7 +370,7 @@ import "encoding/json"
 
 func use(sink KitchenSinkInput) {
 	var _ json.RawMessage = sink.Tuple
-	var _ *string = sink.ConstString
+	var _ *InputValueConstString = sink.ConstString
 	var _ json.RawMessage = sink.ScalarEnum
 	var _ json.RawMessage = sink.OneOf
 	var _ string = sink.All.A
@@ -399,8 +399,11 @@ func use(sink KitchenSinkInput) {
 
 import "encoding/json"
 
-func use(seek SeekInput) {
+func use(seek SeekInput, pour PourInput, poured PourOutput) {
 	var _ json.RawMessage = seek.Offset
+	*pour.Unit, pour.Votes[0] = InputUnit_ml, PourInputVotesItem___2b_1
+	pour.Size = poured.Size
+	poured.Pours = []PourOutputPoursItem{{Size: PourOutputPoursItemSize_small}}
 }
 "#,
     );
@@ -557,6 +560,11 @@ asyncio.run(main())
     app.run(installed(".venv/bin/python"), &["calls.py"]);
 
     let app = Scratch::go("go-calls");
+    app.write_client(
+        "go",
+        "ledger",
+        r#"[{"name": "charge", "inputSchema": {"type": "object", "properties": {"speed": {"enum": ["slow", "fast"]}}, "required": ["speed"]}, "outputSchema": {"type": "object", "properties": {"status": {"enum": ["reserved", "declined"]}, "was": {"enum": ["reserved", null]}}, "required": ["status"]}}]"#,
+    );
     let nullable = r#"{"type": ["string", "null"]}"#;
     let date_time = r#"{"type": "string", "format": "date-time"}"#;
     app.write_client("go", "orders", ORDERS);
@@ -585,6 +593,7 @@ import (
 	"time"
 
 	"app/files"
+	"app/ledger"
 	"app/notes"
 	"app/orders"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -670,12 +679,40 @@ func main() {
 	sized, err := notes.Client{Caller: answering{whole}}.V(ctx, nil)
 	check(err == nil && sized.At.Equal(at.Add(500*time.Millisecond)) && slices.Equal(sized.Sizes, []int64{3, 1e16, 9007199254740993}) && sized.Text == `"3.0`, "3.0 is an integer")
 	check(string(sized.Rate) == "1.234567890123456789e-3", "a decimal keeps its digits")
+	declined := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"status":"declined","was":null}`)}
+	charge, err := ledger.Client{Caller: answering{declined}}.Charge(ctx, ledger.ChargeInput{Speed: ledger.ChargeInputSpeed_fast})
+	check(err == nil && charge.Status == ledger.ChargeOutputStatus_declined && charge.Was == nil, "a listed string is the value of its name")
+	check(charge.Status.String() == "declined", charge.Status.String())
+	_, err = ledger.Client{Caller: caller}.Charge(ctx, ledger.ChargeInput{Speed: ledger.ChargeInputSpeed_fast})
+	check(caller.sent == `charge {"speed":"fast"}`, caller.sent)
+	refused := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"status":"refused"}`)}
+	_, err = ledger.Client{Caller: answering{refused}}.Charge(ctx, ledger.ChargeInput{Speed: ledger.ChargeInputSpeed_fast})
+	check(err != nil && err.Error() == `charge: "refused" is not one of ["declined" "reserved"]`, "a string that the schema does not list fails")
 }
 "#,
     );
     assert_eq!(app.run("gofmt", &["-l", "notes"]), "");
     app.run("go", &["vet", "./..."]);
     app.run("go", &["run", "calls.go"]);
+    let stale = r#"package stale
+
+import "app/ledger"
+
+func refused(charge ledger.ChargeOutput) bool {
+	switch charge.Status {
+	case "refused":
+		return true
+	case ledger.ChargeOutputStatus_refused:
+		return true
+	}
+	return charge.Status == "refused"
+}
+"#;
+    app.write("stale/stale.go", stale);
+    let errors = app.run("sh", &["-c", "! go build ./stale"]);
+    for line in [7, 9, 12] {
+        assert!(errors.contains(&format!("stale.go:{line}:")), "{errors}");
+    }
 }
 
 #[test]

@@ -67,7 +67,7 @@ pub enum LiteralKind {
     Null,
     Bool(bool),
     Number,
-    String,
+    String(String),
     Composite,
 }
 
@@ -83,7 +83,7 @@ impl Literal {
             Value::Null => LiteralKind::Null,
             Value::Bool(value) => LiteralKind::Bool(*value),
             Value::Number(_) => LiteralKind::Number,
-            Value::String(_) => LiteralKind::String,
+            Value::String(text) => LiteralKind::String(text.clone()),
             Value::Array(_) | Value::Object(_) => LiteralKind::Composite,
         };
         Literal {
@@ -412,7 +412,7 @@ impl Kind {
                 LiteralKind::Null => json_type::NULL,
                 LiteralKind::Bool(_) => json_type::BOOLEAN,
                 LiteralKind::Number => json_type::NUMBER,
-                LiteralKind::String => json_type::STRING,
+                LiteralKind::String(_) => json_type::STRING,
                 LiteralKind::Composite => json_type::ARRAY | json_type::OBJECT,
             },
             Kind::Array(_) | Kind::Tuple { .. } => json_type::ARRAY,

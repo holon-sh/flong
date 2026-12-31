@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::slice;
 
@@ -9,7 +9,7 @@ use crate::names::{
     Allocator, LONGEST_IDENTIFIER, Map, ascii_escaped, ascii_words, finish_identifier,
     server_identifier, unusable,
 };
-use crate::schema::{self, Kind as Schema, LiteralKind, Parsed};
+use crate::schema::{Literal, LiteralKind};
 use crate::share::{
     Catalog, Declaration, DeclarationId, Declarations, Field, Merged, Rest, Returns, Scope, Type,
 };
@@ -224,7 +224,9 @@ func structured[Output any](ctx context.Context, caller Caller, name string, inp
 		return nil, output, fmt.Errorf("%s: no structured content", name)
 	}
 	if json.Unmarshal(data, &output) != nil {
-		err = json.Unmarshal(integers(data), &output)
+		if err = json.Unmarshal(integers(data), &output); err != nil {
+			err = fmt.Errorf("%s: %w", name, err)
+		}
 	}
 	return result, output, err
 }
@@ -246,6 +248,29 @@ func integers(data []byte) []byte {
 }
 "#;
 
+const CHOICE: &str = r#"
+// choice is one of the strings that a schema lists, which the tags of Listed
+// hold. It is not a string itself, so a program names the one it means, and
+// stops compiling once the server renames it.
+type choice[Listed any] struct{ text string }
+
+func (c choice[Listed]) String() string { return c.text }
+
+func (c choice[Listed]) MarshalText() ([]byte, error) { return []byte(c.text), nil }
+
+func (c *choice[Listed]) UnmarshalText(text []byte) error {
+	var listed []string
+	for i := range reflect.TypeFor[Listed]().NumField() {
+		listed = append(listed, reflect.TypeFor[Listed]().Field(i).Tag.Get("is"))
+	}
+	if !slices.Contains(listed, string(text)) {
+		return fmt.Errorf("%q is not one of %q", text, listed)
+	}
+	c.text = string(text)
+	return nil
+}
+"#;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Form {
     Value,
@@ -258,13 +283,6 @@ struct Kind {
     form: Form,
     nullable: bool,
     cyclic: bool,
-}
-
-pub fn declares(value: &Parsed) -> bool {
-    matches!(value.kind(), Schema::Object { fields, rest } if go_struct(
-        fields.iter().map(|field| field.name.as_str()),
-        matches!(rest, schema::Rest::Open(_)),
-    ))
 }
 
 fn go_struct<'n>(mut names: impl ExactSizeIterator<Item = &'n str>, open: bool) -> bool {
@@ -288,7 +306,7 @@ fn fixed(value: &Type) -> Option<&'static str> {
         Type::Boolean => Some("bool"),
         Type::File(_) => Some("files.File"),
         Type::Literal(literal) => match literal.kind {
-            LiteralKind::String => Some("string"),
+            LiteralKind::String(_) => Some("string"),
             LiteralKind::Number if literal.json.parse::<i64>().is_ok() => Some("int64"),
             LiteralKind::Number if literal.json.contains(['.', 'e', 'E']) => Some("float64"),
             // Go writes a float64 of 2^63 as 9223372036854776000.
@@ -328,15 +346,18 @@ fn alternative<'t>(value: &'t Type, declarations: &'t Declarations) -> (Option<&
                 None => value,
                 Some(chosen) if chosen == value => chosen,
                 Some(chosen) => match (fixed(chosen), fixed(value)) {
-                    (Some(a), Some(b)) if a == b => chosen,
+                    (Some(a), Some(b)) if a == b => match chosen {
+                        Type::Literal(_) => value,
+                        _ => chosen,
+                    },
                     (Some("float64"), Some("int64")) => chosen,
                     (Some("int64"), Some("float64")) => value,
                     _ => match (
                         fixed(declarations.expanded(chosen)),
                         fixed(declarations.expanded(value)),
                     ) {
-                        (Some("string"), Some("time.Time")) => chosen,
-                        (Some("time.Time"), Some("string")) => value,
+                        (Some("string"), Some("time.Time"))
+                        | (Some("time.Time"), Some("string")) => &Type::String,
                         _ => return (None, false),
                     },
                 },
@@ -345,6 +366,38 @@ fn alternative<'t>(value: &'t Type, declarations: &'t Declarations) -> (Option<&
         }
     }
     (chosen, nullable)
+}
+
+/// A string with the code of each character that a Go name cannot have, `in__2d_progress`. Only a code follows two underscores, so no two strings have one name.
+fn choice_name(text: &str) -> String {
+    let (mut name, mut runes) = (String::new(), text.chars().peekable());
+    while let Some(rune) = runes.next() {
+        if rune.is_ascii_alphanumeric() || rune == '_' && runes.peek() != Some(&'_') {
+            name.push(rune);
+        } else {
+            let _ = write!(name, "__{:x}_", u32::from(rune));
+        }
+    }
+    name
+}
+
+/// The strings of a type that allows nothing else, as JSON, by the name each has in Go.
+fn choices<'t>(value: &'t Type, declarations: &'t Declarations) -> BTreeMap<String, &'t str> {
+    let (mut pending, mut choices) = (vec![value], BTreeMap::new());
+    while let Some(value) = pending.pop() {
+        match value.unwrapped() {
+            Type::Union(items) => pending.extend(items),
+            Type::Intersection(items) => pending.extend(declarations.part(items)),
+            Type::Literal(Literal {
+                kind: LiteralKind::String(text),
+                json,
+            }) => {
+                choices.insert(choice_name(text), &**json);
+            }
+            _ => {}
+        }
+    }
+    choices
 }
 
 fn struct_fields<'t>(
@@ -361,12 +414,23 @@ fn struct_fields<'t>(
     go_struct(fields.iter().map(|(field, _)| field.name.as_str()), open).then_some(fields)
 }
 
+/// A struct type of rows that each hold a field's name, type and tag.
+fn structure(rows: Vec<[String; 3]>) -> String {
+    let [names, types] = [0, 1].map(|i| rows.iter().map(|row| row[i].len()).max().unwrap_or(0));
+    let mut out = String::from("struct {\n");
+    for [name, text, tag] in rows {
+        let _ = writeln!(out, "\t{name:names$} {text:types$} {tag}");
+    }
+    out + "}"
+}
+
 struct Writer<'s> {
-    scope: &'s Scope<'s>,
+    scope: Scope<'s>,
     declared: Map<DeclarationId, Kind>,
     fileless: BTreeSet<DeclarationId>,
     input: bool,
     imports: BTreeSet<(String, &'static str)>,
+    types: String,
 }
 
 impl Writer<'_> {
@@ -431,18 +495,54 @@ impl Writer<'_> {
         false
     }
 
-    fn write_type(&mut self, value: &Type, expand: bool, indent: &str) -> String {
-        match alternative(value, self.scope.declarations).0 {
-            Some(Type::Declared(id)) => self.scope.name(*id).into(),
-            Some(Type::Array(item)) => format!("[]{}", self.write_element(item, expand, indent)),
-            Some(value) if let Some(item) = value.map_value() => {
-                format!("map[string]{}", self.write_element(item, expand, indent))
+    /// Declares a type under a name, and each string it lists under one of its own.
+    fn declare(&mut self, name: &str, value: &Type, expand: bool, assign: &str) {
+        let declarations = self.scope.declarations;
+        let mut listed = String::new();
+        let text = match alternative(value, declarations).0 {
+            Some(chosen) if let Some(fields) = struct_fields(chosen, declarations, expand) => {
+                let merged = matches!(chosen, Type::Intersection(_));
+                self.write_struct(&fields, name, expand && !merged)
             }
-            Some(value)
-                if let Some(fields) = struct_fields(value, self.scope.declarations, expand) =>
+            Some(chosen) if chosen.is_listed_string() => {
+                if self.imports.insert(("slices".into(), "")) {
+                    let imports = ["fmt", "reflect"].map(|path| (path.into(), ""));
+                    self.imports.extend(imports);
+                    self.types += CHOICE;
+                }
+                let mut rows = Vec::new();
+                // No other name has an underscore.
+                for (choice, text) in choices(value, declarations) {
+                    let _ = writeln!(listed, "\nvar {name}_{choice} = {name}{{{text}}}");
+                    rows.push(["_".into(), "string".into(), quoted(&format!("is:{text}"))]);
+                }
+                format!("choice[{}]", structure(rows))
+            }
+            _ => self.write_type(value, name, expand),
+        };
+        let _ = write!(self.types, "\ntype {name} {assign}{text}\n{listed}");
+    }
+
+    /// Writes a type. Each struct and list of strings in it is declared, under a name that says where it is.
+    fn write_type(&mut self, value: &Type, name: &str, expand: bool) -> String {
+        let declarations = self.scope.declarations;
+        match alternative(value, declarations).0 {
+            Some(Type::Declared(id)) => self.scope.name(*id).into(),
+            Some(Type::Array(item)) => {
+                let item = self.write_element(item, &format!("{name}Item"), expand);
+                format!("[]{item}")
+            }
+            Some(value) if let Some(item) = value.map_value() => {
+                let item = self.write_element(item, &format!("{name}Value"), expand);
+                format!("map[string]{item}")
+            }
+            Some(chosen)
+                if chosen.is_listed_string()
+                    || struct_fields(chosen, declarations, expand).is_some() =>
             {
-                let merged = matches!(value, Type::Intersection(_));
-                self.write_struct(&fields, expand && !merged, indent)
+                let name = self.scope.names.unique(name);
+                self.declare(&name, value, expand, "= ");
+                name
             }
             chosen => {
                 let text = chosen.and_then(fixed).unwrap_or(RAW_MESSAGE);
@@ -462,19 +562,20 @@ impl Writer<'_> {
         }
     }
 
-    fn write_element(&mut self, value: &Type, expand: bool, indent: &str) -> String {
+    fn write_element(&mut self, value: &Type, name: &str, expand: bool) -> String {
         let kind = self.kind(value, expand, false);
         let pointed = kind.form == Form::Value || kind.form == Form::Nilable && self.input;
         let pointer = if kind.nullable && pointed { "*" } else { "" };
-        format!("{pointer}{}", self.write_type(value, expand, indent))
+        format!("{pointer}{}", self.write_type(value, name, expand))
     }
 
-    fn write_struct(&mut self, fields: &[(&Field, bool)], expand: bool, indent: &str) -> String {
+    fn write_struct(&mut self, fields: &[(&Field, bool)], name: &str, expand: bool) -> String {
         let mut names = Allocator::default();
         let mut rows = Vec::with_capacity(fields.len());
         for &(field, required) in fields {
             let kind = self.kind(&field.value, expand, false);
-            let text = self.write_type(&field.value, expand, &format!("{indent}\t"));
+            let member = names.unique(&type_identifier(&field.name));
+            let text = self.write_type(&field.value, &format!("{name}{member}"), expand);
             let (text, omitted, nil) = match (kind.form, required, kind.nullable) {
                 (Form::Raw, false, _) => (text, ",omitempty", ""),
                 (_, false, _) => (format!("*{text}"), ",omitempty", ""),
@@ -485,47 +586,22 @@ impl Writer<'_> {
                 (_, true, _) => (text, "", ""),
             };
             let tag = quoted(&format!("{}{omitted}", field.name));
-            rows.push([
-                names.unique(&type_identifier(&field.name)),
-                text,
-                quoted(&format!("json:{tag}{nil}")),
-            ]);
+            rows.push([member, text, quoted(&format!("json:{tag}{nil}"))]);
         }
-        let mut out = String::from("struct {\n");
-        for section in rows.split_inclusive(|[_, text, _]| text.contains('\n')) {
-            let names = section
-                .iter()
-                .map(|[name, ..]| name.len())
-                .max()
-                .unwrap_or(0);
-            let types = section
-                .iter()
-                .filter(|[_, text, _]| !text.contains('\n'))
-                .map(|[_, text, _]| text.len())
-                .max()
-                .unwrap_or(0);
-            for [name, text, tag] in section {
-                let types = if text.contains('\n') { 0 } else { types };
-                let _ = writeln!(out, "{indent}\t{name:names$} {text:types$} {tag}");
-            }
-        }
-        out + indent + "}"
+        structure(rows)
     }
 
     fn write_types(&mut self, catalog: &Catalog, symbols: &[Option<[String; 3]>]) -> String {
-        let mut types = String::new();
         for (tool, symbols) in catalog.tools.values().zip(symbols) {
             for (i, shape) in tool.shapes().enumerate() {
                 self.input = i == 0;
                 for &id in &shape.declared {
-                    let value = &catalog.declarations[id].value;
                     let assign = if self.declared(id).cyclic { "" } else { "= " };
-                    let text = self.write_type(value, true, "");
-                    let _ = write!(types, "\ntype {} {assign}{text}\n", self.scope.name(id));
+                    let name = self.scope.name(id).to_string();
+                    self.declare(&name, &catalog.declarations[id].value, true, assign);
                 }
                 if let Some(symbols) = symbols {
-                    let text = self.write_type(&shape.value, true, "");
-                    let _ = write!(types, "\ntype {} = {text}\n", symbols[i + 1]);
+                    self.declare(&symbols[i + 1], &shape.value, true, "= ");
                 }
             }
         }
@@ -539,7 +615,7 @@ impl Writer<'_> {
             [only] => format!("\nimport {only}\n"),
             many => format!("\nimport (\n\t{}\n)\n", many.join("\n\t")),
         };
-        format!("{imports}{types}")
+        imports + &self.types
     }
 }
 
@@ -633,11 +709,12 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         })
         .collect();
     let mut writer = Writer {
-        scope: &scope,
+        scope,
         declared: Map::default(),
         fileless: BTreeSet::new(),
         input: false,
         imports: BTreeSet::new(),
+        types: String::new(),
     };
     let client = write_client(catalog, tools, &symbols);
     let types = writer.write_types(catalog, &symbols);

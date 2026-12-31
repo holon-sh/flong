@@ -52,6 +52,16 @@ impl Type {
         value
     }
 
+    /// Whether a type is a single string.
+    pub fn is_listed_string(&self) -> bool {
+        matches!(self, Type::Literal(literal) if matches!(literal.kind, LiteralKind::String(_)))
+    }
+
+    /// Whether a type allows any text, or any that is a time.
+    fn is_text(&self) -> bool {
+        matches!(self, Type::String | Type::DateTime)
+    }
+
     /// Whether a type can stand for an intersection of several parts. An object type with fields cannot: it is closed to the fields of the other parts. Nor can a list whose items cannot: Python takes no `list[str]` for a `list[object]`.
     fn whole(&self) -> bool {
         match self {
@@ -161,6 +171,15 @@ impl Declarations {
         {
             return self.matches(one, part, state);
         }
+        let text = |value: &Type| match value {
+            Type::Union(items) => items.iter().any(|item| self.expanded(item).is_text()),
+            value => value.is_text(),
+        };
+        if text(other) && self.string_literal(one)
+            || state.either && text(one) && self.string_literal(other)
+        {
+            return true;
+        }
         match (one, other) {
             (Type::Array(a), Type::Array(b)) => self.matches(a, b, state),
             (Type::Union(a), Type::Union(b)) => {
@@ -177,7 +196,7 @@ impl Declarations {
         }
     }
 
-    /// Whether `specific` is the same type as `general` or refines its strings to date-time.
+    /// Whether `specific` is the same type as `general` or refines its strings to date-time or to those a schema lists.
     fn refines(&self, specific: &Type, general: &Type) -> bool {
         self.matches(specific, general, &mut MatchState::default())
     }
@@ -243,7 +262,7 @@ impl Declarations {
                 Type::Union(items) => Some(items),
                 _ => None,
             },
-            &|t| matches!(t, Type::Literal(l) if l.kind == LiteralKind::String),
+            &Type::is_listed_string,
         )
         .0
     }
@@ -305,24 +324,13 @@ impl Declarations {
             cyclic |= item_cyclic;
             candidates.extend(resolved);
         }
-        let has_dt = candidates.iter().any(|item| match self.expanded(item) {
-            Type::DateTime => true,
-            Type::Union(items) => items.iter().any(|t| *self.expanded(t) == Type::DateTime),
-            _ => false,
+        let chosen = candidates.into_iter().reduce(|chosen, item| {
+            if self.refines(item, chosen) && !self.refines(chosen, item) {
+                item
+            } else {
+                chosen
+            }
         });
-        let chosen = if has_dt
-            && let Some(&literal) = candidates.iter().find(|item| self.string_literal(item))
-        {
-            Some(literal)
-        } else {
-            candidates.into_iter().reduce(|chosen, item| {
-                if self.refines(item, chosen) && !self.refines(chosen, item) {
-                    item
-                } else {
-                    chosen
-                }
-            })
-        };
         (chosen, cyclic)
     }
 
@@ -521,7 +529,7 @@ pub fn parse_catalog(
                     Type::Intersection(items) => Some(items),
                     _ => None,
                 },
-                &|t| declarations.refines(t, &Type::String),
+                &Type::is_text,
             )
             .0
     };
