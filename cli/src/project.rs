@@ -4,6 +4,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -158,7 +159,14 @@ fn client(
     ))
 }
 
-fn findings(name: &str, tools: impl Display) -> Result<Vec<BTreeMap<String, String>>, Failure> {
+#[derive(Deserialize)]
+struct Finding {
+    rule: String,
+    message: String,
+    spec: String,
+}
+
+fn findings(name: &str, tools: impl Display) -> Result<Vec<Finding>, Failure> {
     run_flong(format!(r#"{{"check":{tools}}}"#)).map_err(|failure| failure.within(name))
 }
 
@@ -169,7 +177,7 @@ pub fn check_servers(servers: &[Server]) -> Result<String, Failure> {
         let found = findings(&name, &tools)?;
         let mut stdout = std::io::stdout().lock();
         for finding in &found {
-            let line = shell::finding(&name, &finding["message"], &finding["spec"]);
+            let line = shell::finding(&name, &finding.message, &finding.spec);
             stdout
                 .write_all(line.as_bytes())
                 .and_then(|()| stdout.flush())
@@ -210,9 +218,9 @@ pub fn generate(dir: &Path, servers: &[Server], strict: bool) -> Result<String, 
             return Err(format!("{name}: named twice").into());
         }
         for finding in findings(name, tools)? {
-            if flong::DEGRADING.contains(&finding["rule"].as_str()) {
+            if flong::DEGRADING.contains(&finding.rule.as_str()) {
                 if strict {
-                    return Err(Failure::refused(finding["message"].clone()).within(name));
+                    return Err(Failure::refused(finding.message).within(name));
                 }
                 read_past.push((name, finding));
             }
@@ -234,7 +242,7 @@ pub fn generate(dir: &Path, servers: &[Server], strict: bool) -> Result<String, 
     }
     write(&files)?;
     for (name, finding) in &read_past {
-        shell::warning(name, &finding["message"], &finding["spec"]);
+        shell::warning(name, &finding.message, &finding.spec);
     }
     let targets: Vec<&str> = languages.iter().map(|language| language.target).collect();
     for clients in generated {
