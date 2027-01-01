@@ -378,6 +378,7 @@ func use(sink KitchenSinkInput) {
 	var _ json.RawMessage = sink.AllConflict
 	var _ *map[string]string = sink.MapOf
 	var _ *map[string]json.RawMessage = sink.OpenObj
+	var _ *struct{} = sink.ClosedEmpty
 	for node := sink.Cycle; node != nil; node = node.Next {
 		var _ int64 = node.Value
 	}
@@ -575,8 +576,8 @@ asyncio.run(main())
         &format!(
             r##"[{{"name": "t", "inputSchema": {{"type": "object", "properties": {{"note": {nullable}, "kept": {nullable}}}, "required": ["kept"]}}}},
   {{"name": "u", "inputSchema": {{"type": "object", "$defs": {{"Tree": {{"type": "array", "items": {{"$ref": "#/$defs/Tree"}}}}}},
-    "properties": {{"again": {{"anyOf": [{{"$ref": "#/$defs/Tree"}}, {{"type": "null"}}]}}, "at": {date_time}, "cells": {{"type": "array", "items": {{"type": ["array", "null"]}}}}, "counts": {{"type": "object"}}, "kept": {{"type": ["array", "null"]}}, "more": {{"type": "array"}}, "since": {date_time}, "tree": {{"$ref": "#/$defs/Tree"}}}},
-    "required": ["at", "cells", "counts", "kept", "tree"]}}}},
+    "properties": {{"again": {{"anyOf": [{{"$ref": "#/$defs/Tree"}}, {{"type": "null"}}]}}, "at": {date_time}, "cells": {{"type": "array", "items": {{"type": ["array", "null"]}}}}, "counts": {{"type": "object"}}, "either": {{"anyOf": [{{"type": "object", "additionalProperties": false}}, {{"type": "object"}}]}}, "kept": {{"type": ["array", "null"]}}, "more": {{"type": "array"}}, "since": {date_time}, "tree": {{"$ref": "#/$defs/Tree"}}}},
+    "required": ["at", "cells", "counts", "either", "kept", "tree"]}}}},
   {{"name": "v", "inputSchema": {{"type": "object"}}, "outputSchema": {{"type": "object", "properties": {{"at": {date_time}, "sizes": {{"type": "array", "items": {{"type": "integer"}}}}, "rate": {{}}, "text": {{"type": "string"}}}}, "required": ["at", "sizes", "rate", "text"]}}}}]"##
         ),
     );
@@ -640,7 +641,7 @@ func main() {
 	_, err = client.GetOrder(ctx, orders.GetOrderInput{OrderID: "missing"})
 	check(err != nil, "missing structured content fails")
 	results[""] = results["missing"]
-	result, err := client.Then(ctx, nil)
+	result, err := client.Then(ctx, orders.ThenInput{})
 	check(err == nil && result == results["missing"], "a tool without an output schema answers its result")
 	check(caller.sent == "then {}", caller.sent)
 	check(orders.Text(result) == "two\nthree", "Text joins the text blocks")
@@ -668,7 +669,7 @@ func main() {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	nils := notes.UInput{At: at, Cells: []*[]json.RawMessage{nil}, More: new([]json.RawMessage), Tree: notes.InputTree{nil}}
 	_, err = notes.Client{Caller: caller}.U(ctx, nils)
-	check(err == nil && caller.sent == `u {"at":"2026-01-02T03:04:05Z","cells":[null],"counts":{},"kept":null,"more":[],"tree":[[]]}`, caller.sent)
+	check(err == nil && caller.sent == `u {"at":"2026-01-02T03:04:05Z","cells":[null],"counts":{},"either":{},"kept":null,"more":[],"tree":[[]]}`, caller.sent)
 	check(nils.Tree[0] == nil, "a call leaves its input as it was")
 	cycle := notes.InputTree{nil}
 	cycle[0] = cycle

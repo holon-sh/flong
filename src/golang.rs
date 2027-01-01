@@ -309,6 +309,9 @@ fn fixed(value: &Type) -> Option<&'static str> {
             LiteralKind::Null | LiteralKind::Composite => None,
         },
         Type::Object { fields, rest } => {
+            if fields.is_empty() && *rest == Rest::Closed {
+                return Some("struct{}");
+            }
             let open = matches!(rest, Rest::Open(_));
             let typed = go_struct(fields.iter().map(|field| field.name.as_str()), open)
                 || value.map_value().is_some();
@@ -352,6 +355,8 @@ fn alternative<'t>(value: &'t Type, declarations: &'t Declarations) -> (Option<&
                     ) {
                         (Some("string"), Some("time.Time"))
                         | (Some("time.Time"), Some("string")) => &Type::String,
+                        (Some("map[string]json.RawMessage"), Some("struct{}")) => chosen,
+                        (Some("struct{}"), Some("map[string]json.RawMessage")) => value,
                         _ => return (None, false),
                     },
                 },
@@ -434,7 +439,7 @@ impl<'s> Writer<'s> {
                 (Form::Value, nullable, *cyclic)
             }
             Some(Type::Array(_)) => (Form::Nilable, nullable, *cyclic),
-            Some(v @ Type::Object { .. }) => {
+            Some(v @ Type::Object { .. }) if fixed(v) != Some("struct{}") => {
                 (Form::Nilable, nullable, *cyclic && v.map_value().is_some())
             }
             Some(v) if fixed(v).is_some() => (Form::Value, nullable, false),
@@ -536,7 +541,9 @@ impl<'s> Writer<'s> {
                 let item = self.write_element(item, &format!("{name}Value"), expand);
                 (format!("map[string]{item}"), kind(Form::Nilable))
             }
-            Some(Type::Object { .. }) => (self.raw_type(value, "map[string]"), kind(Form::Nilable)),
+            Some(v @ Type::Object { .. }) if fixed(v) != Some("struct{}") => {
+                (self.raw_type(value, "map[string]"), kind(Form::Nilable))
+            }
             Some(chosen) if let Some(text) = fixed(chosen) => {
                 let import = match chosen {
                     Type::File(module) => Some((module.as_str(), "files ")),
