@@ -249,9 +249,10 @@ func integers(data []byte) []byte {
 "#;
 
 const CHOICE: &str = r#"
-// choice is one of the strings that a schema lists, which the tags of Listed
-// hold. It is not a string itself, so a program names the one it means, and
-// stops compiling once the server renames it.
+// choice is a string whose schema lists the values in the tags of Listed, so
+// fields with the same list have the same type. It is not a string itself, so a
+// program names the one it means, and stops compiling once the server renames
+// it. A server can add a string later, so a result can hold one not listed.
 type choice[Listed any] struct{ text string }
 
 func (c choice[Listed]) String() string { return c.text }
@@ -259,13 +260,6 @@ func (c choice[Listed]) String() string { return c.text }
 func (c choice[Listed]) MarshalText() ([]byte, error) { return []byte(c.text), nil }
 
 func (c *choice[Listed]) UnmarshalText(text []byte) error {
-	var listed []string
-	for i := range reflect.TypeFor[Listed]().NumField() {
-		listed = append(listed, reflect.TypeFor[Listed]().Field(i).Tag.Get("is"))
-	}
-	if !slices.Contains(listed, string(text)) {
-		return fmt.Errorf("%q is not one of %q", text, listed)
-	}
 	c.text = string(text)
 	return nil
 }
@@ -420,6 +414,7 @@ struct Writer<'s> {
     fileless: BTreeSet<DeclarationId>,
     input: bool,
     imports: BTreeSet<(&'s str, &'static str)>,
+    choice: &'static str,
     types: String,
 }
 
@@ -519,10 +514,7 @@ impl<'s> Writer<'s> {
             }
             Some(chosen) if chosen.is_listed_string() => {
                 let name = assign.map_or_else(|| self.scope.names.unique(name), |_| name.into());
-                if self.imports.insert(("slices", "")) {
-                    self.imports.extend([("fmt", ""), ("reflect", "")]);
-                    self.types += CHOICE;
-                }
+                self.choice = CHOICE;
                 let (mut tags, mut listed) = (String::new(), String::new());
                 // No other name has an underscore.
                 for (choice, text) in choices(value, declarations) {
@@ -620,7 +612,7 @@ impl<'s> Writer<'s> {
             [only] => format!("\nimport {only}\n"),
             many => format!("\nimport (\n\t{}\n)\n", many.join("\n\t")),
         };
-        imports + &self.types
+        imports + self.choice + &self.types
     }
 }
 
@@ -719,6 +711,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         fileless: BTreeSet::new(),
         input: false,
         imports: BTreeSet::new(),
+        choice: "",
         types: String::new(),
     };
     let client = write_client(catalog, tools, &symbols);
