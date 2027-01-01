@@ -1,0 +1,85 @@
+{
+  "asOf": "2026-12-09",
+  "about": "Every model the harness may run: who serves it, what a token costs, and the settings fixed for the study. usd is $ per million tokens: in (uncached input), write (input written to the prompt cache), read (input read from it), out (output, thinking included). Where a vendor has no write fee, write equals in. long is the whole-request price when a request's prompt passes `above` tokens. episodeCapUsd ends an episode whose billed cost reaches it (stop: max_cost). efforts lists the reasoning-effort levels the model accepts: a run that asks for another level stops before any request. For a model that is not Claude or Gemini, effortField names where the level goes in the request body, and request holds anything else merged into every request. sharedCache marks a vendor that takes no cache key, so one episode can read a prompt prefix another wrote: the shared-prefix pause rule is not applied to it, and costUsdIsolated is its order-independent cost. A model that is not listed here cannot be run.",
+  "models": {
+    "claude-haiku-5-5": {
+      "provider": "anthropic",
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "usd": { "in": 0.1, "write": 0.125, "read": 0.01, "out": 0.5 },
+      "long": { "above": 100000, "usd": { "in": 0.5, "write": 0.625, "read": 0.05, "out": 2.5 } },
+      "episodeCapUsd": 1,
+      "source": "pilots/pilot9-plan.md; the long-prompt price is five times the base price"
+    },
+    "claude-sonnet-5-5": {
+      "provider": "anthropic",
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "usd": { "in": 2, "write": 2.5, "read": 0.1, "out": 10 },
+      "episodeCapUsd": 1.5,
+      "source": "pilots/pilot9-plan.md"
+    },
+    "claude-opus-5-5": {
+      "provider": "anthropic",
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "usd": { "in": 4, "write": 5, "read": 0.2, "out": 20 },
+      "episodeCapUsd": 3,
+      "source": "pilots/pilot9-plan.md"
+    },
+    "gemini-3.8-flash": {
+      "provider": "gemini",
+      "usd": { "in": 0.75, "write": 0.75, "read": 0.075, "out": 3.75 },
+      "episodeCapUsd": 1.5,
+      "source": "pilots/pilot11-plan.md; introductory price through 31 December 2026; thinking is billed as output"
+    },
+    "gemini-4-hydrogen": {
+      "provider": "gemini",
+      "efforts": ["low", "medium", "high", "xhigh"],
+      "usd": { "in": 1.5, "write": 1.5, "read": 0.075, "out": 7.5 },
+      "episodeCapUsd": 1.5,
+      "source": "Google AI Studio and Antigravity Gemini 4 pricing, read 2026-12-24; thinking is billed as output; no cache-write surcharge (write equals in)"
+    },
+    "gemini-4-neon": {
+      "provider": "gemini",
+      "efforts": ["low", "medium", "high", "xhigh"],
+      "usd": { "in": 3, "write": 3, "read": 0.15, "out": 15 },
+      "episodeCapUsd": 2,
+      "source": "Google AI Studio and Antigravity Gemini 4 pricing, read 2026-12-24; thinking is billed as output; no cache-write surcharge (write equals in)"
+    },
+    "gemini-4-carbon": {
+      "provider": "gemini",
+      "efforts": ["low", "medium", "high"],
+      "usd": { "in": 4, "write": 4, "read": 0.2, "out": 20 },
+      "episodeCapUsd": 3,
+      "source": "Google AI Studio and Antigravity Gemini 4 pricing, read 2026-12-24; thinking is billed as output; no cache-write surcharge (write equals in)"
+    },
+    "gpt-6.2-sol": {
+      "provider": "openai",
+      "usd": { "in": 2, "write": 2.5, "read": 0.1, "out": 10 },
+      "long": { "above": 272000, "usd": { "in": 4, "write": 5, "read": 0.2, "out": 15 } },
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "effortField": "reasoning.effort",
+      "request": {},
+      "episodeCapUsd": 2,
+      "source": "https://developers.openai.com/api/docs/pricing and /models/gpt-6.2-sol, read 2026-12-09; write is the 30-minute cache, the default; reasoning.effort rejects none, and the levels here are the Responses API's general list, which the model's own page does not repeat: src/provider-check.mts confirms the ones a run uses"
+    },
+    "glm-5.4": {
+      "provider": "zai",
+      "usd": { "in": 1.4, "write": 1.4, "read": 0.26, "out": 4.4 },
+      "efforts": ["low", "high", "max"],
+      "effortField": "reasoning_effort",
+      "request": {},
+      "sharedCache": true,
+      "episodeCapUsd": 1.5,
+      "source": "https://docs.z.ai/guides/overview/pricing, read 2026-12-09; cached-input storage is free for a limited time; reasoning_effort takes only low, high or max for this model (its default is max), and thinking cannot be switched off; the API takes no cache key"
+    },
+    "deepseek-v4.1-flash": {
+      "provider": "together",
+      "apiModel": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "usd": { "in": 0.3, "write": 0.3, "read": 0.006, "out": 1.2 },
+      "efforts": ["low", "high", "max"],
+      "effortField": "reasoning_effort",
+      "request": {},
+      "episodeCapUsd": 1,
+      "source": "https://www.together.ai/lp/model/deepseek-v4-1-flash-1017, read 2026-12-09; Together's API reference gives reasoning_effort as low, high, max or a whole number from 1 to 100; only the named levels are used here"
+    }
+  }
+}

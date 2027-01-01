@@ -1,0 +1,8 @@
+u01 raw,flong-next filesystem/papers/find_math_paper
+u02 raw,flong-next postgres/chinook/employee_hierarchy_management
+u03 raw,flong-next postgres/chinook/customer_data_migration
+u04 raw,flong-next filesystem/papers/author_folders
+u05 raw,flong-next filesystem/desktop_template/budget_computation
+u06 raw,flong-next filesystem/student_database/english_talent
+u07 raw,flong-next postgres/lego/database_security_policies
+u08 raw,flong-next postgres/sports/participant_report_optimization

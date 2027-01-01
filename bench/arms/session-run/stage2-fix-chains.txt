@@ -1,0 +1,10 @@
+c01 d filesystem/legal_document/individual_comments,filesystem/threestudio/output_analysis,filesystem/file_context/duplicates_searching
+c02 d filesystem/desktop/timeline_extraction,filesystem/file_context/uppercase,filesystem/papers/author_folders
+c03 d filesystem/folder_structure/structure_mirror,filesystem/desktop/project_management,filesystem/votenet/debugging
+c04 d filesystem/student_database/gradebased_score,filesystem/desktop/music_report,filesystem/papers/find_math_paper
+c05 d filesystem/file_property/time_classification,filesystem/file_context/file_splitting,filesystem/threestudio/code_locating
+c06 d filesystem/desktop_template/file_arrangement,filesystem/student_database/english_talent,filesystem/file_property/size_classification
+c07 d filesystem/desktop_template/budget_computation,filesystem/papers/organize_legacy_papers,filesystem/votenet/dataset_comparison
+c08 d filesystem/folder_structure/structure_analysis,filesystem/desktop_template/contact_information,filesystem/student_database/duplicate_name
+c09 d filesystem/file_context/file_merging,filesystem/votenet/requirements_writing,filesystem/legal_document/dispute_review
+c10 d filesystem/file_context/pattern_matching,filesystem/legal_document/solution_tracing,filesystem/threestudio/requirements_completion
