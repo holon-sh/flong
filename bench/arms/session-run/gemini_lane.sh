@@ -12,7 +12,7 @@ case $model in
   *) echo "$root/model names no Gemini 4 model: run gemini_setup.py first" >&2; exit 1 ;;
 esac
 case $lane in
-  l*) bench=mcpmark; export MCPMARK_ROOT=${MCPMARK_ROOT:-/Users/hughhan/src/eval-sys/mcpmark} ;;
+  l*) bench=mcpmark; export MCPMARK_ROOT=${MCPMARK_ROOT:-$HOME/src/eval-sys/mcpmark} ;;
   a*) bench=atlas; export ATLAS_DEFER_JUDGE=1; export ATLAS_JUDGE=${ATLAS_JUDGE:-gemini-4-neon}
       [ "$mode" = plan ] || [ -f src/judge-session.mts ] || { echo "judge-session.mts missing" >&2; exit 1; } ;;
   *) echo "lane $lane is neither an MCPMark lane (l..) nor an MCP-Atlas lane (a..)" >&2; exit 1 ;;

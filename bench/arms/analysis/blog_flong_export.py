@@ -144,11 +144,18 @@ def load_gemini_root(root):
         for line in open(runs_file, encoding="utf-8"):
             if not line.strip():
                 continue
-            r = json.loads(line)
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
             records[lane_name, seg_name, r["model"], r["task"], r["rep"], r["arm"], r["at"]] = (bench, r)
 
     for row in rows:
-        bench, r = records[row["lane"], row["segment"], row["model"], row["task"], row["rep"], row["arm"], row["at"]]
+        rec = records.get((row["lane"], row["segment"], row["model"], row["task"], row["rep"], row["arm"], row["at"]))
+        if rec is None:
+            row["state"] = "ungraded"
+            continue
+        bench, r = rec
         graded = not (isinstance(r.get("grade"), dict) and r["grade"].get("pending"))
         row["bench"] = bench
         row["graded"] = graded
@@ -278,6 +285,9 @@ def compute_cell(kept, bench, task_filter=None):
         "turns": lambda x: float(x["turns"] or 0),
         "out": lambda x: float(x["out"] or 0),
         "failed": lambda x: float(x["failedTurns"] or 0),
+        "reread": lambda x: x["rereadUsd"],
+        "sent": lambda x: x["sentUsd"],
+        "wrote": lambda x: x["wroteUsd"],
     }
     tf = {k: [] for k in cols}
     tr = {k: [] for k in cols}
@@ -342,13 +352,11 @@ def compute_cell(kept, bench, task_filter=None):
             round(xs[int(0.975 * m) - 1], 2),
         ])
 
-    raw_all = client_stats["raw"]["all"]
-    flong_all = client_stats["flong-next"]["all"]
-    raw_cost = raw_all["cost"]
+    raw_cost_sum = sum(tr["cost"])
     by_kind = {
-        "reread": round((flong_all["rereadUsd"] - raw_all["rereadUsd"]) / raw_cost * 100.0, 2),
-        "sent": round((flong_all["sentUsd"] - raw_all["sentUsd"]) / raw_cost * 100.0, 2),
-        "wrote": round((flong_all["wroteUsd"] - raw_all["wroteUsd"]) / raw_cost * 100.0, 2),
+        "reread": round((sum(tf["reread"]) - sum(tr["reread"])) / raw_cost_sum * 100.0, 2) if raw_cost_sum else 0.0,
+        "sent": round((sum(tf["sent"]) - sum(tr["sent"])) / raw_cost_sum * 100.0, 2) if raw_cost_sum else 0.0,
+        "wrote": round((sum(tf["wrote"]) - sum(tr["wrote"])) / raw_cost_sum * 100.0, 2) if raw_cost_sum else 0.0,
         "total": round((point["run_ratio"] - 1.0) * 100.0, 1),
     }
 
@@ -501,7 +509,7 @@ def format_family(S, C, B, models, benches):
 
             panel_key = f"{b_name} {m_name}"
             out["costByTurn"][panel_key] = cell_c["by_turn"]
-            out["flongTaskRatios"][panel_key] = sorted(round(1.0 + t[2] / 100.0, 3) for t in cell_c["per_task"])
+            out["flongTaskRatios"][panel_key] = sorted(round(t[7] / t[6], 3) for t in cell_c["per_task"] if t[6] > 0)
     return out
 
 
@@ -654,6 +662,81 @@ def merge_families(claude_data, gemini_data):
     return merged
 
 
+def render_blog_flong_data_ts(data):
+    """Render blog-flong-data.ts source matching website/src/blog-flong-data.ts schema and comments."""
+    j = lambda obj: json.dumps(obj, indent=2)
+    return f"""// Data for the charts in "What a typed client changes for code-mode agents",
+// from the study's results: every model at low, medium and high reasoning
+// effort, the three levels counted equally. Changes are flong against code
+// mode with 95% bootstrap intervals over tasks; p is Holm-corrected over the
+// three models. Generated from the study's results; do not edit by hand.
+
+import type {{ Interval }} from "./blog-charts.ts";
+
+export const flongCost = {j(data["flongCost"])} as const satisfies readonly {{
+  benchmark: string;
+  model: string;
+  run: number;
+  runInterval: Interval;
+  runP: number;
+  pass: number;
+  passInterval: Interval;
+  passP: number;
+  // Code mode, then flong.
+  passRate: readonly [number, number];
+  costPerRun: readonly [number, number];
+  // Points, flong minus code mode.
+  passDiff: number;
+  passDiffInterval: Interval;
+  turns: number;
+  turnsInterval: Interval;
+}}[];
+
+// Each client's own figures, code mode then flong. Costs are in US cents.
+export const clientFigures = {j(data["clientFigures"])} as const;
+
+// How a run first read the tool description, in percent of runs: in a turn
+// that also called a server, or in a turn of its own; the rest never read it.
+// firstCall is the turn of the first program that calls a server.
+export const firstRead = {j(data["firstRead"])} as const;
+
+// Failed turns per run, and flong's change with its 95% interval.
+export const failedTurns = {j(data["failedTurns"])} as const satisfies readonly {{
+  benchmark: string;
+  model: string;
+  codeMode: number;
+  flong: number;
+  change: number;
+  interval: Interval;
+}}[];
+
+// flong's change in cost per run, in percent of code mode's cost, split by
+// kind of token: text newly sent in, text the model wrote, earlier text
+// re-read from the cache. The three add up to total.
+export const costKinds = {j(data["costKinds"])} as const;
+
+// What flong has cost so far against code mode at turns 1 to 20, in percent of
+// code mode's cost for a whole run, with a 95% interval. The last point holds
+// every later turn.
+export const costByTurn: Record<
+  string,
+  readonly (readonly [number, number, number])[]
+> = {j(data["costByTurn"])};
+
+// Each task's cost per run with flong as a multiple of code mode's.
+export const flongTaskRatios: Record<string, readonly number[]> = {j(data["flongTaskRatios"])};
+
+// Characters of tool description read per run, at each level of effort.
+export const descriptionReading = {j(data["descriptionReading"])} as const satisfies readonly {{
+  benchmark: string;
+  model: string;
+  level: string;
+  codeMode: number;
+  flong: number;
+}}[];
+"""
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "--verify-claude":
         study_dir = sys.argv[2]
@@ -662,8 +745,32 @@ if __name__ == "__main__":
             f"{study_dir}/charts.json",
             f"{study_dir}/behavior.json",
         )
+        if len(sys.argv) > 3:
+            open(sys.argv[3], "w", encoding="utf-8").write(render_blog_flong_data_ts(got))
         print(json.dumps({k: len(v) for k, v in got.items()}))
         for row in got["flongCost"]:
+            print(row["benchmark"], row["model"], "run=", row["run"], row["runInterval"], "p=", row["runP"], "| pass=", row["pass"], row["passInterval"], "p=", row["passP"], "| passRate=", row["passRate"])
+    elif sys.argv[1] == "--export-merged":
+        # --export-merged <claude_study_dir> <hydrogen_root> <neon_root> <carbon_root> <out_ts_path> [<out_summary_json>]
+        study_dir, h_root, n_root, c_root, out_ts = sys.argv[2:7]
+        out_json = sys.argv[7] if len(sys.argv) > 7 else None
+        claude_data = entries_from_claude_study(
+            f"{study_dir}/study.json",
+            f"{study_dir}/charts.json",
+            f"{study_dir}/behavior.json",
+        )
+        gemini_data = entries_from_gemini_roots({
+            "Hydrogen": h_root,
+            "Neon": n_root,
+            "Carbon": c_root,
+        })
+        merged = merge_families(claude_data, gemini_data)
+        os.makedirs(os.path.dirname(os.path.abspath(out_ts)), exist_ok=True)
+        open(out_ts, "w", encoding="utf-8").write(render_blog_flong_data_ts(merged))
+        if out_json:
+            os.makedirs(os.path.dirname(os.path.abspath(out_json)), exist_ok=True)
+            json.dump(gemini_data, open(out_json, "w", encoding="utf-8"), indent=2)
+        for row in gemini_data["flongCost"]:
             print(row["benchmark"], row["model"], "run=", row["run"], row["runInterval"], "p=", row["runP"], "| pass=", row["pass"], row["passInterval"], "p=", row["passP"], "| passRate=", row["passRate"])
     elif sys.argv[1] == "--preview-root":
         root = sys.argv[2]
