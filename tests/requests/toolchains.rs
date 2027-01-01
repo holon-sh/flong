@@ -563,7 +563,7 @@ asyncio.run(main())
     app.write_client(
         "go",
         "ledger",
-        r#"[{"name": "charge", "inputSchema": {"type": "object", "properties": {"speed": {"enum": ["slow", "fast"]}}, "required": ["speed"]}, "outputSchema": {"type": "object", "properties": {"status": {"enum": ["reserved", "declined"]}, "was": {"enum": ["reserved", null]}}, "required": ["status"]}}]"#,
+        r#"[{"name": "charge", "inputSchema": {"type": "object", "properties": {"speed": {"enum": ["slow", "fast"]}, "was": {"enum": ["reserved", "declined"]}}, "required": ["speed"]}, "outputSchema": {"type": "object", "properties": {"status": {"enum": ["reserved", "declined"]}, "was": {"enum": ["reserved", null]}}, "required": ["status"]}}]"#,
     );
     let nullable = r#"{"type": ["string", "null"]}"#;
     let date_time = r#"{"type": "string", "format": "date-time"}"#;
@@ -686,8 +686,11 @@ func main() {
 	_, err = ledger.Client{Caller: caller}.Charge(ctx, ledger.ChargeInput{Speed: ledger.ChargeInputSpeed_fast})
 	check(caller.sent == `charge {"speed":"fast"}`, caller.sent)
 	refused := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"status":"refused"}`)}
-	_, err = ledger.Client{Caller: answering{refused}}.Charge(ctx, ledger.ChargeInput{Speed: ledger.ChargeInputSpeed_fast})
-	check(err != nil && err.Error() == `charge: "refused" is not one of ["declined" "reserved"]`, "a string that the schema does not list fails")
+	charge, err = ledger.Client{Caller: answering{refused}}.Charge(ctx, ledger.ChargeInput{Speed: ledger.ChargeInputSpeed_fast})
+	check(err == nil && charge.Status.String() == "refused", "a string that the schema does not list is kept")
+	check(charge.Status != ledger.ChargeOutputStatus_declined && charge.Status != ledger.ChargeOutputStatus_reserved, "it is none of the listed strings")
+	_, err = ledger.Client{Caller: caller}.Charge(ctx, ledger.ChargeInput{Speed: ledger.ChargeInputSpeed_fast, Was: &charge.Status})
+	check(caller.sent == `charge {"speed":"fast","was":"refused"}`, caller.sent)
 }
 "#,
     );
@@ -704,13 +707,15 @@ func refused(charge ledger.ChargeOutput) bool {
 		return true
 	case ledger.ChargeOutputStatus_refused:
 		return true
+	case ledger.ChargeInputSpeed_fast:
+		return true
 	}
 	return charge.Status == "refused"
 }
 "#;
     app.write("stale/stale.go", stale);
     let errors = app.run("sh", &["-c", "! go build ./stale"]);
-    for line in [7, 9, 12] {
+    for line in [7, 9, 11, 14] {
         assert!(errors.contains(&format!("stale.go:{line}:")), "{errors}");
     }
 }
