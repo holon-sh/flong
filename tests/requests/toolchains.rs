@@ -718,6 +718,146 @@ func refused(charge ledger.ChargeOutput) bool {
     for line in [7, 9, 11, 14] {
         assert!(errors.contains(&format!("stale.go:{line}:")), "{errors}");
     }
+
+    let app = Scratch::go("go-unions");
+    app.write_client(
+        "go",
+        "work",
+        r##"[{
+  "name": "next",
+  "inputSchema": {"type": "object", "required": ["filter"], "properties": {
+    "filter": {"oneOf": [
+      {"type": "object", "required": ["kind", "tags"], "properties": {"kind": {"const": "marshal_json"}, "tags": {"type": "array", "items": {"type": "string"}}}},
+      {"type": "object", "required": ["kind", "id"], "properties": {"kind": {"const": "unmarshal_json"}, "id": {"type": "string"}}}
+    ]},
+    "expr": {"$ref": "#/$defs/Expr"}
+  }, "$defs": {
+    "Expr": {"oneOf": [
+      {"type": "object", "required": ["kind", "n"], "properties": {"kind": {"const": "lit"}, "n": {"type": "integer"}}},
+      {"type": "object", "required": ["kind", "inner"], "properties": {"kind": {"const": "neg"}, "inner": {"$ref": "#/$defs/Expr"}}},
+      {"type": "object", "required": ["kind", "left", "right"], "properties": {"kind": {"const": "add"}, "left": {"$ref": "#/$defs/Expr"}, "right": {"$ref": "#/$defs/Expr"}}},
+      {"type": "object", "required": ["kind", "items"], "properties": {"kind": {"const": "list"}, "items": {"type": "array", "items": {"$ref": "#/$defs/Expr"}}}}
+    ]}
+  }},
+  "outputSchema": {
+    "type": "object",
+    "required": ["item", "expr", "status"],
+    "properties": {
+      "item": {"anyOf": [{"oneOf": [{"$ref": "#/$defs/Cluster"}, {"$ref": "#/$defs/Delete"}]}, {"$ref": "#/$defs/Nil"}, {"$ref": "#/$defs/Never"}]},
+      "expr": {"$ref": "#/$defs/Expr"},
+      "status": {"oneOf": [{"$ref": "#/$defs/Ready"}, {"$ref": "#/$defs/Failed"}]}
+    },
+    "$defs": {
+      "Nil": {"type": "null"},
+      "Never": false,
+      "Cluster": {"type": "object", "required": ["kind", "project_id"], "properties": {"kind": {"const": "CLUSTER"}, "project_id": {"type": "string"}}},
+      "Delete": {"type": "object", "required": ["kind", "id"], "properties": {"kind": {"enum": ["ORG", "PROJECT"]}, "id": {"type": "string"}}},
+      "Ready": {"type": "object", "required": ["kind", "Kind"], "properties": {"kind": {"const": "ready"}, "Kind": {"type": "integer"}}},
+      "Failed": {"type": "object", "required": ["kind", "reason"], "properties": {"kind": {"const": "failed"}, "reason": {"type": "string"}}},
+      "Expr": {"oneOf": [
+        {"type": "object", "required": ["kind", "n"], "properties": {"kind": {"const": "lit"}, "n": {"type": "integer"}}},
+        {"type": "object", "required": ["kind", "inner"], "properties": {"kind": {"const": "neg"}, "inner": {"$ref": "#/$defs/Expr"}}}
+      ]}
+    }
+  }
+}]"##,
+    );
+    app.write(
+        "main.go",
+        r#"package main
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+
+	"app/work"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type stub struct{ sent, answer string }
+
+func (s *stub) CallTool(_ context.Context, p *mcp.CallToolParams) (*mcp.CallToolResult, error) {
+	raw, err := json.Marshal(p.Arguments)
+	s.sent = string(raw)
+	return &mcp.CallToolResult{StructuredContent: json.RawMessage(s.answer)}, err
+}
+
+func check(ok bool, msg string) {
+	if !ok {
+		panic(msg)
+	}
+}
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "cycle" {
+		neg := &work.InputExprNeg{Kind: work.InputExprNegKind_neg}
+		neg.Inner = work.InputExpr{Neg: neg}
+		cyclic := work.InputExpr{Neg: neg}
+		c := work.Client{Caller: &stub{answer: `{}`}}
+		_, err := c.Next(context.Background(), work.NextInput{
+			Filter: work.NextInputFilter{UnmarshalJSON2: &work.NextInputFilterUnmarshalJSON2{Kind: work.NextInputFilterUnmarshalJSON2Kind_unmarshal_json, ID: "c"}},
+			Expr:   &cyclic,
+		})
+		check(err != nil, "cyclic pointer call must fail")
+		items := make([]work.InputExpr, 1)
+		list := &work.InputExprList{Kind: work.InputExprListKind_list, Items: items}
+		items[0] = work.InputExpr{List: list}
+		_, err = json.Marshal(work.InputExpr{List: list})
+		check(err != nil, "cyclic slice marshal must fail")
+		return
+	}
+
+	ctx := context.Background()
+	s := &stub{answer: `{"item":{"kind":"CLUSTER","KIND":"OTHER","project_id":"p1"},"expr":{"kind":"neg","inner":{"kind":"lit","n":7}},"status":{"kind":"ready","Kind":2}}`}
+	c := work.Client{Caller: s}
+	shared := work.InputExpr{Lit: &work.InputExprLit{Kind: work.InputExprLitKind_lit, N: 5}}
+	dag := &work.InputExpr{Add: &work.InputExprAdd{Kind: work.InputExprAddKind_add, Left: shared, Right: shared}}
+	out, err := c.Next(ctx, work.NextInput{
+		Filter: work.NextInputFilter{MarshalJSON2: &work.NextInputFilterMarshalJSON2{Kind: work.NextInputFilterMarshalJSON2Kind_marshal_json}},
+		Expr:   dag,
+	})
+	check(err == nil, "cluster call failed")
+	check(s.sent == `{"expr":{"kind":"add","left":{"kind":"lit","n":5},"right":{"kind":"lit","n":5}},"filter":{"kind":"marshal_json","tags":[]}}`, s.sent)
+	check(out.Item != nil && out.Item.Cluster != nil && out.Item.Cluster.Kind == work.OutputClusterKind_CLUSTER && out.Item.Cluster.ProjectID == "p1", "cluster + exact tag preserved")
+	reencoded, err := json.Marshal(out.Item)
+	check(err == nil && string(reencoded) == `{"kind":"CLUSTER","project_id":"p1"}`, string(reencoded))
+	check(out.Expr.Neg != nil && out.Expr.Neg.Inner.Lit != nil && out.Expr.Neg.Inner.Lit.N == 7, "recursive expr")
+	check(out.Status.Ready != nil && out.Status.Ready.Kind == 2 && out.Status.Ready.Kind2 == work.OutputReadyKind2_ready, "case-folded sibling key")
+
+	s.answer = `{"item":null,"expr":{"kind":"lit","n":2},"status":{"kind":"failed","reason":"boom"}}`
+	out, err = c.Next(ctx, work.NextInput{Filter: work.NextInputFilter{UnmarshalJSON2: &work.NextInputFilterUnmarshalJSON2{Kind: work.NextInputFilterUnmarshalJSON2Kind_unmarshal_json, ID: "y"}}})
+	check(err == nil && out.Item == nil && out.Status.Failed != nil && out.Status.Failed.Reason == "boom", "null union via ref")
+
+	for _, validTag := range []work.OutputDeleteKind{work.OutputDeleteKind_ORG, work.OutputDeleteKind_PROJECT} {
+		raw, err := json.Marshal(work.NextOutputItem{Delete: &work.OutputDelete{Kind: validTag, ID: "d1"}})
+		var decoded work.NextOutputItem
+		check(err == nil && json.Unmarshal(raw, &decoded) == nil && decoded.Delete != nil && decoded.Delete.Kind == validTag, validTag.String())
+	}
+	var wrongCluster work.OutputCluster
+	check(json.Unmarshal([]byte(`{"kind":"WRONG","project_id":"p1"}`), &wrongCluster) == nil, "wrong tag")
+	for _, invalid := range []work.NextOutputItem{
+		{},
+		{Cluster: &work.OutputCluster{ProjectID: "p1"}},
+		{Cluster: &wrongCluster},
+		{Cluster: &work.OutputCluster{Kind: work.OutputClusterKind_CLUSTER, ProjectID: "p1"}, Delete: &work.OutputDelete{Kind: work.OutputDeleteKind_ORG, ID: "d1"}},
+	} {
+		_, err := json.Marshal(invalid)
+		check(err != nil, "invalid union must fail marshal")
+	}
+	for _, bad := range []string{`{"kind":"UNKNOWN"}`, `{}`, `{"Kind":"CLUSTER","project_id":"p1"}`} {
+		var dst work.NextOutputItem
+		check(json.Unmarshal([]byte(bad), &dst) != nil, bad)
+	}
+	subOut, subErr := exec.Command(os.Args[0], "cycle").CombinedOutput()
+	check(subErr == nil, "cycle subprocess failed: "+string(subOut))
+}
+"#,
+    );
+    assert_eq!(app.run("gofmt", &["-l", "work"]), "");
+    app.run("go", &["vet", "./..."]);
+    app.run("go", &["run", "main.go"]);
 }
 
 #[test]

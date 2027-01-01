@@ -265,6 +265,76 @@ func (c *choice[Listed]) UnmarshalText(text []byte) error {
 }
 "#;
 
+const CYCLE_CHECK: &str = r#"
+type cycleKey struct {
+	ptr  uintptr
+	typ  reflect.Type
+	size int
+}
+
+func hasRef(k reflect.Kind) bool {
+	return k == reflect.Pointer || k == reflect.Interface || k == reflect.Struct || k == reflect.Slice || k == reflect.Array || k == reflect.Map
+}
+
+func checkCycle(v reflect.Value, state map[cycleKey]uint8) error {
+	for v.Kind() == reflect.Interface {
+		if v.IsNil() {
+			return nil
+		}
+		v = v.Elem()
+	}
+	k := v.Kind()
+	if k == reflect.Pointer || k == reflect.Slice || k == reflect.Map {
+		if v.IsNil() || (k == reflect.Pointer && v.Type().Elem().Size() == 0) ||
+			(k != reflect.Pointer && (v.Len() == 0 || !hasRef(v.Type().Elem().Kind()))) ||
+			(k == reflect.Slice && v.Type().Elem().Size() == 0) {
+			return nil
+		}
+		size := 0
+		if k == reflect.Slice {
+			size = v.Len()
+		}
+		key := cycleKey{v.Pointer(), v.Type(), size}
+		if state[key] == 1 {
+			return fmt.Errorf("cyclic value of type %s", v.Type())
+		}
+		if state[key] == 2 {
+			return nil
+		}
+		state[key] = 1
+		defer func() { state[key] = 2 }()
+	}
+	switch k {
+	case reflect.Pointer:
+		return checkCycle(v.Elem(), state)
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if f := v.Type().Field(i); f.IsExported() || f.Anonymous {
+				if err := checkCycle(v.Field(i), state); err != nil {
+					return err
+				}
+			}
+		}
+	case reflect.Slice, reflect.Array:
+		if k == reflect.Array && !hasRef(v.Type().Elem().Kind()) {
+			return nil
+		}
+		for i := range v.Len() {
+			if err := checkCycle(v.Index(i), state); err != nil {
+				return err
+			}
+		}
+	case reflect.Map:
+		for _, item := range v.Seq2() {
+			if err := checkCycle(item, state); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+"#;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Form {
     Value,
@@ -408,6 +478,181 @@ fn struct_fields<'t>(
     go_struct(fields.iter().map(|(field, _)| field.name.as_str()), open).then_some(fields)
 }
 
+fn listed_string_tags<'t>(
+    mut value: &'t Type,
+    declarations: &'t Declarations,
+) -> Option<Vec<&'t str>> {
+    let mut seen = BTreeSet::new();
+    loop {
+        let (Some(chosen), false) = alternative(value, declarations) else {
+            return None;
+        };
+        match chosen {
+            Type::Declared(id) if seen.insert(*id) => value = &declarations[*id].value,
+            _ if chosen.is_listed_string() => {
+                let mut tags = BTreeSet::new();
+                let mut pending = vec![value];
+                while let Some(v) = pending.pop() {
+                    match v.unwrapped() {
+                        Type::Union(items) => pending.extend(items),
+                        Type::Intersection(items) => pending.extend(declarations.part(items)),
+                        Type::Literal(Literal {
+                            kind: LiteralKind::String(text),
+                            ..
+                        }) => {
+                            tags.insert(text.as_str());
+                        }
+                        _ => {}
+                    }
+                }
+                return (!tags.is_empty()).then(|| tags.into_iter().collect());
+            }
+            _ => return None,
+        }
+    }
+}
+
+struct Variant<'t> {
+    value: &'t Type,
+    tag_field: String,
+    tags: Vec<&'t str>,
+}
+
+struct Discriminated<'t> {
+    tag: &'t str,
+    nullable: bool,
+    variants: Vec<Variant<'t>>,
+}
+
+fn struct_field_name(fields: &[(&Field, bool)], name: &str) -> String {
+    let mut names = Allocator::default();
+    for &(field, _) in fields {
+        let member = names.unique(&type_identifier(&field.name));
+        if field.name == name {
+            return member;
+        }
+    }
+    unreachable!("discriminator field must exist in struct fields")
+}
+
+fn collect_union_branches<'t>(
+    value: &'t Type,
+    declarations: &'t Declarations,
+    active: &mut BTreeSet<DeclarationId>,
+    done: &mut BTreeSet<DeclarationId>,
+    branches: &mut Vec<&'t Type>,
+    nullable: &mut bool,
+) -> bool {
+    match value.unwrapped() {
+        Type::Null => *nullable = true,
+        Type::Literal(literal) if literal.kind == LiteralKind::Null => *nullable = true,
+        Type::Never => {}
+        Type::Union(items) => {
+            for item in items {
+                if !collect_union_branches(item, declarations, active, done, branches, nullable) {
+                    return false;
+                }
+            }
+        }
+        Type::Intersection(items) if let Some(part) = declarations.part(items) => {
+            return collect_union_branches(part, declarations, active, done, branches, nullable);
+        }
+        Type::Declared(id) => {
+            let body = declarations[*id].value.unwrapped();
+            let leaf = matches!(body, Type::Object { .. })
+                || matches!(body, Type::Intersection(items) if declarations.part(items).is_none());
+            if leaf {
+                if done.insert(*id) {
+                    branches.push(value.unwrapped());
+                }
+            } else if !done.contains(id) {
+                if !active.insert(*id) {
+                    return false;
+                }
+                let ok =
+                    collect_union_branches(body, declarations, active, done, branches, nullable);
+                active.remove(id);
+                if !ok {
+                    return false;
+                }
+                done.insert(*id);
+            }
+        }
+        other @ (Type::Object { .. } | Type::Intersection(_)) => branches.push(other),
+        _ => return false,
+    }
+    true
+}
+
+fn discriminated_union<'t>(
+    value: &'t Type,
+    declarations: &'t Declarations,
+    expand: bool,
+) -> Option<Discriminated<'t>> {
+    let Type::Union(_) = value.unwrapped() else {
+        return None;
+    };
+    let (mut branches, mut nullable) = (Vec::new(), false);
+    if !collect_union_branches(
+        value,
+        declarations,
+        &mut BTreeSet::new(),
+        &mut BTreeSet::new(),
+        &mut branches,
+        &mut nullable,
+    ) || branches.len() < 2
+    {
+        return None;
+    }
+    let mut member_fields = Vec::with_capacity(branches.len());
+    for &branch in &branches {
+        let target = match branch {
+            Type::Declared(id) => &declarations[*id].value,
+            other => other,
+        };
+        member_fields.push(struct_fields(
+            target,
+            declarations,
+            expand || matches!(branch, Type::Declared(_)),
+        )?);
+    }
+    for &(candidate, required) in &member_fields[0] {
+        if !required {
+            continue;
+        }
+        let mut all_tags = BTreeSet::new();
+        let mut variants = Vec::with_capacity(branches.len());
+        let mut valid = true;
+        for (&branch, fields) in branches.iter().zip(&member_fields) {
+            let Some(&(field, true)) = fields.iter().find(|(f, _)| f.name == candidate.name) else {
+                valid = false;
+                break;
+            };
+            let Some(tags) = listed_string_tags(&field.value, declarations) else {
+                valid = false;
+                break;
+            };
+            if tags.iter().any(|&tag| !all_tags.insert(tag)) {
+                valid = false;
+                break;
+            }
+            variants.push(Variant {
+                value: branch,
+                tag_field: struct_field_name(fields, &candidate.name),
+                tags,
+            });
+        }
+        if valid {
+            return Some(Discriminated {
+                tag: &candidate.name,
+                nullable,
+                variants,
+            });
+        }
+    }
+    None
+}
+
 struct Writer<'s> {
     scope: Scope<'s>,
     declared: Map<DeclarationId, Kind>,
@@ -415,6 +660,7 @@ struct Writer<'s> {
     input: bool,
     imports: BTreeSet<(&'s str, &'static str)>,
     choice: &'static str,
+    cycle: &'static str,
     types: String,
 }
 
@@ -438,6 +684,11 @@ impl<'s> Writer<'s> {
                 (Form::Nilable, nullable, *cyclic && v.map_value().is_some())
             }
             Some(v) if fixed(v).is_some() => (Form::Value, nullable, false),
+            None if !self.takes_file(value)
+                && let Some(union) = discriminated_union(value, self.scope.declarations, true) =>
+            {
+                (Form::Value, union.nullable, false)
+            }
             _ => (Form::Raw, nullable, false),
         };
         let kind = Kind {
@@ -482,6 +733,78 @@ impl<'s> Writer<'s> {
             self.imports.insert(("encoding/json", ""));
             format!("{prefix}{RAW_MESSAGE}")
         }
+    }
+
+    fn write_union(&mut self, name: &str, union: &Discriminated<'s>, expand: bool) {
+        let direction = if self.input { "Input" } else { "Output" };
+        let mut field_names = Allocator::default();
+        field_names.unique("MarshalJSON");
+        field_names.unique("UnmarshalJSON");
+        let mut variants = Vec::with_capacity(union.variants.len());
+        for variant in &union.variants {
+            let base = match variant.value {
+                Type::Declared(id) => {
+                    let decl = self.scope.name(*id);
+                    decl.strip_prefix(direction)
+                        .filter(|rest| rest.as_bytes().first().is_some_and(u8::is_ascii_uppercase))
+                        .unwrap_or(decl)
+                        .to_string()
+                }
+                _ => type_identifier(variant.tags[0]),
+            };
+            let field = field_names.unique(&base);
+            let (ty, _) = self.write_type(variant.value, &format!("{name}{field}"), expand, None);
+            variants.push((field, ty, &variant.tag_field, &variant.tags));
+        }
+        self.cycle = CYCLE_CHECK;
+        self.imports.extend([
+            ("bytes", ""),
+            ("encoding/json", ""),
+            ("fmt", ""),
+            ("reflect", ""),
+        ]);
+        let max_name = variants.iter().map(|(f, ..)| f.len()).max().unwrap_or(0);
+        let tag_lit = quoted(union.tag);
+        let mut out = format!("\ntype {name} struct {{\n");
+        for (field, ty, ..) in &variants {
+            let _ = writeln!(out, "\t{field:max_name$} *{ty}");
+        }
+        let _ = writeln!(
+            out,
+            "}}\n\nfunc (u {name}) MarshalJSON() ([]byte, error) {{"
+        );
+        out.push_str("\tvar chosen any\n\tvar bad error\n\tcount := 0\n");
+        for (field, _, tag_field, tags) in &variants {
+            let expr = format!("u.{field}.{tag_field}.String()");
+            let cases: Vec<String> = tags.iter().map(|t| quoted(t)).collect();
+            let _ = writeln!(
+                out,
+                "\tif u.{field} != nil {{\n\t\tchosen = u.{field}\n\t\tcount++\n\t\tswitch {expr} {{\n\t\tcase {}:\n\t\tdefault:\n\t\t\tbad = fmt.Errorf(\"{name}: {field} %s got %q\", {tag_lit}, {expr})\n\t\t}}\n\t}}",
+                cases.join(", ")
+            );
+        }
+        let _ = writeln!(
+            out,
+            "\tif count != 1 {{\n\t\treturn nil, fmt.Errorf(\"{name}: expected 1 variant, got %d\", count)\n\t}}\n\tif bad != nil {{\n\t\treturn nil, bad\n\t}}\n\tif err := checkCycle(reflect.ValueOf(chosen), map[cycleKey]uint8{{}}); err != nil {{\n\t\treturn nil, err\n\t}}\n\treturn json.Marshal(chosen)\n}}\n"
+        );
+        let _ = writeln!(out, "func (u *{name}) UnmarshalJSON(data []byte) error {{");
+        let _ = writeln!(
+            out,
+            "\tif string(bytes.TrimSpace(data)) == \"null\" {{\n\t\t*u = {name}{{}}\n\t\treturn nil\n\t}}\n\tvar fields map[string]json.RawMessage\n\tif err := json.Unmarshal(data, &fields); err != nil {{\n\t\treturn err\n\t}}\n\trawTag, ok := fields[{tag_lit}]\n\tif !ok || string(bytes.TrimSpace(rawTag)) == \"null\" {{\n\t\treturn fmt.Errorf(\"{name}: missing %s\", {tag_lit})\n\t}}\n\tvar tag string\n\tif err := json.Unmarshal(rawTag, &tag); err != nil {{\n\t\treturn err\n\t}}\n\tswitch tag {{"
+        );
+        for (field, ty, tag_field, tags) in &variants {
+            let cases: Vec<String> = tags.iter().map(|t| quoted(t)).collect();
+            let _ = writeln!(
+                out,
+                "\tcase {}:\n\t\tvar v {ty}\n\t\tif err := json.Unmarshal(data, &v); err != nil {{\n\t\t\treturn err\n\t\t}}\n\t\tv.{tag_field}.text = tag\n\t\t*u = {name}{{{field}: &v}}\n\t\treturn nil",
+                cases.join(", ")
+            );
+        }
+        let _ = writeln!(
+            out,
+            "\tdefault:\n\t\treturn fmt.Errorf(\"{name}: unknown %s %q\", {tag_lit}, tag)\n\t}}\n}}"
+        );
+        self.types.push_str(&out);
     }
 
     /// Writes a type, declaring it under `name` when `assign` is given or when it is a struct or list of strings.
@@ -545,6 +868,20 @@ impl<'s> Writer<'s> {
                 };
                 self.imports.extend(import);
                 (text.into(), kind(Form::Value))
+            }
+            None if !self.takes_file(value)
+                && let Some(union) = discriminated_union(value, declarations, expand) =>
+            {
+                let name = assign.map_or_else(|| self.scope.names.unique(name), |_| name.into());
+                self.write_union(&name, &union, expand);
+                return (
+                    name,
+                    Kind {
+                        form: Form::Value,
+                        nullable: union.nullable,
+                        cyclic: false,
+                    },
+                );
             }
             _ => (self.raw_type(value, ""), kind(Form::Raw)),
         };
@@ -612,7 +949,7 @@ impl<'s> Writer<'s> {
             [only] => format!("\nimport {only}\n"),
             many => format!("\nimport (\n\t{}\n)\n", many.join("\n\t")),
         };
-        imports + self.choice + &self.types
+        imports + self.choice + self.cycle + &self.types
     }
 }
 
@@ -712,6 +1049,7 @@ pub fn package(name: &str, catalog: &Catalog, tools: &Tools) -> Result<Files, Re
         input: false,
         imports: BTreeSet::new(),
         choice: "",
+        cycle: "",
         types: String::new(),
     };
     let client = write_client(catalog, tools, &symbols);

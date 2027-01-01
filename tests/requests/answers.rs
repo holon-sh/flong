@@ -1631,3 +1631,66 @@ type TInput = struct {
     assert!(types("typescript", &schema).contains("at: string;"));
     assert!(types("python", &schema).contains("at: str"));
 }
+
+#[test]
+fn go_types_discriminated_object_unions_as_tagged_structs() {
+    for (label, schema) in [
+        (
+            "overlapping tags",
+            property(r#"{"oneOf": [{"type": "object", "required": ["kind"], "properties": {"kind": {"const": "a"}}}, {"type": "object", "required": ["kind"], "properties": {"kind": {"enum": ["a", "b"]}}}]}"#),
+        ),
+        (
+            "optional tag",
+            property(r#"{"oneOf": [{"type": "object", "properties": {"kind": {"const": "a"}}}, {"type": "object", "required": ["kind"], "properties": {"kind": {"const": "b"}}}]}"#),
+        ),
+        (
+            "nullable tag",
+            property(r#"{"oneOf": [{"type": "object", "required": ["kind"], "properties": {"kind": {"anyOf": [{"const": "a"}, {"type": "null"}]}}}, {"type": "object", "required": ["kind"], "properties": {"kind": {"const": "b"}}}]}"#),
+        ),
+        (
+            "mixed scalar and object",
+            property(r#"{"oneOf": [{"type": "string"}, {"type": "object", "required": ["kind"], "properties": {"kind": {"const": "a"}}}]}"#),
+        ),
+        (
+            "referenced const union tag",
+            r##"{"type": "object", "required": ["p"], "properties": {"p": {"oneOf": [
+                {"type": "object", "required": ["kind"], "properties": {"kind": {"anyOf": [{"$ref": "#/$defs/A"}, {"$ref": "#/$defs/B"}]}}},
+                {"type": "object", "required": ["kind"], "properties": {"kind": {"const": "c"}}}
+            ]}}, "$defs": {"A": {"const": "a"}, "B": {"const": "b"}}}"##.into(),
+        ),
+    ] {
+        let out = types("go", &schema);
+        assert!(out.contains("P json.RawMessage"), "{label}:\n{out}");
+    }
+
+    let file_union = r#"[{"name": "upload", "inputSchema": {"type": "object", "required": ["item"], "properties": {"item": {"oneOf": [
+        {"type": "object", "required": ["kind", "file"], "properties": {"kind": {"const": "file"}, "file": {"type": "object", "x-mcp-file": {}}}},
+        {"type": "object", "required": ["kind", "url"], "properties": {"kind": {"const": "url"}, "url": {"type": "string"}}}
+    ]}}}}], "fileModule": "app/uploads""#;
+    assert!(files(&generate("go", "x", file_union))["types.go"].contains("Item any"));
+
+    let mut defs = vec![
+        r#""D0": {"type": "object", "required": ["x"], "properties": {"x": {"type": "string"}}}"#
+            .to_string(),
+    ];
+    for i in 1..=12 {
+        defs.push(format!(
+            r##""D{i}": {{"type": "object", "required": ["u"], "properties": {{"u": {{"oneOf": [
+                {{"allOf": [{{"$ref": "#/$defs/D{}"}}, {{"type": "object", "required": ["kind"], "properties": {{"kind": {{"const": "a"}}}}}}]}},
+                {{"allOf": [{{"$ref": "#/$defs/D{}"}}, {{"type": "object", "required": ["kind"], "properties": {{"kind": {{"const": "b"}}}}}}]}}
+            ]}}}}}}"##,
+            i - 1,
+            i - 1
+        ));
+    }
+    let nested = format!(
+        r##"{{"type": "object", "required": ["root"], "properties": {{"root": {{"$ref": "#/$defs/D12"}}}}, "$defs": {{{}}}}}"##,
+        defs.join(", ")
+    );
+    let nested_go = types("go", &nested);
+    assert!(
+        nested_go.len() < 100_000,
+        "unexpectedly large output: {}",
+        nested_go.len()
+    );
+}
